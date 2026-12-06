@@ -125,6 +125,26 @@ describe("DXF line work", () => {
     expect(d.notes.join(" ")).toMatch(/paper space, 3 entities/);
     expect(d.texts[0].v).toBe(-30);
   });
+
+  it("nested arrays of a block that draws nothing are cut short", () => {
+    // Three blocks, each a 1000 × 1000 array of the next; the last holds a
+    // point, which gives no path: 10^18 visits if nothing stopped it.
+    const rows: [number, string | number][] = [[0, "SECTION"], [2, "BLOCKS"]];
+    for (let d = 0; d < 3; d++) {
+      rows.push([0, "BLOCK"], [2, `B${d}`], [10, 0], [20, 0]);
+      if (d === 2) rows.push([0, "POINT"], [8, "0"], [10, 0], [20, 0]);
+      else rows.push([0, "INSERT"], [8, "0"], [2, `B${d + 1}`], [10, 0], [20, 0], [70, 1000], [71, 1000]);
+      rows.push([0, "ENDBLK"]);
+    }
+    rows.push([0, "ENDSEC"], [0, "SECTION"], [2, "ENTITIES"]);
+    rows.push([0, "INSERT"], [8, "0"], [2, "B0"], [10, 0], [20, 0], [70, 1000], [71, 1000]);
+    rows.push([0, "ENDSEC"], [0, "EOF"]);
+    const start = performance.now();
+    const n = readDxfVectors(dxf(rows));
+    expect(n.truncated).toBe(true);
+    expect(n.paths).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(20_000);
+  }, 30_000);
 });
 
 describe("segment grid", () => {

@@ -309,12 +309,12 @@ def _analyse_project(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     return status
 
 
-_SAFE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
+_SAFE_NAME = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def _file_name(model_id: str, index: int, used: set) -> str:
     """A file name for a model: its id when that is a plain name, else its place."""
-    base = model_id if _SAFE_NAME.match(model_id) else "model-{}".format(index + 1)
+    base = model_id if _SAFE_NAME.fullmatch(model_id) else "model-{}".format(index + 1)
     name, k = base, 2
     while name in used:
         name, k = "{}-{}".format(base, k), k + 1

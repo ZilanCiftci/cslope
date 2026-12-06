@@ -401,7 +401,11 @@ export function plainMtext(s: string): string {
     .trim();
 }
 
-/** The most points one drawing gives (a block bomb is cut short). */
+/**
+ * The most points one drawing gives (a block bomb is cut short). Each
+ * entity visited and each cell of a block array costs one too, so nested
+ * arrays of blocks that draw nothing are cut short as well.
+ */
 const MAX_VECTOR_POINTS = 4_000_000;
 const MAX_INSERT_DEPTH = 12;
 
@@ -560,6 +564,7 @@ export function readDxfVectors(text: string): DxfVectors {
       out.truncated = true;
       return;
     }
+    budget -= 1;
     const b = e.body;
     const own = b.find((p) => p[0] === 8)?.[1] ?? "0";
     const layer = inherit !== null && (own === "0" || own === "") ? inherit : own;
@@ -682,6 +687,11 @@ export function readDxfVectors(text: string): DxfVectors {
         const [cos, sin] = [Math.cos(rot), Math.sin(rot)];
         for (let r = 0; r < rows; r++) {
           for (let c = 0; c < cols; c++) {
+            if (budget <= 0) {
+              out.truncated = true;
+              return;
+            }
+            budget -= 1;
             // insertion point · rotation · array offset · scale · (− base point), in the reference's OCS
             const local = mul2(
               [cos, sin, -sin, cos, num(b, 10), num(b, 20)],
