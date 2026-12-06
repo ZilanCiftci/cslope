@@ -236,6 +236,7 @@ def test_export_file_names_are_safe():
     assert cli._file_name("../x", 1, used) == "model-2.json"
     assert cli._file_name("a/b", 2, used) == "model-3.json"
     assert cli._file_name("model-1", 3, used) == "model-1-2.json"
+    assert cli._file_name("abc\n", 4, used) == "model-5.json"
 
 
 @pytest.mark.skipif(not APP_RESULTS.is_file(), reason="the app-saved project is not in this checkout")

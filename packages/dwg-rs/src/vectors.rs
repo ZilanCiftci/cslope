@@ -324,6 +324,9 @@ fn emit(
         out.truncated = true;
         return;
     }
+    // Each entity visited costs one, so nested references to blocks that
+    // give no path (texts only, or nothing) are cut short too.
+    *budget -= 1;
     let own = entity.common().layer.as_str();
     let layer = match inherit {
         Some(parent) if own == "0" || own.is_empty() => parent,
@@ -570,6 +573,11 @@ fn expand_insert(
     budget: &mut usize,
 ) {
     for a in &insert.attributes {
+        if *budget == 0 {
+            out.truncated = true;
+            return;
+        }
+        *budget -= 1;
         if !a.common.invisible {
             push_text(
                 out,
