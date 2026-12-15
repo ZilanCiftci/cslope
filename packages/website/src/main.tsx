@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
+import { Analytics } from "@vercel/analytics/react";
 import { ThemeProvider } from "@/components/theme-provider";
 import { App } from "./App";
 import "./index.css";
@@ -12,6 +13,11 @@ const app = (
         <App />
       </BrowserRouter>
     </ThemeProvider>
+    {/* Visitor and page view counts, without cookies. The script and its
+        requests are on the site's own origin (/_vercel/insights), so the
+        Content-Security-Policy needs no exception. Not in development,
+        where the package would load a debug script from another host. */}
+    {import.meta.env.PROD && <Analytics />}
   </StrictMode>
 );
 
