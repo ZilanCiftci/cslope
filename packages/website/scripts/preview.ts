@@ -2,7 +2,7 @@
  * Serves the built site (dist) the way Vercel does, from vercel.json:
  * its headers (the content security policy among them), redirects,
  * trailing-slash rule and rewrites, with dist/404.html and a 404 status
- * for anything else. `vite preview` ignores vercel.json and serves the home
+ * for anything else, and an empty stand-in for Vercel's analytics script. `vite preview` ignores vercel.json and serves the home
  * page's HTML for every URL, so a page hydrates with the wrong HTML there.
  *
  * Usage: bun scripts/preview.ts [--port 4173] [dist]   (bun run preview)
@@ -127,6 +127,14 @@ export function startPreview({ dist = "dist", port = 4173 }: { dist?: string; po
   const server = createServer((req, res) => {
     const { pathname, search } = new URL(req.url ?? "/", "http://localhost");
     const headers = headersFor(config, pathname);
+    // Vercel serves its analytics script and takes the page views under
+    // /_vercel/insights on the site's own origin; here the script is empty
+    // and a report is accepted and dropped, so the pages load as deployed.
+    if (pathname.startsWith("/_vercel/insights/")) {
+      if (req.method === "POST") res.writeHead(200, headers).end();
+      else res.writeHead(200, { ...headers, "Content-Type": TYPES[".js"] }).end(req.method === "HEAD" ? undefined : "");
+      return;
+    }
     const r = resolvePath(config, dir, pathname);
     if (r.kind === "redirect") {
       res.writeHead(r.status, { ...headers, Location: r.location + search }).end();

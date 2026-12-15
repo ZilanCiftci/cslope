@@ -66,4 +66,17 @@ describe("preview server", () => {
       await server.close();
     }
   });
+
+  it("stands in for Vercel's analytics: an empty script and accepted reports", async () => {
+    const server = await startPreview({ dist, port: 0 });
+    try {
+      const script = await fetch(`${server.url}/_vercel/insights/script.js`);
+      expect(script.status).toBe(200);
+      expect(script.headers.get("content-type")).toMatch(/^text\/javascript/);
+      expect(await script.text()).toBe("");
+      expect((await fetch(`${server.url}/_vercel/insights/view`, { method: "POST", body: "{}" })).status).toBe(200);
+    } finally {
+      await server.close();
+    }
+  });
 });
