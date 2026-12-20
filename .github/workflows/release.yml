@@ -146,7 +146,7 @@ jobs:
             ${{ env.INSTALLER }}.sha256
             cSlope-verification-report.pdf
       - name: Rebuild the website
-        # The site links to the latest release's installer and report, found
+        # The site links to the latest app release's installer and report, found
         # when it is built (packages/website/scripts/latest-release.ts), so it
         # is rebuilt once the release is out. Needs the repository secret
         # VERCEL_DEPLOY_HOOK (a deploy hook URL from the Vercel project).

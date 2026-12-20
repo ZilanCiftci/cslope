@@ -1,8 +1,13 @@
 /**
- * The latest published release on GitHub, looked up at build time so that
- * the site links only to files that exist: the Windows installer is a
- * release asset, and there is nothing to link to
- * before the first release.
+ * The latest published release of the app on GitHub, looked up at build
+ * time so that the site links only to files that exist: the Windows
+ * installer is a release asset, and there is nothing to link to before the
+ * first release.
+ *
+ * The repository also has releases of the Python package (tags py-v…), and
+ * any of them can be the one GitHub marks as "latest". So the site does not
+ * ask for that one: it takes the newest release with an app tag (v1.2.3)
+ * that is neither a draft nor a pre-release.
  *
  * The result is cached for a few minutes, so that the client and the
  * server (pre-rendering) builds of one deployment agree.
@@ -20,10 +25,17 @@ const CACHE_MS = 15 * 60 * 1000;
 interface GitHubRelease {
   tag_name: string;
   html_url: string;
+  draft?: boolean;
+  prerelease?: boolean;
   assets: { name: string; browser_download_url: string }[];
 }
 
-/** The release as the site needs it, from GitHub's "latest release" answer. */
+/** The newest release of the app in GitHub's list (newest first), if any. */
+export function latestAppRelease(releases: GitHubRelease[]): GitHubRelease | undefined {
+  return releases.find((r) => /^v\d/.test(r.tag_name) && !r.draft && !r.prerelease);
+}
+
+/** The release as the site needs it, from GitHub's answer. */
 export function toLatestRelease(r: GitHubRelease): LatestRelease {
   const asset = (test: RegExp) => r.assets.find((a) => test.test(a.name))?.browser_download_url;
   return {
@@ -55,13 +67,15 @@ export async function latestRelease(
   try {
     const headers: Record<string, string> = { Accept: "application/vnd.github+json" };
     if (env.GITHUB_TOKEN) headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
-    const res = await fetchRelease(`https://api.github.com/repos/${REPO}/releases/latest`, {
+    const res = await fetchRelease(`https://api.github.com/repos/${REPO}/releases?per_page=100`, {
       headers,
       signal: AbortSignal.timeout(8000),
     });
-    // 404: no release yet.
-    if (res.ok) release = toLatestRelease((await res.json()) as GitHubRelease);
-    else if (res.status !== 404) failure = `GitHub answered ${res.status}`;
+    // An empty list or 404: no release yet.
+    if (res.ok) {
+      const found = latestAppRelease((await res.json()) as GitHubRelease[]);
+      release = found ? toLatestRelease(found) : null;
+    } else if (res.status !== 404) failure = `GitHub answered ${res.status}`;
   } catch (e) {
     failure = `GitHub could not be reached (${(e as Error).message})`;
   }

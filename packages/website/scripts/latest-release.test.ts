@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { latestRelease, toLatestRelease } from "./latest-release";
+import { latestAppRelease, latestRelease, toLatestRelease } from "./latest-release";
 
 const answer = (status: number, body: unknown = {}) =>
   (() => Promise.resolve(new Response(JSON.stringify(body), { status }))) as unknown as typeof fetch;
@@ -31,6 +31,22 @@ describe("latest release", () => {
   it("leaves out files the release does not have", () => {
     const r = toLatestRelease({ tag_name: "v0.2.0", html_url: "u", assets: [] });
     expect(r.installer).toBeUndefined();
+  });
+
+  it("takes the newest app release, whichever release is marked latest", async () => {
+    const rel = (tag_name: string, extra: object = {}) => ({ tag_name, html_url: `u/${tag_name}`, assets: [], ...extra });
+    const list = [
+      rel("py-v0.3.0"),
+      rel("v0.3.0", { draft: true }),
+      rel("v0.3.0-beta.1", { prerelease: true }),
+      rel("v0.2.0", { assets: [{ name: "cSlope-Windows-0.2.0-Setup.exe", browser_download_url: "https://dl/setup.exe" }] }),
+      rel("v0.1.0"),
+    ];
+    expect(latestAppRelease(list)?.tag_name).toBe("v0.2.0");
+    expect(latestAppRelease([rel("py-v0.1.0")])).toBeUndefined();
+    const r = await latestRelease({ VERCEL_ENV: "production" }, answer(200, list), cacheFile());
+    expect(r).toMatchObject({ tag: "v0.2.0", version: "0.2.0", installer: "https://dl/setup.exe" });
+    expect(await latestRelease({ VERCEL_ENV: "production" }, answer(200, []), cacheFile())).toBeNull();
   });
 
   it("fails a production build when GitHub cannot be asked (#63)", async () => {
