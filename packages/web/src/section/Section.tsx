@@ -144,17 +144,17 @@ export function Section({ shapes: s, layers, slices, label, outlineOnly = false,
             const y = lineAt(s.water, x) ?? s.water[0][1];
             return <path d={`M${X(x)},${Y(y) - 8}h10l-5,7z`} className="fill-none stroke-blue-800 dark:stroke-blue-400" strokeWidth={1.5} aria-hidden="true" />;
           })()}
-        {s.load && (
-          <g className="stroke-foreground fill-foreground" strokeWidth={1}>
-            <line x1={X(s.load.x1)} x2={X(s.load.x2)} y1={Y(s.load.y) - 18} y2={Y(s.load.y) - 18} />
-            {ticks(s.load.x1, s.load.x2, Math.max(2, Math.round(((s.load.x2 - s.load.x1) * scale) / 14))).map((x) => (
-              <path key={x} d={`M${X(x)},${Y(s.load!.y) - 18}V${Y(s.load!.y) - 2}M${X(x) - 2.5},${Y(s.load!.y) - 6}L${X(x)},${Y(s.load!.y) - 2}L${X(x) + 2.5},${Y(s.load!.y) - 6}`} fill="none" />
+        {s.loads.map((load) => (
+          <g key={`${load.x1} ${load.x2}`} className="stroke-foreground fill-foreground" strokeWidth={1}>
+            <line x1={X(load.x1)} x2={X(load.x2)} y1={Y(load.y) - 18} y2={Y(load.y) - 18} />
+            {ticks(load.x1, load.x2, Math.max(2, Math.round(((load.x2 - load.x1) * scale) / 14))).map((x) => (
+              <path key={x} d={`M${X(x)},${Y(load.y) - 18}V${Y(load.y) - 2}M${X(x) - 2.5},${Y(load.y) - 6}L${X(x)},${Y(load.y) - 2}L${X(x) + 2.5},${Y(load.y) - 6}`} fill="none" />
             ))}
-            <text x={X(s.load.x1)} y={Y(s.load.y) - 21} className="stroke-none text-[11px]">
-              q {fmt(s.load.q)} kPa
+            <text x={X(load.x1)} y={Y(load.y) - 21} className="stroke-none text-[11px]">
+              q {fmt(load.q)} kPa
             </text>
           </g>
-        )}
+        ))}
         {slices &&
           sliceSides(slices, s.exterior).map(([a, b], i) => (
             <line key={i} x1={X(a[0])} x2={X(b[0])} y1={Y(a[1])} y2={Y(b[1])} className="stroke-foreground/45" strokeWidth={0.5} />

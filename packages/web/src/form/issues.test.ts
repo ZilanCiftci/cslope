@@ -25,6 +25,10 @@ describe("the engine's issues at the fields", () => {
     expect(issueField("/definition/regionAssignments/0/point", targets)).toBe("layers.0.thickness");
     expect(issueField("/definition/udls/0/magnitude", targets)).toBe("road.trafficLoad");
     expect(issueField("/definition/waterTable/value", targets)).toBe("waterLevel");
+    // A load on the surface is the second load with the road's, the first without it.
+    const load = { distance: 10, width: 2, q: 5 };
+    expect(issueField("/definition/udls/1/magnitude", excavationSpec.targets({ ...params, load }))).toBe("load.q");
+    expect(issueField("/definition/udls/0/magnitude", excavationSpec.targets({ ...params, road: null, load }))).toBe("load.q");
     expect(issueField("/options/partialFactors/cu", targets)).toBeNull();
     expect(issueField("/options/tensionCrackDepth", targets)).toBeNull();
     expect(issueField("/definition/coordinates/3", targets)).toBeNull();

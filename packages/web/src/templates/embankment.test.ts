@@ -121,7 +121,7 @@ describe("the geometry rules", () => {
     expect(embankmentFieldProblems({ ...base, waterLevel: 3.1 })).toEqual([{ field: "waterLevel", message: "The ground-water level must not be above the crest (3 m)." }]);
   });
 
-  it("uses the app's options without a tension crack (unlike the excavation), on characteristic values (no partial factors)", () => {
+  it("uses the app's options without a tension crack, on characteristic values (no partial factors)", () => {
     expect(embankmentDocument(base).options).toEqual(APP_OPTIONS);
     expect(embankmentDocument(base).options).not.toHaveProperty("tensionCrackAuto");
     expect(embankmentDocument(base).options).not.toHaveProperty("tensionCrackAngle");
