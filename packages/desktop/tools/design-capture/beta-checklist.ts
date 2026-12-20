@@ -236,14 +236,17 @@ async function start(opts: { capture?: boolean; extraArgs?: string[]; scale?: nu
     rig?.say(`  [renderer ${d.type()}] ${d.message().slice(0, 200)}`);
     await d.accept().catch(() => {});
   });
-  await main.evaluate(() => {
-    localStorage.setItem("cslope-theme", localStorage.getItem("cslope-theme") ?? "light");
-  });
+  // The first start is in the light theme whatever an earlier run left (C4 switches to dark).
+  if (!started) {
+    started = true;
+    await main.evaluate(() => (window as any).__CSLOPE_STORE__.getState().setTheme("light"));
+  }
   if ((opts.scale ?? 1) === 1) await setSize(main, MAIN_W, MAIN_H);
   await main.waitForTimeout(800);
   return main;
 }
 let lastAlert: string | null = null;
+let started = false;
 
 async function quit() {
   await app.close().catch(() => {});
@@ -340,12 +343,10 @@ const lineLoadsDialog = () => openDialog("Line loads", "line-loads-dialog", "ope
 const customPlanesDialog = () => openDialog("Custom surfaces", "custom-search-planes-dialog", "openCustomSearchPlanesDialog");
 
 async function selectMaterial(d: Page, name: string) {
-  const input = d.locator(`input[aria-label="Material name"][value="${name}"]`).first();
-  if (!(await input.count())) throw new Error(`No material "${name}" in the table`);
-  const row = input.locator("xpath=ancestor::tr[1]");
-  const cells = row.locator("td");
-  if ((await cells.count()) > 1) await cells.nth(1).click();
-  else await row.click();
+  // The Materials list: a row per material, its name in the second cell.
+  const row = d.getByRole("grid", { name: "Materials list" }).getByRole("row").filter({ has: d.getByText(name, { exact: true }) }).first();
+  if (!(await row.count())) throw new Error(`No material "${name}" in the table`);
+  await row.click();
   await d.waitForTimeout(400);
 }
 
@@ -611,8 +612,10 @@ async function partA() {
       const method = await activeModel("(m, s) => s.options?.method ?? m?.options?.method");
       // The summary names the method the model got (e.g. Bishop from a .stix file).
       const methodPhrase = new RegExp(`method ${exp(key).imports![fmt].method.replace(/[-]/g, "\\-")}`);
-      const missing = [...phrases, methodPhrase].filter((p) => !p.test(text)).map((p) => p.source);
-      record(`${id}a`, `import ${key}.${fmt}: summary`, `summary mentions ${[...phrases, methodPhrase].map((p) => p.source).join(", ")}; model added`, `${missing.length ? `MISSING ${missing.join(", ")}` : "all mentioned"}; models ${before} → ${after}; method ${method}`, !missing.length && after === before + 1, from);
+      // An import with nothing to say (no notes, no slip surface of the file) shows no summary.
+      const wanted = text ? [...phrases, methodPhrase] : phrases;
+      const missing = wanted.filter((p) => !p.test(text)).map((p) => p.source);
+      record(`${id}a`, `import ${key}.${fmt}: summary`, `${wanted.length ? `summary mentions ${wanted.map((p) => p.source).join(", ")}` : "a summary, or none when the import has no notes"}; model added`, `${missing.length ? `MISSING ${missing.join(", ")}` : "all mentioned"}; models ${before} → ${after}; method ${method}`, !missing.length && after === before + 1, from);
       const from2 = rig.shots.length;
       if (key.startsWith("03")) {
         const d = await piezoDialog();
@@ -635,7 +638,7 @@ async function partA() {
     await main.getByRole("treeitem", { name: target, exact: true }).first().click({ button: "right" });
     await main.waitForTimeout(400);
     await rig.shot(main, "a4-context-menu", `Right click on the imported model "${target}"`);
-    await main.getByRole("menuitem", { name: /Properties/ }).first().click();
+    await main.getByRole("menuitem", { name: /properties/i }).first().click();
     await main.waitForTimeout(600);
     const n = await main.getByTestId("import-notes").innerText().catch(() => "");
     await rig.shot(main, "a4-properties", "Model properties of the imported model");
@@ -683,7 +686,7 @@ async function partA() {
       await importVia(MENU[fmt], exported[fmt], `a5-reimport-${fmt}`, `Import the exported .${fmt}: summary`);
       const got = await run();
       await rig.shot(main, `a5-reimport-${fmt}-result`, `Exported .${fmt} imported again: result`);
-      checkF(`A5.3-${fmt}`, `exported .${fmt} imported again`, { stix: 1.091, slim: 1.473, gsz: 1.473 }[fmt], got, from);
+      checkF(`A5.3-${fmt}`, `exported .${fmt} imported again`, exp("03-waternet").imports![fmt].fAsImported, got, from);
     });
   }
   await step("A5.4", "cancel the save dialog of an export", async () => {
@@ -947,7 +950,7 @@ async function partA() {
     checkF("A8.3b", `ratio 1.0 typed in the field (stored ${stored}), run`, VARIANTS["05 kvot 1.0"], await run());
     await undo(1);
     const d2 = await udlDialog();
-    await clickNamed(d2, /^Remove the excess pore pressure of UDL 1/);
+    await clickNamed(d2, /^Remove the excess pore pressure of load 1/);
     await d2.waitForTimeout(500);
     await growToContent(d2);
     await rig.shot(d2, "a8-udl-removed", "After Remove");
@@ -1146,7 +1149,7 @@ async function partC() {
   await step("C4", "dark theme: main window, dialogs, notices, summary", async () => {
     await openProject(file("04-shansep-excavation.json"));
     await focusMain();
-    await clickNamed(main, /dark|theme/i);
+    await clickNamed(main, "Switch to dark mode");
     await main.waitForTimeout(600);
     const theme = await main.evaluate(() => document.documentElement.dataset.theme);
     await rig.shot(main, "c4-dark-main", "Dark theme: main window", `theme ${theme}`);
@@ -1305,7 +1308,10 @@ async function main_() {
   }
 }
 
-main_().catch((err) => {
-  console.error("Fatal error:", err);
-  process.exit(1);
-});
+main_()
+  // (the Electron launcher can keep the process alive after the app has quit)
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error("Fatal error:", err);
+    process.exit(1);
+  });
