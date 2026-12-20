@@ -1830,7 +1830,7 @@ describe("saving", () => {
       order.push("rename");
       // The target is untouched until the rename.
       expect(fs.readFileSync(file, "utf-8")).toBe("old");
-      expect(fs.readFileSync(from as string, "utf-8")).toBe("new");
+      expect(fs.readFileSync(from, "utf-8")).toBe("new");
       vi.mocked(fs.renameSync).mockRestore();
       fs.renameSync(from, to);
     });
