@@ -39,7 +39,10 @@ describe("the section's shapes", () => {
     expect(lineAt(s.water, 2)).toBeCloseTo(-1);
     expect(lineAt(s.water, 4)).toBeCloseTo(-2);
     expect(lineAt(s.water, 20)).toBe(-4);
-    expect(s.load).toEqual({ x1: -7, x2: -3, y: 0.8, q: 20 });
+    expect(s.loads).toEqual([{ x1: -7, x2: -3, y: 0.8, q: 20 }]);
+    // A load on the ground without the road, drawn on the ground; with the road, both.
+    expect(excavationShapes({ ...p, road: null, load: { distance: 1, width: 4, q: 15 } }).loads).toEqual([{ x1: -5, x2: -1, y: 0, q: 15 }]);
+    expect(excavationShapes({ ...p, load: { distance: 20, width: 2, q: 5 } }).loads).toHaveLength(2);
     const view = viewOf(s, null);
     expect(view.x0).toBeGreaterThan(g.left);
     expect(view.x1).toBeLessThan(g.right);
@@ -76,7 +79,7 @@ describe("the section's shapes", () => {
         [6, 0],
       ],
     ]);
-    expect(s.load).toEqual({ x1: -10, x2: 0, y: 3, q: 10 });
+    expect(s.loads).toEqual([{ x1: -10, x2: 0, y: 3, q: 10 }]);
     // The water at −1: level under the embankment.
     expect(lineAt(s.water, -5)).toBe(-1);
     const view = viewOf(s, null);

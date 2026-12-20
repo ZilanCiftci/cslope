@@ -4,51 +4,51 @@
     "fosLabel": "factor of safety"
   },
   "clay-3m": {
-    "fos": 2.2911115534669735,
+    "fos": 2.3184895428589027,
     "fosLabel": "factor of safety"
   },
   "clay-5m-water": {
-    "fos": 1.715266755910337,
+    "fos": 1.7512477147862864,
     "fosLabel": "factor of safety"
   },
   "clay-increasing": {
-    "fos": 1.775847466053905,
+    "fos": 1.8242589373711968,
     "fosLabel": "factor of safety"
   },
   "crust-over-clay": {
-    "fos": 1.4454297972568244,
+    "fos": 1.442384642151653,
     "fosLabel": "factor of safety"
   },
   "clay-over-rock": {
-    "fos": 1.438394177864983,
+    "fos": 1.5324181303263964,
     "fosLabel": "factor of safety"
   },
   "clay-road": {
-    "fos": 1.5371901094385743,
+    "fos": 1.5659152052391618,
     "fosLabel": "factor of safety"
   },
   "clay-road-no-traffic": {
-    "fos": 1.8130910623585001,
+    "fos": 1.866829599449119,
     "fosLabel": "factor of safety"
   },
   "steep-road-at-crest": {
-    "fos": 1.180168359653817,
+    "fos": 1.2017863297938087,
     "fosLabel": "factor of safety"
   },
   "three-layers-wide": {
-    "fos": 1.1702446594646072,
+    "fos": 1.170244659464607,
     "fosLabel": "factor of safety"
   },
   "trench-1m": {
-    "fos": 2.237298538209214,
+    "fos": 2.316159470394257,
     "fosLabel": "factor of safety"
   },
   "trench-2m-road": {
-    "fos": 1.2379211434764084,
+    "fos": 1.234970744216875,
     "fosLabel": "factor of safety"
   },
   "clay-5m-ponded": {
-    "fos": 2.251950032472879,
+    "fos": 2.2779158321957387,
     "fosLabel": "factor of safety"
   }
 }

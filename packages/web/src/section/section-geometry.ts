@@ -102,8 +102,8 @@ export interface SectionShapes {
   water: Point[];
   /** Ponded water: the area above the ground up to the level; null when there is none. */
   pond: Point[] | null;
-  /** A distributed load: its span, the ground it stands on and q (kPa). */
-  load: { x1: number; x2: number; y: number; q: number } | null;
+  /** The distributed loads: the span of each, the ground it stands on and q (kPa). */
+  loads: { x1: number; x2: number; y: number; q: number }[];
   /** The model's extent. */
   extent: { left: number; right: number; base: number; top: number };
   /**
@@ -143,16 +143,26 @@ export function excavationShapes(params: ExcavationParams): SectionShapes {
   ]);
   const q = params.road?.trafficLoad;
   const H = params.excavationDepth;
+  const loads: SectionShapes["loads"] = [];
+  if (r && q) loads.push({ x1: r.topLeft, x2: r.topRight, y: r.top, q });
+  const l = params.load;
+  if (l && l.q > 0) {
+    const x1 = -(l.distance + l.width);
+    const x2 = -l.distance;
+    // On the highest ground under it (the road's top where it reaches the road).
+    const y = Math.max(...[x1, (x1 + x2) / 2, x2].map((x) => groundAt(exterior, x) ?? g.ground));
+    loads.push({ x1, x2, y, q: l.q });
+  }
   return {
     exterior,
     layers: layerBands(exterior, params.layers, g.ground, g.base),
     boundaries,
     fill,
     ...waterOf(exterior, params.waterLevel, params.ponded === true, g.bottom),
-    load: r && q ? { x1: r.topLeft, x2: r.topRight, y: r.top, q } : null,
+    loads,
     extent: { left: g.left, right: g.right, base: g.base, top: r ? r.top : g.ground },
     // The whole trench, with its opposite crest.
-    focus: { x0: Math.min(r?.farToe ?? 0, -2 * H), x1: Math.max(g.toeX + 2 * H, g.trench ? g.trench.farCrest : 0), margin: H },
+    focus: { x0: Math.min(r?.farToe ?? 0, l ? -(l.distance + l.width) : 0, -2 * H), x1: Math.max(g.toeX + 2 * H, g.trench ? g.trench.farCrest : 0), margin: H },
   };
 }
 
@@ -181,7 +191,7 @@ export function embankmentShapes(params: EmbankmentParams): SectionShapes {
       [g.toeX, g.ground],
     ],
     ...waterOf(exterior, params.waterLevel, params.ponded === true, g.ground),
-    load: params.crestLoad ? { x1: g.crestLeft, x2: 0, y: g.crest, q: params.crestLoad } : null,
+    loads: params.crestLoad ? [{ x1: g.crestLeft, x2: 0, y: g.crest, q: params.crestLoad }] : [],
     extent: { left: g.left, right: g.right, base: g.base, top: g.crest },
     focus: { x0: g.farToe, x1: g.toeX + 2 * h, margin: h },
   };
