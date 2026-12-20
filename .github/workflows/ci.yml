@@ -1,11 +1,10 @@
 name: CI
 
-# Each change runs once: on its pull request, and again on main when it is
-# merged. A push to a working branch does not start a run of its own (it
-# ran the same commit twice once the branch had a pull request).
+# Each change runs once, on its pull request. Main requires a branch to be
+# up to date before it merges, so the squashed commit on main has the tree
+# the pull request's last run tested: a second run on main would test the
+# same files again. A push to a working branch does not start a run either.
 on:
-  push:
-    branches: [main]
   pull_request:
   # Once a week every job runs on main, also the engine and Python jobs
   # that a pull request skips when its change does not touch them; and on
@@ -24,7 +23,9 @@ permissions:
 # Kept lean (the engine port to Rust is done and verified):
 # - The engine jobs (rust, engine) run only when the engine changed
 #   (packages/engine-rs, packages/engine); the app's own changes do not
-#   rebuild or retest the engine. Every job runs once a week on main (the
+#   rebuild or retest the engine. The desktop job and the website and
+#   browser version steps are skipped when a change cannot reach them
+#   (the lists under "Scope" below). Every job runs once a week on main (the
 #   schedule below), and the verification-full workflow runs the
 #   verification problems with the full search.
 # - The engine's verification checks run once, in Rust, against the golden
@@ -46,6 +47,8 @@ jobs:
     outputs:
       engine: ${{ steps.everything.outputs.all == 'true' || steps.filter.outputs.engine == 'true' }}
       python: ${{ steps.everything.outputs.all == 'true' || steps.filter.outputs.python == 'true' }}
+      desktop: ${{ steps.everything.outputs.all == 'true' || steps.scope.outputs.desktop == 'true' }}
+      sites: ${{ steps.everything.outputs.all == 'true' || steps.scope.outputs.sites == 'true' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,10 +77,77 @@ jobs:
               - 'packages/desktop/src/features/project/fixtures/**'
               - 'packages/web/src/templates/fixtures/**'
               - '.github/workflows/ci.yml'
+      # What a change can reach. Each list names the files that cannot
+      # affect the part, and everything else can: a file is counted when it
+      # matches every line, so a new folder or workflow runs everything
+      # until it is listed here.
+      # - desktop: the app's tests (they also read the engine, the browser
+      #   version's fixtures and CHANGELOG.md).
+      # - sites: the tests, builds and smoke tests of the website and the
+      #   browser version (they read the app, the engine, the skill's
+      #   examples and CHANGELOG.md).
+      - name: Scope
+        id: scope
+        if: steps.everything.outputs.all != 'true'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          predicate-quantifier: every
+          filters: |
+            desktop:
+              - '**'
+              - '!packages/website/**'
+              - '!.claude/**'
+              - '!docs/**'
+              - '!.github/ISSUE_TEMPLATE/**'
+              - '!.github/pull_request_template.md'
+              - '!.github/labels.json'
+              - '!.github/scripts/**'
+              - '!.github/workflows/labels.yml'
+              - '!.github/workflows/package-smoke.yml'
+              - '!.github/workflows/python.yml'
+              - '!.github/workflows/release.yml'
+              - '!.github/workflows/verification-full.yml'
+              - '!CLAUDE.md'
+              - '!CODE_OF_CONDUCT.md'
+              - '!CONTRIBUTING.md'
+              - '!DECISIONS.md'
+              - '!README.md'
+              - '!SECURITY.md'
+              - '!SUPPORT.md'
+              - '!VERIFICATION-LOG.md'
+            sites:
+              - '**'
+              - '!.claude/**'
+              - '!docs/**'
+              - '!.github/ISSUE_TEMPLATE/**'
+              - '!.github/pull_request_template.md'
+              - '!.github/labels.json'
+              - '!.github/scripts/**'
+              - '!.github/workflows/labels.yml'
+              - '!.github/workflows/package-smoke.yml'
+              - '!.github/workflows/python.yml'
+              - '!.github/workflows/release.yml'
+              - '!.github/workflows/verification-full.yml'
+              - '!CLAUDE.md'
+              - '!CODE_OF_CONDUCT.md'
+              - '!CONTRIBUTING.md'
+              - '!DECISIONS.md'
+              - '!README.md'
+              - '!SECURITY.md'
+              - '!SUPPORT.md'
+              - '!VERIFICATION-LOG.md'
 
   check:
+    needs: changes
+    # Runs also when the changes job failed (everything is tested then): a
+    # required check that is skipped counts as passed.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # The website and browser version steps: skipped when the change
+      # cannot reach them (the changes job's Scope).
+      SITES: ${{ needs.changes.result != 'success' || needs.changes.outputs.sites == 'true' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -124,28 +194,50 @@ jobs:
       - name: Check names
         run: bun packages/website/scripts/check-names.ts --repo
       - name: Test website
+        if: env.SITES == 'true'
         run: bun run --filter @cslope/website test
       # Also fails when another product is named on the site.
       - name: Build website
+        if: env.SITES == 'true'
         run: bun run --filter @cslope/website build
       # The built site served as Vercel serves it (vercel.json's headers and
       # rewrites), every page in Chromium in both themes: fails on a console
       # error, a failed request or an accessibility violation (axe-core).
-      - name: Smoke test website
+      # The browser for the two smoke tests is kept between runs, by
+      # Playwright's version: downloading it took about a minute of each run.
+      - name: Playwright version
+        id: playwright
+        if: env.SITES == 'true'
         working-directory: packages/website
-        run: |
-          bunx playwright install --with-deps --only-shell chromium
-          bun run smoke
+        run: echo "version=$(bunx playwright --version | tr -d ' ')" >> "$GITHUB_OUTPUT"
+      - name: Cache the browser
+        id: browser
+        if: env.SITES == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install the browser
+        if: env.SITES == 'true' && steps.browser.outputs.cache-hit != 'true'
+        working-directory: packages/website
+        run: bunx playwright install --with-deps --only-shell chromium
+      - name: Smoke test website
+        if: env.SITES == 'true'
+        working-directory: packages/website
+        run: bun run smoke
       # ── The browser app (packages/web, #87) ─────────────────────────────
       # Its tests, its build (with the name and content-security-policy
       # checks) and the smoke test: the built page in Chromium in both
       # themes, with T-ACADS Simple run through the engine's worker under
       # the policy of its vercel.json (F 0.984).
       - name: Test web
+        if: env.SITES == 'true'
         run: bun run --filter @cslope/web test
       - name: Build web
+        if: env.SITES == 'true'
         run: bun run --filter @cslope/web build
       - name: Smoke test web
+        if: env.SITES == 'true'
         working-directory: packages/web
         run: bun run smoke
       # ── End of the browser app ──────────────────────────────────────────
@@ -186,6 +278,10 @@ jobs:
         run: bun run --filter @cslope/engine test
 
   desktop:
+    needs: changes
+    # Skipped when the change cannot reach the app (the changes job's
+    # Scope); runs when that job failed.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.desktop == 'true') }}
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
