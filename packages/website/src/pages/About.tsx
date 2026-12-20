@@ -32,6 +32,10 @@ export function About() {
               <a href={SITE.issues} target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">
                 Open an issue on GitHub
               </a>
+              . A question about using cSlope, or an idea?{" "}
+              <a href={SITE.discussions} target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">
+                Ask in Discussions
+              </a>
               . For anything else, visit{" "}
               <a href={SITE.company.url} target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">
                 {SITE.company.name}

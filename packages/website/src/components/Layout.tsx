@@ -150,6 +150,11 @@ function SiteFooter() {
               </a>
             </li>
             <li>
+              <a href={SITE.discussions} target="_blank" rel="noopener noreferrer" className="hover:text-foreground">
+                Ask a question
+              </a>
+            </li>
+            <li>
               <Link to="/about" className="hover:text-foreground">
                 About
               </Link>

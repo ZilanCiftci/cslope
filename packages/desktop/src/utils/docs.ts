@@ -21,8 +21,13 @@ export function openDocumentation(page?: string): void {
 /** The forms for reporting a bug or a wrong result (also fixed in electron/main.ts). */
 const REPORT_URL = `${SOURCE_URL}/issues/new/choose`;
 
-/** Help › About's links: the third-party licenses, the source code, or the report forms. */
-export function openAboutLink(target: "licenses" | "source" | "report"): void {
+/** The forum for questions and ideas (also fixed in electron/main.ts). */
+const DISCUSSIONS_URL = `${SOURCE_URL}/discussions`;
+
+const ABOUT_URLS = { licenses: NOTICES_URL, source: SOURCE_URL, report: REPORT_URL, discussions: DISCUSSIONS_URL };
+
+/** Help › About's links: the third-party licenses, the source code, the report forms, or the forum. */
+export function openAboutLink(target: keyof typeof ABOUT_URLS): void {
   if (isElectron) window.cslope.openAboutLink(target);
-  else window.open(target === "source" ? SOURCE_URL : target === "report" ? REPORT_URL : NOTICES_URL, "_blank", "noopener");
+  else window.open(ABOUT_URLS[target], "_blank", "noopener");
 }

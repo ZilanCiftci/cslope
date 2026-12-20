@@ -11,6 +11,8 @@ export const SITE = {
   github: "https://github.com/ZilanCiftci/cslope",
   releases: "https://github.com/ZilanCiftci/cslope/releases",
   issues: "https://github.com/ZilanCiftci/cslope/issues/new/choose",
+  /** The forum for questions and ideas. */
+  discussions: "https://github.com/ZilanCiftci/cslope/discussions",
   /** cSlope in the browser (packages/web): templates analyzed without installing. */
   app: "https://app.cslope.com",
   /**

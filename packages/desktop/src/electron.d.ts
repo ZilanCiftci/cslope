@@ -166,8 +166,8 @@ declare global {
       fitDialogHeight: (height: number) => void;
       // Menu actions
       menuNew: () => void;
-      /** Help › About: open the third-party licenses or the source code repository. */
-      openAboutLink: (target: "licenses" | "source" | "report") => void;
+      /** Help › About: open the third-party licenses, the source code repository, the report forms or the forum. */
+      openAboutLink: (target: "licenses" | "source" | "report" | "discussions") => void;
       /** Open the online documentation in the default browser. */
       openDocumentation: (page?: string) => void;
       toggleDevTools: () => void;

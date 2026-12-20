@@ -2,6 +2,10 @@
 
 All notable changes to cSlope. Versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+- Help › About has a link **Ask a question**, to the forum for questions and ideas (Discussions on GitHub).
+
 ## [0.2.0] - 2026-12-20
 
 The first public release, for Windows, with the Python package `cslope` 0.2.0 from the same engine. It has the contents listed under 0.1.0 below; since beta 2:
