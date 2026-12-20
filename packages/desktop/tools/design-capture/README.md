@@ -71,7 +71,9 @@ CSLOPE_CAPTURE_NO_SANDBOX=1 xvfb-run -a -s "-screen 0 1920x1200x24" bun packages
 ```
 
 The beta-test folder holds `files/` (the projects and their exports),
-`expected.json` and `variants.json`. It writes `results.md` and
+`expected.json` and `variants.json`. `beta-files.ts` writes it from the
+prepared models and this checkout's engine
+(`cd packages/desktop && npx vite-node tools/design-capture/beta-files.ts <beta-test folder>`). It writes `results.md` and
 `index.html`; about 10 minutes. `BETA_PARTS=A,B,C` picks parts,
 `BETA_START_AT=<step id>` skips the steps before one.
 
@@ -81,4 +83,5 @@ The beta-test folder holds `files/` (the projects and their exports),
 - `lib.ts`: launch, windows, screenshots, downloads.
 - `models.ts`: the prepared models (one per feature, each with a fixed circle,
   and one that combines them), also used for the beta-test files.
+- `beta-files.ts`: the beta-test folder (projects, exports, expected values).
 - `contact-sheet.ts`: `index.html`.
