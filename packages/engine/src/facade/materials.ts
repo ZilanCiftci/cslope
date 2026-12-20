@@ -54,6 +54,6 @@ export function materialFromEngine(e: Omit<MaterialEntry, "key">): Material {
   m.name = e.name;
   m.color = e.color;
   m.model = e.model;
-  Object.defineProperty(m, "_key", { value: registerMaterial(m as Material), enumerable: false });
+  Object.defineProperty(m, "_key", { value: registerMaterial(m), enumerable: false });
   return m;
 }

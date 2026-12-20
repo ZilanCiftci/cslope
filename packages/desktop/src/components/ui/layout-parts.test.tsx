@@ -106,7 +106,7 @@ describe("SpreadsheetTable", () => {
     await userEvent.hover(rows[0]);
     expect(rows[0].style.background).toContain("var(--color-vsc-list-hover)");
     await userEvent.unhover(rows[0]);
-    expect(rows[0].style.background).toBe("transparent");
+    expect(rows[0].style.backgroundColor).toBe("transparent");
     await userEvent.click(rows[0]);
     expect(onRowClick).toHaveBeenCalledWith({ id: "a", v: 1 }, 0);
   });
@@ -117,7 +117,7 @@ describe("SpreadsheetTable", () => {
     );
     const row = screen.getAllByRole("row")[1];
     await userEvent.hover(row);
-    expect(row.style.background).toBe("transparent");
+    expect(row.style.backgroundColor).toBe("transparent");
   });
 });
 
