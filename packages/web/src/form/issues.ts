@@ -13,8 +13,8 @@ export interface IssueTargets {
   materials: string[];
   /** The field of each region assignment ("layers.0.thickness", "road.height"). */
   regions: string[];
-  /** The field of the distributed loads, or null for none. */
-  udl: string | null;
+  /** The field of each distributed load, in the document's order. */
+  udls: string[];
 }
 
 const MATERIAL_KEYS: Record<string, string> = {
@@ -60,7 +60,7 @@ export function issueField(path: string, targets: IssueTargets, message = ""): s
     case "regionAssignments":
       return (Number.isInteger(i) && targets.regions[i]) || null;
     case "udls":
-      return targets.udl;
+      return (Number.isInteger(i) && targets.udls[i]) || targets.udls[0] || null;
     case "waterTable":
       return "waterLevel";
     default:

@@ -15,7 +15,7 @@ order: 1.5
 
 Choose the template at the top of the page. The address carries its name (`t=excavation` or `t=embankment`); a link without it opens the excavation.
 
-- **Excavation.** An excavation of depth H with a slope 1:n and a flat bottom, in level ground. Without a bottom width it is one-sided, its bottom as wide as the model needs; with a bottom width b it is a trench: the bottom is b wide and the opposite side rises 1:n to the ground. Behind the crest an optional haul road: a fill with sides 1:2.5, its own Mohr-Coulomb material (c′, φ′) and a traffic load q over its top.
+- **Excavation.** An excavation of depth H with a slope 1:n and a flat bottom, in level ground. Without a bottom width it is one-sided, its bottom as wide as the model needs; with a bottom width b it is a trench: the bottom is b wide and the opposite side rises 1:n to the ground. Behind the crest an optional haul road: a fill with sides 1:2.5, its own Mohr-Coulomb material (c′, φ′) and a traffic load q over its top. Also optional, with or without the road: a load q on the surface behind the crest, from a distance behind the crest over a width.
 - **Embankment on clay.** An embankment of height h with a crest of width B and both sides 1:n, on level ground, of a Mohr-Coulomb (drained) fill. An optional load q over the crest.
 
 Both have:
@@ -30,7 +30,7 @@ One unit weight γ per material applies above and below the water. The values ar
 - **The model's extent.** Each side reaches 1.5 times the model's depth beyond the slope (in a trench, beyond its opposite side), and at least 3 times its height.
 - **The model's base** is the last layer's bottom, the ground level less the layers' thicknesses, treated as firm ground; it is never extended. When it is less deep than recommended (3H below the ground for the excavation; 3h, or half the embankment's width at its foot B + 2nh, for the embankment), a note under the form says so: if the soil continues deeper, enter its real bottom, since a deeper base can give a lower F. In a uniform clay under a flat slope, F keeps falling as the clay gets deeper. In the excavation the last layer must end below the excavation bottom.
 - **The search limits.** In the excavation, slip surfaces enter on the ground (and the road) behind the crest and exit anywhere from the crest to the model's right edge, in the face or the bottom; in a trench, from the crest to the far end of the bottom, so that no surface exits beyond the trench. On the embankment, they enter on the embankment (its crest and its far side) and exit anywhere from the crest's edge to the right edge: in the face, at the toe or on the ground beyond it. An embankment fill with a low φ′ and no cohesion can govern by a shallow slide in its face, with F close to tan φ′/tan β. The haul road's sides are flat (1:2.5) so that such a slide down them does not govern for usual fills.
-- **The options** of a new model in the app: Morgenstern-Price with a half-sine interslice function, 30 slices, the circular search with composite surfaces along bedrock ([Analysis options](/docs/analysis), [Slip surface search](/docs/search)). The excavation adds an automatic tension crack (the embankment has none, since in its cohesionless fill a crack would raise F): its depth from the soil at each surface's entry, and at a base steeper than 65°, so that a steep entry that would need tension at the base is cut off ([Tension crack](/docs/analysis#tension-crack)).
+- **The options** of a new model in the app: Morgenstern-Price with a half-sine interslice function, 30 slices, the circular search with composite surfaces along bedrock ([Analysis options](/docs/analysis), [Slip surface search](/docs/search)). No tension crack is assumed: in a cohesive soil a crack at the crest can lower F by a few percent, and the app has the settings for one ([Tension crack](/docs/analysis#tension-crack)).
 - **The direction.** The slope slides to the right, as drawn. The embankment is symmetric, so its left side has the same F.
 
 ## Limitations
@@ -41,7 +41,7 @@ The templates model only the sections above:
 - **No reinforcement**: no anchors, nails, geosynthetics or piles.
 - **No finite element analysis**, no probabilistic or sensitivity analysis, no 3D correction, no seismic coefficients.
 - **Water only as a level**: cut at the ground, or with **Free water above ground (ponding)** standing above the ground up to the level; no piezometric lines per material, no pore pressure ratio, no drawdown.
-- **Loads only where the template puts them**: the haul road's traffic load, the load on the crest.
+- **Loads only where the template puts them**: the excavation's load behind the crest and the haul road's traffic load, the load on the embankment's crest.
 - **Characteristic values only**: no partial factors, so F is always a factor of safety. For a check on design values, with partial factors on the strength and the loads, use the [app](/docs/analysis#partial-factors) or the [Python package](/docs/python).
 
 The [limitations](/docs/limitations) of the program apply too: a two-dimensional limit equilibrium analysis per meter run, which finds the lowest F among the surfaces it tries.

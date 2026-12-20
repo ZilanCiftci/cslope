@@ -109,6 +109,16 @@ export const excavationSpec: FormSpec<ExcavationParams> = {
         initial: { "road.distanceFromCrest": "1", "road.width": "4", "road.height": "0.3", "road.gamma": "20", "road.c": "0", "road.phi": "38", "road.trafficLoad": "20" },
       },
     },
+    {
+      id: "load",
+      title: "Load",
+      keys: ["load.distance", "load.width", "load.q"],
+      toggle: {
+        label: "Load behind the crest",
+        title: "A vertical load on the surface behind the crest, with or without a road.",
+        initial: { "load.distance": "1", "load.width": "4", "load.q": "20" },
+      },
+    },
   ],
   short: { groundLevel: "ground", excavationDepth: "H", waterLevel: "water" },
   initial: { groundLevel: "0", excavationDepth: "2.5", slope: "2" },
@@ -127,6 +137,7 @@ export const excavationSpec: FormSpec<ExcavationParams> = {
       road: read.on.has("road")
         ? { distanceFromCrest: num("road.distanceFromCrest"), width: num("road.width"), height: num("road.height"), fill: fillOf(read, "road"), trafficLoad: opt("road.trafficLoad") }
         : null,
+      ...(read.on.has("load") ? { load: { distance: num("load.distance"), width: num("load.width"), q: num("load.q") } } : {}),
       ...pondedOf(read, opt("waterLevel")),
     };
   },
@@ -147,22 +158,26 @@ export const excavationSpec: FormSpec<ExcavationParams> = {
         "road.trafficLoad": text(p.road.trafficLoad),
       });
     }
-    return { fields, on: p.road ? ["road"] : [] };
+    if (p.load) Object.assign(fields, { "load.distance": text(p.load.distance), "load.width": text(p.load.width), "load.q": text(p.load.q) });
+    return { fields, on: [...(p.road ? ["road"] : []), ...(p.load ? ["load"] : [])] };
   },
-  geometry: /^(groundLevel|excavationDepth|slope|bottomWidth|layers|layers\.\d+\.thickness|road\.(distanceFromCrest|width|height))$/,
+  geometry: /^(groundLevel|excavationDepth|slope|bottomWidth|layers|layers\.\d+\.thickness|road\.(distanceFromCrest|width|height)|load\.(distance|width))$/,
   drawable: (p, ok) => ({
     ...p,
     waterLevel: ok("waterLevel") ? p.waterLevel : null,
     road: p.road && { ...p.road, trafficLoad: ok("road.trafficLoad") ? p.road.trafficLoad : null },
+    ...(p.load ? { load: ok("load.q") ? p.load : null } : {}),
   }),
   shapes: excavationShapes,
   avoidLevel: (p) => ({ level: p.groundLevel - p.excavationDepth, text: "the excavation bottom" }),
   lowestGround: (p) => p.groundLevel - p.excavationDepth,
   pondedHint: "Water above the ground stands in the excavation as ponded water. Off: the level follows the ground surface and seeps out of the slope.",
-  describe: (p) => `the excavation${p.bottomWidth !== null ? `, a trench ${p.bottomWidth} m wide at the bottom` : ""}: ${layersText(p.layers, p.waterLevel)}${p.road ? ", a haul road" : ""}`,
+  describe: (p) => `the excavation${p.bottomWidth !== null ? `, a trench ${p.bottomWidth} m wide at the bottom` : ""}: ${layersText(p.layers, p.waterLevel)}${p.road ? ", a haul road" : ""}${p.load ? `, a load of ${p.load.q} kPa behind the crest` : ""}`,
   targets: (p) => {
     const t = layerTargets(p.layers);
-    return p.road ? { materials: [...t.materials, "road"], regions: [...t.regions, "road.height"], udl: "road.trafficLoad" } : { ...t, udl: null };
+    // The loads in the document's order: the road's traffic load, then the load on the surface.
+    const udls = [...(p.road?.trafficLoad ? ["road.trafficLoad"] : []), ...(p.load && p.load.q > 0 ? ["load.q"] : [])];
+    return p.road ? { materials: [...t.materials, "road"], regions: [...t.regions, "road.height"], udls } : { ...t, udls };
   },
 };
 
@@ -210,7 +225,7 @@ export const embankmentSpec: FormSpec<EmbankmentParams> = {
   describe: (p) => `the embankment: ${layersText(p.layers, p.waterLevel)}${p.crestLoad ? `, a load of ${p.crestLoad} kPa on the crest` : ""}`,
   targets: (p) => {
     const t = layerTargets(p.layers);
-    return { materials: [...t.materials, "fill"], regions: [...t.regions, "embankmentHeight"], udl: "crestLoad" };
+    return { materials: [...t.materials, "fill"], regions: [...t.regions, "embankmentHeight"], udls: ["crestLoad"] };
   },
 };
 

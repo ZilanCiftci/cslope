@@ -8,7 +8,6 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { initEngine, publicDefaultOptions, validateDefinition } from "@cslope/engine";
 import { dumps } from "../engine/document";
 import { APP_OPTIONS } from "./builder";
-import { TEMPLATE_OPTIONS } from "./common";
 import { EXCAVATION_EXAMPLES } from "./excavation-examples";
 import { excavationDocument, excavationFieldProblems, excavationNotes, excavationProblems, excavationTemplate, geometry, type ExcavationParams } from "./excavation";
 import { regionCount } from "./regions";
@@ -313,6 +312,24 @@ describe("the geometry rules", () => {
     expect(excavationDocument(EXCAVATION_EXAMPLES["clay-road-no-traffic"]).definition.udls).toBeUndefined();
   });
 
+  it("puts a load on the ground behind the crest, without a road or beside its traffic load", () => {
+    const load = { distance: 1, width: 4, q: 20 };
+    const doc = excavationDocument({ ...base, road: null, load });
+    expect(doc.definition.udls).toEqual([{ magnitude: 20, x1: -5, x2: -1 }]);
+    expect(doc.definition.materials.map((m) => m.name)).not.toContain("Road fill");
+    // No load without the group, and none at q = 0.
+    expect(excavationDocument({ ...base, road: null }).definition.udls).toBeUndefined();
+    expect(excavationDocument({ ...base, road: null, load: { ...load, q: 0 } }).definition.udls).toBeUndefined();
+    // With the road: its traffic load first, then the load on the surface.
+    const both = excavationDocument({ ...EXCAVATION_EXAMPLES["clay-road"], load: { distance: 10, width: 2, q: 5 } });
+    expect(both.definition.udls).toHaveLength(2);
+    expect(both.definition.udls?.[1]).toEqual({ magnitude: 5, x1: -12, x2: -10 });
+    // The model reaches beyond a load far behind the crest.
+    const far = { ...base, road: null, load: { distance: 40, width: 10, q: 10 } };
+    expect(geometry(far).left).toBeLessThan(-50);
+    expect(excavationProblems({ ...base, road: null, load: { distance: -1, width: 0.1, q: -5 } })).toHaveLength(3);
+  });
+
   it("cuts the fill's side at the crest when the road is closer than its side reaches", () => {
     const params = EXCAVATION_EXAMPLES["steep-road-at-crest"];
     // The top 1.5 m behind the crest, 1 m high: the side (2.5 m wide) is cut at the crest.
@@ -335,12 +352,13 @@ describe("the geometry rules", () => {
     expect(geometry({ ...base, road: { ...road, distanceFromCrest: 2.1 } }).road?.nearToe).toBeCloseTo(-0.1, 9);
   });
 
-  it("uses the app's options with the automatic tension crack, on characteristic values (no partial factors)", () => {
+  it("uses the app's options, without a tension crack, on characteristic values (no partial factors)", () => {
     const doc = excavationDocument(EXCAVATION_EXAMPLES["clay-road"]);
-    expect(doc.options).toEqual({ ...APP_OPTIONS, ...TEMPLATE_OPTIONS });
-    expect(doc.options).toMatchObject({ tensionCrackAuto: true, tensionCrackAngle: 65 });
+    expect(doc.options).toEqual(APP_OPTIONS);
+    expect(doc.options).not.toHaveProperty("tensionCrackAuto");
+    expect(doc.options).not.toHaveProperty("tensionCrackAngle");
     expect(doc.options).not.toHaveProperty("partialFactors");
-    expect(excavationDocument(base).options).toEqual({ ...APP_OPTIONS, ...TEMPLATE_OPTIONS });
+    expect(excavationDocument(base).options).toEqual(APP_OPTIONS);
     expect(doc.format).toBe("cslope-analysis");
     expect(doc.formatVersion).toBe(1);
   });

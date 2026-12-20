@@ -38,12 +38,14 @@
  *   its sides 1:2.5 (ROAD_FILL_SLOPE) and the near edge of its top at the given distance
  *   behind the crest (its side cut at the crest when closer), and a
  *   vertical distributed load over the width of its top.
+ * - A load on the surface behind the crest (`load`), with or without the
+ *   road: vertical, from its distance behind the crest over its width.
  * - Water: a level, cut at the ground (no free water); with `ponded`, free
  *   water stands above the ground in the excavation (the engine's freeWater).
  * - Surfaces enter left of the crest (on the ground and the road) and exit
  *   anywhere from the crest to the right edge (on the face or in the
- *   bottom; in a trench, up to the far end of its bottom); the app's options (D-23)
- *   with the automatic tension crack (TEMPLATE_OPTIONS).
+ *   bottom; in a trench, up to the far end of its bottom); the app's options (D-23),
+ *   without a tension crack.
  */
 import type { AnalysisDocument } from "../engine/document";
 import { Definition, type Point } from "./builder";
@@ -63,7 +65,6 @@ import {
   type FieldProblem,
   type Fill,
   type Layer,
-  TEMPLATE_OPTIONS,
 } from "./common";
 import type { Template } from "./types";
 
@@ -81,6 +82,16 @@ export interface Road {
   fill: Fill;
   /** The traffic load q over the road's width (kPa); null: none. */
   trafficLoad: number | null;
+}
+
+/** A load on the surface behind the crest, with or without a road. */
+export interface SurfaceLoad {
+  /** From the crest to the near edge of the load (m). */
+  distance: number;
+  /** The width of the load (m). */
+  width: number;
+  /** The load q (kPa), vertical. */
+  q: number;
 }
 
 export interface ExcavationParams {
@@ -103,6 +114,8 @@ export interface ExcavationParams {
   /** Water above the ground stands in the excavation as ponded (free) water; not set: the level is cut at the ground. */
   ponded?: boolean;
   road: Road | null;
+  /** A load on the surface behind the crest; not set or null: none. */
+  load?: SurfaceLoad | null;
 }
 
 /** The parameters, with their bounds: the form renders from these. */
@@ -130,6 +143,11 @@ export const EXCAVATION_PARAMETERS = {
     height: p("height", "Height (m)", "m", 0.2, 5, 0.1, "The height of the fill above the ground; its sides are 1:2.5."),
     ...FILL_PARAMETERS,
     trafficLoad: p("trafficLoad", "Traffic load q (kPa)", "kPa", 0, Infinity, 1, "A vertical load over the road's width, a variable load; leave out for none.", { typical: [0, 50] }),
+  },
+  load: {
+    distance: p("distance", "Distance from the crest (m)", "m", 0, 50, 0.5, "From the crest to the near edge of the load."),
+    width: p("width", "Width (m)", "m", 0.5, 50, 0.5, "The width of the load, away from the crest."),
+    q: p("q", "Load q (kPa)", "kPa", 0, Infinity, 1, "A vertical load on the surface, a variable load. It acts on the ground, and on the road where one stands there.", { typical: [0, 50] }),
   },
 } satisfies Template<ExcavationParams>["params"];
 
@@ -185,6 +203,7 @@ export function geometry(params: ExcavationParams): ExcavationGeometry {
     road = { farToe, topLeft, topRight, nearToe, top: G + h };
     left = Math.min(left, farToe - reach);
   }
+  if (params.load) left = Math.min(left, -(params.load.distance + params.load.width) - reach);
   return { ground: G, bottom, base, crestX: 0, toeX, left, right, road, trench, levels };
 }
 
@@ -215,6 +234,12 @@ export function excavationFieldProblems(params: ExcavationParams): FieldProblem[
     out.check("road.height", r.height, P.road.height, where);
     out.fill(r.fill, "road", where);
     if (r.trafficLoad !== null) out.check("road.trafficLoad", r.trafficLoad, P.road.trafficLoad, where);
+  }
+  if (params.load) {
+    const where = "Load: ";
+    out.check("load.distance", params.load.distance, P.load.distance, where);
+    out.check("load.width", params.load.width, P.load.width, where);
+    out.check("load.q", params.load.q, P.load.q, where);
   }
   return out.list;
 }
@@ -364,18 +389,21 @@ export function excavationDocument(params: ExcavationParams): AnalysisDocument {
     if (params.road.trafficLoad) d.addDistributedLoad([road.topLeft, road.topRight], params.road.trafficLoad);
   }
 
+  // A load on the surface, with or without the road.
+  if (params.load && params.load.q > 0) d.addDistributedLoad([-(params.load.distance + params.load.width), -params.load.distance], params.load.q);
+
   if (params.waterLevel !== null) d.setWaterLevel(params.waterLevel, params.ponded === true);
   // Entry behind the crest, exit from the crest on: the face or the bottom (in a trench, up to its far end).
   d.searchLimits([left, 0], [0, trench ? trench.bottomEnd : right]);
 
-  return d.toDocument(TEMPLATE_OPTIONS);
+  return d.toDocument();
 }
 
 export const excavationTemplate: Template<ExcavationParams> = {
   id: "excavation",
   title: "Excavation",
   description:
-    "An excavation with a slope 1:n in level ground of horizontal layers, with a ground-water level and, behind the crest, a haul road with a traffic load.",
+    "An excavation with a slope 1:n in level ground of horizontal layers, with a ground-water level and, behind the crest, a load on the ground or a haul road with a traffic load.",
   params: EXCAVATION_PARAMETERS,
   problems: excavationProblems,
   fieldProblems: excavationFieldProblems,

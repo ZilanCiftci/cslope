@@ -258,6 +258,12 @@ describe("the form's state", () => {
     };
     expect("?" + toQuery(draftOf("excavation", earlier))).toBe(before);
     expect(formState(fromQuery(before)).params).toEqual(earlier);
+    // A load behind the crest without the road: its own group in the address.
+    const loaded: ExcavationParams = { ...earlier, road: null, load: { distance: 1, width: 4, q: 20 } };
+    const link = "?" + toQuery(draftOf("excavation", loaded));
+    expect(link).toContain("&load=on&load.distance=1&load.width=4&load.q=20");
+    expect(link).not.toContain("road=on");
+    expect(formState(fromQuery(link)).params).toEqual(loaded);
     // A link with a few fields: the others stay empty (none is taken from the defaults), the road off.
     const few = fromQuery("?t=excavation&H=4&layers=1&layer1.kind=undrained&layer1.t=10&layer1.su=20");
     expect(few.fields).toEqual({ groundLevel: "", excavationDepth: "4", slope: "", bottomWidth: "", waterLevel: "" });
