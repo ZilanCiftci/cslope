@@ -12,6 +12,10 @@ The engine is optimised as Rust code in its own right. A change must keep the ve
 
 ## Process
 
+### 2026-12-20: CI runs once per change, on the pull request, and only the parts the change can reach
+
+A change waited for the same tests up to three times: on its pull request, again when main had moved (main requires an up-to-date branch), and again on main after the merge. The run on main is dropped: with an up-to-date branch the squashed commit has the files the pull request's last run tested. The app's tests (on Windows) are skipped for a change to only the website, documentation or the other workflows, and the website and browser version steps for a change to only documentation or the other workflows. The lists in `ci.yml` (the changes job's Scope) name what cannot affect a part, so anything new runs everything. Every job still runs weekly on main and on demand. Turned down: dropping the up-to-date rule (it is what makes the run on main redundant), and positive lists of what each part depends on (the packages read each other's files, so a missed entry would skip a needed test).
+
 ### 2026-11-06: Work flows through issues and sprints
 
 Bugs and wishes are GitHub issues; the maintainer picks a sprint's issues (`sprint: <n>` label); agents build them in groups, one PR per group, which merge on their own after the verify gate and CI. See [.claude/workflow.md](.claude/workflow.md). While in beta, fixes merge without a human review; **revisit before the first non-beta release** (then PRs wait for approval).
