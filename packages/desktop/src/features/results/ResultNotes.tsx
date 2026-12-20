@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { AnalysisResult } from "@cslope/engine";
 import { ChevronRight, Info, TriangleAlert } from "lucide-react";
 import { HelpButton } from "../../components/ui/HelpButton";
+import { REINFORCEMENT_EXPERIMENTAL_NOTE } from "../../constants";
+import { useAppStore } from "../../store/app-store";
 import { closestPairWarning, discardedBySizeText, nonConvergedText } from "../../utils/result-summary";
 
 /** Remembered per user: whether the notes are unfolded. */
@@ -20,8 +22,11 @@ interface ResultNote {
 }
 
 /** The notes of a limit equilibrium result, in the order they are shown. */
-function resultNotes(result: AnalysisResult): ResultNote[] {
+function resultNotes(result: AnalysisResult, reinforced: boolean): ResultNote[] {
   const notes: ResultNote[] = [];
+  if (reinforced) {
+    notes.push({ key: "reinforcement-experimental", text: REINFORCEMENT_EXPERIMENTAL_NOTE, warning: true, helpTopic: "Experimental reinforcement" });
+  }
   const nonConverged = result.nonConvergedSurfaces ?? 0;
   if (nonConverged > 0) {
     notes.push({ key: "non-converged", text: nonConvergedText(nonConverged), warning: true, helpTopic: "Surfaces without equilibrium" });
@@ -54,7 +59,9 @@ function readOpen(): boolean {
  * with a help button that opens its explanation in the documentation.
  */
 export function ResultNotes({ result }: { result: AnalysisResult }) {
-  const notes = resultNotes(result);
+  // The model as it is now: a result is cleared when its input changes.
+  const reinforced = useAppStore((s) => s.reinforcements.length > 0 || s.piles.length > 0);
+  const notes = resultNotes(result, reinforced);
   const [open, setOpen] = useState(readOpen);
   if (notes.length === 0) return null;
   const warnings = notes.filter((n) => n.warning).length;

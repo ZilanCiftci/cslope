@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isElectron } from "../../utils/is-electron";
 import { Label } from "../../components/ui/Label";
 import { RecordTable, type AddAction } from "../../components/ui/RecordTable";
+import { ExperimentalBadge } from "../../components/ui/ExperimentalBadge";
+import { REINFORCEMENT_EXPERIMENTAL_NOTE } from "../../constants";
 import { DialogHeader, WindowSubheading } from "./DialogHeader";
 import { useAppStore } from "../../store/app-store";
 import type {
@@ -347,6 +349,7 @@ export function ReinforcementDialogApp() {
     >
       <DialogHeader
         title="Reinforcement"
+        badge={<ExperimentalBadge title={REINFORCEMENT_EXPERIMENTAL_NOTE} />}
         description="Anchors, nails, tiebacks and geosynthetics; end 1 is the head."
         help={{ topic: "Reinforcement", page: "reinforcement#reinforcement" }}
       />

@@ -32,6 +32,10 @@ cSlope is a beta: the version on the [changelog](/changelog) ends in *-beta*. It
 
 There is no three-dimensional analysis. The only 3D effect cSlope computes is the end-face correction of SGI Vägledning 8 for a **temporary excavation in clay opened in stages**: the undrained strength of the two end faces of a stage of length L added to the circular surfaces of the 2D search ([3D effects](/docs/analysis#3d-effects-temporary-slopes)). The guidance applies to total stress analysis of normally to lightly overconsolidated clay; it is not a 3D factor of safety for other slopes, and a 3D factor more than 25 % above the critical 2D factor is to be judged with care (the result warns).
 
+## Reinforcement and piles
+
+Reinforcement (anchors, tiebacks, nails, geosynthetics) and piles are **experimental**: not yet tested as thoroughly as the rest of the limit equilibrium analysis, and their results may change between versions. The Reinforcement window and the notes of a result mark them so ([Reinforcement and piles](/docs/reinforcement)). Check such a result independently.
+
 ## Finite elements
 
 The finite element analyses (limit analysis bounds, Davis B and strength reduction) are **experimental**: still under development, with fewer verification problems than limit equilibrium; their results are not verified for design and may change between versions. The options, the result panel and the canvas mark them so. Some inputs are not taken: rᵤ and B̄, and the anisotropy of the undrained strength is taken at α = 0. Base the design on the limit equilibrium result ([Finite elements](/docs/analysis#finite-elements-experimental)).

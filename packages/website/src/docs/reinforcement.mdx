@@ -5,6 +5,8 @@ section: Modeling
 order: 5
 ---
 
+Reinforcement and piles are **experimental**: they have not yet been tested as thoroughly as the rest of the limit equilibrium analysis, and their results may change between versions. The Reinforcement window is marked *Experimental*, and the result of a model with reinforcement or piles says so among its [notes](/docs/results#notes). Check such a result independently before you rely on it.
+
 Open **Model › Loads & support › Reinforcement**. The window has two tables: **reinforcement** (elements that act in tension) and **piles and sheet piles** (elements that act in shear).
 
 The forces of an element are per element. cSlope divides them by the out-of-plane spacing **S** to get the force per meter run of the slope. For a geosynthetic sheet that covers the whole slope, use S = 1; for a sheet that covers a fraction A of the slope, enter T × A with S = 1.
