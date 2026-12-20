@@ -29,6 +29,13 @@ process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL
   ? path.join(process.env.APP_ROOT, "public")
   : RENDERER_DIST;
 
+/**
+ * The icon of every window, and so of the taskbar button when the app runs
+ * unpackaged (the packaged cSlope.exe carries its own). A PNG: Electron
+ * cannot read an SVG as a window icon and silently shows its own instead.
+ */
+const WINDOW_ICON = path.join(process.env.VITE_PUBLIC, "icon.png");
+
 let win: BrowserWindow | null;
 let splash: BrowserWindow | null;
 let materialsWin: BrowserWindow | null;
@@ -71,7 +78,7 @@ function createSplash() {
     skipTaskbar: true,
     alwaysOnTop: true,
     center: true,
-    icon: path.join(process.env.VITE_PUBLIC, "mountain.svg"),
+    icon: WINDOW_ICON,
     webPreferences: { nodeIntegration: false, contextIsolation: true },
   });
 
@@ -89,7 +96,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 640,
     title: "cSlope",
-    icon: path.join(process.env.VITE_PUBLIC, "mountain.svg"),
+    icon: WINDOW_ICON,
     // Windows: a hidden title bar on a native frame (resize borders and
     // shadow kept). A frameless window (frame: false) is redrawn when it
     // loses or regains focus, e.g. as a dialog window opens or closes, and
@@ -254,7 +261,7 @@ function createMaterialsWindow() {
     parent: win,
     modal: false,
     autoHideMenuBar: true,
-    icon: path.join(process.env.VITE_PUBLIC, "mountain.svg"),
+    icon: WINDOW_ICON,
     webPreferences: {
       preload: path.join(__dirname, "preload.mjs"),
       contextIsolation: true,
@@ -284,7 +291,7 @@ function createMaterialAssignmentWindow() {
     parent: win,
     modal: false,
     autoHideMenuBar: true,
-    icon: path.join(process.env.VITE_PUBLIC, "mountain.svg"),
+    icon: WINDOW_ICON,
     webPreferences: {
       preload: path.join(__dirname, "preload.mjs"),
       contextIsolation: true,
@@ -314,7 +321,7 @@ function createGeometryWindow() {
     parent: win,
     modal: false,
     autoHideMenuBar: true,
-    icon: path.join(process.env.VITE_PUBLIC, "mountain.svg"),
+    icon: WINDOW_ICON,
     webPreferences: {
       preload: path.join(__dirname, "preload.mjs"),
       contextIsolation: true,
@@ -344,7 +351,7 @@ function createInteriorBoundariesWindow() {
     parent: win,
     modal: false,
     autoHideMenuBar: true,
-    icon: path.join(process.env.VITE_PUBLIC, "mountain.svg"),
+    icon: WINDOW_ICON,
     webPreferences: {
       preload: path.join(__dirname, "preload.mjs"),
       contextIsolation: true,
@@ -374,7 +381,7 @@ function createUdlWindow() {
     parent: win,
     modal: false,
     autoHideMenuBar: true,
-    icon: path.join(process.env.VITE_PUBLIC, "mountain.svg"),
+    icon: WINDOW_ICON,
     webPreferences: {
       preload: path.join(__dirname, "preload.mjs"),
       contextIsolation: true,
@@ -404,7 +411,7 @@ function createLineLoadsWindow() {
     parent: win,
     modal: false,
     autoHideMenuBar: true,
-    icon: path.join(process.env.VITE_PUBLIC, "mountain.svg"),
+    icon: WINDOW_ICON,
     webPreferences: {
       preload: path.join(__dirname, "preload.mjs"),
       contextIsolation: true,
@@ -434,7 +441,7 @@ function createReinforcementWindow() {
     parent: win,
     modal: false,
     autoHideMenuBar: true,
-    icon: path.join(process.env.VITE_PUBLIC, "mountain.svg"),
+    icon: WINDOW_ICON,
     webPreferences: {
       preload: path.join(__dirname, "preload.mjs"),
       contextIsolation: true,
@@ -464,7 +471,7 @@ function createPiezoWindow() {
     parent: win,
     modal: false,
     autoHideMenuBar: true,
-    icon: path.join(process.env.VITE_PUBLIC, "mountain.svg"),
+    icon: WINDOW_ICON,
     webPreferences: {
       preload: path.join(__dirname, "preload.mjs"),
       contextIsolation: true,
@@ -494,7 +501,7 @@ function createParametersWindow() {
     parent: win,
     modal: false,
     autoHideMenuBar: true,
-    icon: path.join(process.env.VITE_PUBLIC, "mountain.svg"),
+    icon: WINDOW_ICON,
     webPreferences: {
       preload: path.join(__dirname, "preload.mjs"),
       contextIsolation: true,
@@ -524,7 +531,7 @@ function createResultsPlotWindow() {
     parent: win,
     modal: false,
     autoHideMenuBar: true,
-    icon: path.join(process.env.VITE_PUBLIC, "mountain.svg"),
+    icon: WINDOW_ICON,
     webPreferences: {
       preload: path.join(__dirname, "preload.mjs"),
       contextIsolation: true,
@@ -570,7 +577,7 @@ function createToolWindow(tool: ToolWindow) {
     parent: win,
     modal: false,
     autoHideMenuBar: true,
-    icon: path.join(process.env.VITE_PUBLIC, "mountain.svg"),
+    icon: WINDOW_ICON,
     webPreferences: {
       preload: path.join(__dirname, "preload.mjs"),
       contextIsolation: true,
@@ -602,7 +609,7 @@ function createSearchLimitsWindow() {
     parent: win,
     modal: false,
     autoHideMenuBar: true,
-    icon: path.join(process.env.VITE_PUBLIC, "mountain.svg"),
+    icon: WINDOW_ICON,
     webPreferences: {
       preload: path.join(__dirname, "preload.mjs"),
       contextIsolation: true,
@@ -632,7 +639,7 @@ function createCustomSearchPlanesWindow() {
     parent: win,
     modal: false,
     autoHideMenuBar: true,
-    icon: path.join(process.env.VITE_PUBLIC, "mountain.svg"),
+    icon: WINDOW_ICON,
     webPreferences: {
       preload: path.join(__dirname, "preload.mjs"),
       contextIsolation: true,
@@ -662,7 +669,7 @@ function createOptionsWindow() {
     parent: win,
     modal: false,
     autoHideMenuBar: true,
-    icon: path.join(process.env.VITE_PUBLIC, "mountain.svg"),
+    icon: WINDOW_ICON,
     webPreferences: {
       preload: path.join(__dirname, "preload.mjs"),
       contextIsolation: true,
