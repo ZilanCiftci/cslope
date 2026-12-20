@@ -5,6 +5,8 @@ section: Modeling
 order: 5
 ---
 
+Reinforcement and piles are **experimental**: they have not yet been tested as thoroughly as the rest of the limit equilibrium analysis, and their results may change between versions. The Reinforcement window is marked *Experimental*, and the result of a model with reinforcement or piles says so among its [notes](/docs/results#notes). Check such a result independently before you rely on it.
+
 Open **Model › Loads & support › Reinforcement**. The window has two tables: **reinforcement** (elements that act in tension) and **piles and sheet piles** (elements that act in shear).
 
 The forces of an element are per element. cSlope divides them by the out-of-plane spacing **S** to get the force per meter run of the slope. For a geosynthetic sheet that covers the whole slope, use S = 1; for a sheet that covers a fraction A of the slope, enter T × A with S = 1.
@@ -54,6 +56,8 @@ Where a slip surface crosses an element, the sliding mass moves along the slip s
 
 - **Passive** elements (soil nails, geosynthetics, unstressed anchors) act in tension only. An element that the movement pushes more than 2° past the normal to the slip surface carries nothing on that surface; within 2° it carries its force along itself, whatever its force direction. Compression in a nail is not counted (Recommendations Clouterre 1991, §3.2.2.3), and nails steeper than about 40–45° may be in compression (FHWA GEC 7, Lazarte et al. 2015, §6.3.3c). The published range for nails is wider: Clouterre finds a nail still in tension 10–20° past the normal, with the tension falling gradually as the angle grows (§2.2.3 and §3.2.2.3). cSlope's 2° is its own number and is conservative.
 - **Active** elements (prestressed anchors) carry their full force on every slip surface they cross, whatever the direction of movement: the force of a prestressed anchor is a known force on the sliding mass (FHWA GEC 4, Sabatini et al. 1999, §5.7.3.1; Duncan, Wright & Brandon 2014, §8.1–8.2; Wright & Duncan 1991). Where the movement pushes the element, the force acts along the element, whatever its force direction. If part of the force then acts in the direction of sliding, it lowers the factor of safety, as in Hoek's plane failure with a tensioned anchor (Hoek, *Practical Rock Engineering*).
+
+The rule looks at the element itself, not at its force direction: a geosynthetic follows the same rule as the other passive elements, also with its force tangent to the slip surface. The 2° limit is a step and stays as it is (decided 2026-12-20). It lies between the published limits: DIN 4084:2009, §7.2.3 (read as quoted in a program's manual, not in the standard itself) counts an unstressed tension member only up to the normal in dense soil and 5–15° short of it in looser or softer soil, and Clouterre finds tension 10–20° beyond it. The FHWA guidance for geosynthetics gives a force direction (tangent to the slip surface for continuous sheets, FHWA HI-95-038, Holtz, Christopher & Berg 1998, §8.3; FHWA-NHI-00-043, Elias et al. 2001, §6.3) and no angle at which a sheet stops counting. Where an element comes close to the normal on the critical surface, the factor of safety can change in a step between neighboring surfaces; check such a result with the element moved or left out.
 
 ### Lock-off load (finite elements)
 

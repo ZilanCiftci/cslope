@@ -40,3 +40,12 @@ export const GRID_RAW_STEP_PX = 50;
 export const FEM_EXPERIMENTAL_NOTE =
   "Finite element analysis is experimental: fewer verification problems than limit equilibrium; results may change between versions.";
 export const FEM_EXPERIMENTAL_ADVICE = `${FEM_EXPERIMENTAL_NOTE} Base the design on the limit equilibrium result.`;
+
+/**
+ * Reinforcement and piles are experimental until they have been tested
+ * thoroughly (decision of 2026-12-20): the Reinforcement window carries the
+ * Experimental badge with this note as its tooltip, and a result of a model
+ * with reinforcement or piles has it among its notes.
+ */
+export const REINFORCEMENT_EXPERIMENTAL_NOTE =
+  "Reinforcement and piles are experimental: not yet tested thoroughly; results may change between versions. Check the result independently.";

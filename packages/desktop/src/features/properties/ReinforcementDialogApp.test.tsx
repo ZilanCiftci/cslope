@@ -60,6 +60,13 @@ afterEach(() => {
 });
 
 describe("ReinforcementDialogApp — elements", () => {
+  it("marks the window as experimental, with what that means as the tooltip", () => {
+    render(<ReinforcementDialogApp />);
+    const badge = screen.getByText("Experimental");
+    expect(badge.previousElementSibling).toHaveTextContent("Reinforcement");
+    expect(badge).toHaveAttribute("title", expect.stringMatching(/^Reinforcement and piles are experimental/));
+  });
+
   it("adds an element of the chosen type below the ground and broadcasts it", async () => {
     render(<ReinforcementDialogApp />);
     hydrate();

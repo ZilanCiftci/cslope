@@ -11,6 +11,7 @@ import { paperContentOf } from "../view/extents";
 import type { Annotation } from "../../store/types";
 import { markResultOutOfDate, RESULT_OUT_OF_DATE_NOTE } from "../../store/out-of-date";
 import { normalizeResultView } from "../../store/persistence";
+import { newPile } from "../../utils/reinforcement";
 
 const surface = (fos: number) => ({ cx: 10, cy: 12, radius: 10, fos, entryPoint: [2, 8], exitPoint: [18, 2] });
 
@@ -73,6 +74,19 @@ describe("ResultSidebar summary", () => {
     expect(screen.getByText("Spencer")).toBeInTheDocument();
     expect(screen.getAllByText("Surfaces")[0].nextSibling!.textContent).toBe("3 (1 below 1.0)");
     expect(screen.getByText("42 ms")).toBeInTheDocument();
+  });
+
+  it("notes that reinforcement and piles are experimental, only for a model that has them", () => {
+    render(<ResultSidebar />);
+    expect(screen.queryByRole("button", { name: /note/ })).toBeNull();
+    // Set beside the result: adding one through the store clears the result.
+    act(() => useAppStore.setState({ piles: [newPile("p1", "pile", [[0, 0], [10, 0]])] }));
+    fireEvent.click(screen.getByRole("button", { name: "1 note" }));
+    expect(screen.getByText(/^Reinforcement and piles are experimental/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Help: Experimental reinforcement" })).toBeInTheDocument();
+    // The store and the remembered unfolding are shared by the tests of this file.
+    act(() => useAppStore.setState({ piles: [] }));
+    localStorage.removeItem("cslope-result-notes-open");
   });
 
   it("shows both sliding directions, design values and warnings", () => {

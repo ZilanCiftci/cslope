@@ -10,8 +10,11 @@ export function DialogHeader({
   title,
   description,
   help,
+  badge,
 }: {
   title: string;
+  /** A tag after the title (the Experimental badge). */
+  badge?: ReactNode;
   /** One sentence: what the window is for. */
   description: ReactNode;
   help?: { topic: string; page: string };
@@ -20,6 +23,7 @@ export function DialogHeader({
     <div className="pb-2">
       <div className="flex items-center gap-1.5">
         <h2 className="text-[12px] font-semibold">{title}</h2>
+        {badge}
         {help && <HelpButton topic={help.topic} page={help.page} />}
       </div>
       <p className="text-[11px] mt-0.5" style={{ color: "var(--color-vsc-text-muted)" }}>

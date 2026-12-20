@@ -1,6 +1,6 @@
 import { FEM_EXPERIMENTAL_NOTE } from "../../constants";
 
-/** A small "Experimental" tag; its tooltip says what that means for the finite element results. */
+/** A small "Experimental" tag; its tooltip says what that means (by default for the finite element results). */
 export function ExperimentalBadge({ title = FEM_EXPERIMENTAL_NOTE }: { title?: string }) {
   return (
     <span
