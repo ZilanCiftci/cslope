@@ -1503,13 +1503,17 @@ ipcMain.on("menu:new", (event) => {
 // Help › About is a dialog in the main window (AboutDialog.tsx); its links
 // lead to fixed places only: the third-party notices the installer puts in
 // the resources folder (the repository's copy when they are not there, as
-// in development) and the source code repository.
+// in development), the source code repository and its forms for reporting
+// a problem.
 const SOURCE_URL = "https://github.com/ZilanCiftci/cslope";
+const REPORT_URL = `${SOURCE_URL}/issues/new/choose`;
 const NOTICES_URL = `${SOURCE_URL}/blob/main/packages/desktop/THIRD-PARTY-NOTICES.txt`;
 ipcMain.on("help:openAboutLink", (event, target: unknown) => {
   if (!win || event.sender !== win.webContents) return;
   if (target === "source") {
     void shell.openExternal(SOURCE_URL);
+  } else if (target === "report") {
+    void shell.openExternal(REPORT_URL);
   } else if (target === "licenses") {
     openLicenses().catch((err: unknown) => console.error("Could not open the third-party notices:", err));
   }

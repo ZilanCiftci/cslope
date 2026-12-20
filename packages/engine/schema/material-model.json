@@ -68,7 +68,7 @@
       "type": "object"
     }
   },
-  "$id": "urn:cslope:schema:material-model:0.1.0",
+  "$id": "urn:cslope:schema:material-model:0.2.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "A material model: unit weight and strength. `kind` names the model.\n\nThe schema is stricter than the engine: the engine also reads values of another type as the app's earlier TypeScript engine did (a number of another type as no number, an unknown option as the default) and ignores unknown keys, while this schema accepts only JSON numbers, the documented strings, integers for counts, and known keys. cslope.validate (validate_definition) checks a document against it and adds the rules of the model (regions, boundaries, ranges).",
   "oneOf": [
@@ -1564,5 +1564,5 @@
     }
   ],
   "title": "cSlope material model",
-  "x-cslope-schema-version": "0.1.0"
+  "x-cslope-schema-version": "0.2.0"
 }

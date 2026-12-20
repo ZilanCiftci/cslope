@@ -23,7 +23,8 @@ function Link({ onClick, children }: { onClick: () => void; children: ReactNode 
 
 /**
  * Help › About: the app icon, the version and its release date, and links
- * to the documentation, the third-party licenses and the source code. A
+ * to the documentation, the third-party licenses, the source code and the
+ * forms for reporting a problem. A
  * dialog in the main window (ModalFrame), so it follows the theme.
  */
 export function AboutDialog({ onClose }: Props) {
@@ -59,9 +60,11 @@ export function AboutDialog({ onClose }: Props) {
             <Link onClick={() => openAboutLink("licenses")}>Licenses</Link>
             <span aria-hidden style={{ color: "var(--color-vsc-text-muted)" }}>·</span>
             <Link onClick={() => openAboutLink("source")}>Source code</Link>
+            <span aria-hidden style={{ color: "var(--color-vsc-text-muted)" }}>·</span>
+            <Link onClick={() => openAboutLink("report")}>Report a problem</Link>
           </p>
           <p className="text-[10px]" style={{ color: "var(--color-vsc-text-muted)" }}>
-            Open source under the MIT license. DWG import uses acadrust (MPL-2.0).
+            Open source under the MIT license, without warranty: check results independently before using them for design. DWG import uses acadrust (MPL-2.0).
           </p>
         </div>
       </div>

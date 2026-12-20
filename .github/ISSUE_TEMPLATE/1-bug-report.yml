@@ -11,8 +11,8 @@ body:
     id: version
     attributes:
       label: cSlope version
-      description: Help › About, e.g. 0.1.0-beta.2.
-      placeholder: 0.1.0-beta.2
+      description: Help › About, e.g. 0.2.0.
+      placeholder: 0.2.0
     validations:
       required: true
   - type: dropdown

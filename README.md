@@ -26,7 +26,7 @@ bun run dev
 - Contributions: see [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md).
 - Never attach client or confidential data to issues or pull requests.
 
-cSlope is beta software provided without warranty: check its results against independent calculations and engineering judgment before using them for design.
+cSlope is an early version (0.x) provided without warranty: check its results against independent calculations and engineering judgment before using them for design.
 
 ## License
 

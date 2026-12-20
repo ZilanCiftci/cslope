@@ -10,7 +10,7 @@ export const SITE = {
     "Open source limit equilibrium software for slope stability analysis.",
   github: "https://github.com/ZilanCiftci/cslope",
   releases: "https://github.com/ZilanCiftci/cslope/releases",
-  issues: "https://github.com/ZilanCiftci/cslope/issues",
+  issues: "https://github.com/ZilanCiftci/cslope/issues/new/choose",
   /** cSlope in the browser (packages/web): templates analyzed without installing. */
   app: "https://app.cslope.com",
   /**

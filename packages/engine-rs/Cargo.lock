@@ -145,7 +145,7 @@ dependencies = [
 
 [[package]]
 name = "cslope-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clarabel",
  "libm",
@@ -159,7 +159,7 @@ dependencies = [
 
 [[package]]
 name = "cslope-project"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cslope-engine",
  "flate2",
@@ -173,7 +173,7 @@ dependencies = [
 
 [[package]]
 name = "cslope-project-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cslope-engine",
  "cslope-project",
@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "cslope-py"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cslope-engine",
  "cslope-project",
@@ -198,7 +198,7 @@ dependencies = [
 
 [[package]]
 name = "cslope-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cslope-engine",
  "cslope-project",

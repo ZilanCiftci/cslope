@@ -271,7 +271,7 @@
       "type": "string"
     }
   },
-  "$id": "urn:cslope:schema:result-summary:0.1.0",
+  "$id": "urn:cslope:schema:result-summary:0.2.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The summary of a result (see the module comment).",
@@ -419,5 +419,5 @@
   ],
   "title": "cSlope result summary",
   "type": "object",
-  "x-cslope-schema-version": "0.1.0"
+  "x-cslope-schema-version": "0.2.0"
 }

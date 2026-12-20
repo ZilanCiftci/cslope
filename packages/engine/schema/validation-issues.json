@@ -44,12 +44,12 @@
       ]
     }
   },
-  "$id": "urn:cslope:schema:validation-issues:0.1.0",
+  "$id": "urn:cslope:schema:validation-issues:0.2.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "items": {
     "$ref": "#/$defs/Issue"
   },
   "title": "cSlope validation issues",
   "type": "array",
-  "x-cslope-schema-version": "0.1.0"
+  "x-cslope-schema-version": "0.2.0"
 }
