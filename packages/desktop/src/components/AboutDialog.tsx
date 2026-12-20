@@ -60,8 +60,11 @@ export function AboutDialog({ onClose }: Props) {
             <Link onClick={() => openAboutLink("licenses")}>Licenses</Link>
             <span aria-hidden style={{ color: "var(--color-vsc-text-muted)" }}>·</span>
             <Link onClick={() => openAboutLink("source")}>Source code</Link>
-            <span aria-hidden style={{ color: "var(--color-vsc-text-muted)" }}>·</span>
+          </p>
+          <p className="flex flex-wrap items-center gap-x-1.5">
             <Link onClick={() => openAboutLink("report")}>Report a problem</Link>
+            <span aria-hidden style={{ color: "var(--color-vsc-text-muted)" }}>·</span>
+            <Link onClick={() => openAboutLink("discussions")}>Ask a question</Link>
           </p>
           <p className="text-[10px]" style={{ color: "var(--color-vsc-text-muted)" }}>
             Open source under the MIT license, without warranty: check results independently before using them for design. DWG import uses acadrust (MPL-2.0).
