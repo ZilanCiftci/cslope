@@ -274,7 +274,8 @@ describe("Help ribbon", () => {
     expect(bridge.callNames()).toContain("openDocumentation");
     await userEvent.click(within(about).getByRole("button", { name: "Licenses" }));
     await userEvent.click(within(about).getByRole("button", { name: "Source code" }));
-    expect(bridge.calls.filter((c) => c.name === "openAboutLink").map((c) => c.args)).toEqual([["licenses"], ["source"]]);
+    await userEvent.click(within(about).getByRole("button", { name: "Report a problem" }));
+    expect(bridge.calls.filter((c) => c.name === "openAboutLink").map((c) => c.args)).toEqual([["licenses"], ["source"], ["report"]]);
     // The X and the Close button.
     await userEvent.click(within(about).getAllByRole("button", { name: "Close" }).at(-1)!);
     expect(screen.queryByRole("dialog", { name: "About cSlope" })).toBeNull();

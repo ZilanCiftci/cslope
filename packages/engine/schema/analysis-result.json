@@ -2571,7 +2571,7 @@
       "type": "object"
     }
   },
-  "$id": "urn:cslope:schema:analysis-result:0.1.0",
+  "$id": "urn:cslope:schema:analysis-result:0.2.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Full analysis result.",
@@ -2784,5 +2784,5 @@
   ],
   "title": "cSlope analysis result",
   "type": "object",
-  "x-cslope-schema-version": "0.1.0"
+  "x-cslope-schema-version": "0.2.0"
 }

@@ -538,9 +538,11 @@ describe("window controls", () => {
     expect(fake.shell.openExternal).not.toHaveBeenCalled();
     send("help:openAboutLink", mainWin().webContents, "source");
     expect(fake.shell.openExternal).toHaveBeenCalledWith("https://github.com/ZilanCiftci/cslope");
+    send("help:openAboutLink", mainWin().webContents, "report");
+    expect(fake.shell.openExternal).toHaveBeenLastCalledWith("https://github.com/ZilanCiftci/cslope/issues/new/choose");
     // Nothing else can be opened through it.
     send("help:openAboutLink", mainWin().webContents, "https://example.com");
-    expect(fake.shell.openExternal).toHaveBeenCalledTimes(1);
+    expect(fake.shell.openExternal).toHaveBeenCalledTimes(2);
     expect(fake.dialog.showMessageBox).not.toHaveBeenCalled();
   });
 

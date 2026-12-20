@@ -360,7 +360,7 @@
       "type": "object"
     }
   },
-  "$id": "urn:cslope:schema:analysis-options:0.1.0",
+  "$id": "urn:cslope:schema:analysis-options:0.2.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Analysis options: the method, the search and the loads' factors. Every field is optional; an absent one takes the default.\n\nThe schema is stricter than the engine: the engine also reads values of another type as the app's earlier TypeScript engine did (a number of another type as no number, an unknown option as the default) and ignores unknown keys, while this schema accepts only JSON numbers, the documented strings, integers for counts, and known keys. cslope.validate (validate_definition) checks a document against it and adds the rules of the model (regions, boundaries, ranges).",
@@ -609,5 +609,5 @@
   },
   "title": "cSlope analysis options",
   "type": "object",
-  "x-cslope-schema-version": "0.1.0"
+  "x-cslope-schema-version": "0.2.0"
 }

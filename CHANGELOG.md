@@ -2,8 +2,11 @@
 
 All notable changes to cSlope. Versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-20
 
+The first public release, for Windows, with the Python package `cslope` 0.2.0 from the same engine. It has the contents listed under 0.1.0 below; since beta 2:
+
+- Help › About has a link **Report a problem**, to the forms for a bug, a wrong result or a problem with a file, and says that the program comes without warranty.
 - Reinforcement and piles are marked **experimental** until they have been tested thoroughly: the Reinforcement window has an *Experimental* tag by its title, and the result of a model with reinforcement or piles says so among its notes. Nothing in the analysis changed.
 - Results: the color bar has a fixed size on every paper size, like the text and the material table beside it: a 7 × 70 mm bar with its title and values at 3.85 mm (about 13.1 px of the F label's unit, 10.9 pt), the size it had on A4 (before, it grew with the paper: nearly three times as large on A1). A4 sheets look exactly as before. The view, its hit area and the PDF use the same sizes. The project file is unchanged: the bar has no stored size, and its place stays a share of the sheet. No analysis result changes.
 - Results: the text sizes of text annotations (**Size (px)**), the material table and slice plots (**Text size (px)**) are px of the F label's unit, 12 px = 10 pt (about 0.29 mm a px), the same on every paper size, as the F label's and the frame's labels (before, these px were the paper's shorter side / 600: about 0.35 mm on A4 and 0.99 mm on A1, so the text grew with the paper). The table's cells and a plot's margins keep their size in mm with them. A project saved before opens with its text as it was on A4: each size is converted when the file is read, × about 1.19 (a text of 12 is now 14.29 px); on A3 or larger that text is now smaller than before. The defaults draw at about their size on A4, rounded to a whole px: a text 14 px (was 12), a new material table 10 px (8), a table without a size of its own 7 px (6), a plot's text 11 px (9), the new project's title and subtitle 29 and 17 px (24 and 14); a plot or table that kept the default before is drawn with the new one, a few percent apart on A4. The examples and the benchmarks' sheets keep their exact sizes and look as before on A4. The view, its hit areas and the PDF use the same sizes. The color bar has a fixed size too (next entry). Project files store the sizes as `fontSizePx` on the annotation and in `plotStyle` (before: `fontSize`, read and converted when `fontSizePx` is absent, and no longer written); the Python package reads both keys and writes `fontSizePx` (a released `cslope` before this refuses a file that has it). No analysis result changes.
@@ -56,9 +59,9 @@ Second beta of 0.1.0. It has the contents listed under 0.1.0 below; since beta 1
 
 Beta of 0.1.0, to test the program and the signed Windows installer before the first public release. It has the contents listed under 0.1.0 below.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - Not released
 
-The first public release.
+The contents of the first public release as they stood at the betas. The app was not released as 0.1.0 (the Python package was, on 2026-11-07); the first public release of the app is 0.2.0.
 
 ### Analysis
 

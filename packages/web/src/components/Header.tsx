@@ -30,8 +30,8 @@ export function Header() {
           <CslopeWordmark className="text-lg" />
         </a>
         <span className="text-sm text-muted-foreground">in the browser</span>
-        <span className="rounded-sm border px-1.5 py-px text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground" title="cSlope is a beta: check its results before you rely on them.">
-          Beta
+        <span className="rounded-sm border px-1.5 py-px text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground" title="cSlope is an early version (0.x): check its results before you rely on them.">
+          Early version
         </span>
         <div className="ml-auto flex items-center gap-1">
           <ThemeToggle />

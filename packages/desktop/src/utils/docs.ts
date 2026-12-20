@@ -18,8 +18,11 @@ export function openDocumentation(page?: string): void {
   else window.open(page ? `${DOCS_URL}/${page}` : DOCS_URL, "_blank", "noopener");
 }
 
-/** Help › About's links: the third-party licenses, or the source code. */
-export function openAboutLink(target: "licenses" | "source"): void {
+/** The forms for reporting a bug or a wrong result (also fixed in electron/main.ts). */
+const REPORT_URL = `${SOURCE_URL}/issues/new/choose`;
+
+/** Help › About's links: the third-party licenses, the source code, or the report forms. */
+export function openAboutLink(target: "licenses" | "source" | "report"): void {
   if (isElectron) window.cslope.openAboutLink(target);
-  else window.open(target === "source" ? SOURCE_URL : NOTICES_URL, "_blank", "noopener");
+  else window.open(target === "source" ? SOURCE_URL : target === "report" ? REPORT_URL : NOTICES_URL, "_blank", "noopener");
 }

@@ -19,4 +19,4 @@ Wrong analysis results are not security issues: report them with the **Wrong res
 
 ## Supported versions
 
-During the beta, only the latest release receives fixes.
+Only the latest release receives fixes.
