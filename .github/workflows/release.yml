@@ -153,3 +153,9 @@ jobs:
         if: ${{ env.VERCEL_DEPLOY_HOOK != '' && !contains(github.ref_name, '-') }}
         shell: bash
         run: curl -fsS -X POST "$VERCEL_DEPLOY_HOOK" > /dev/null
+      - name: Website not rebuilt
+        # Without the secret the site keeps linking to the release before this
+        # one until its next build: say so on the run's summary page.
+        if: ${{ env.VERCEL_DEPLOY_HOOK == '' && !contains(github.ref_name, '-') }}
+        shell: bash
+        run: echo "::warning::The website was not rebuilt (no VERCEL_DEPLOY_HOOK secret). Redeploy it in Vercel, or merge to main, so that the download page links to this release."
