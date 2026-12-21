@@ -1,18 +1,18 @@
 ---
 title: For agents
-description: What the cslope skill for AI agents does, how to install it, and what it will and will not do when it checks a slope with the cSlope engine.
+description: What the cslope skill for AI agents does, how to install it, and what it will and will not do when it checks a slope or works in a project file with the cSlope engine.
 section: Reference
 order: 2.4
 ---
 
 import partialFactors from "../../../../skills/cslope/examples/swedish_partial_factors.py?raw";
 
-The repository has a **skill** for AI agents: [skills/cslope](https://github.com/ZilanCiftci/cslope/tree/main/skills/cslope), a `SKILL.md` with five examples. An agent that reads skills uses it when someone asks for the factor of safety of a slope, an embankment, a cut or an excavation, or for a check with Swedish partial factors. It then describes the slope with the [Python package](/docs/python), validates it, runs a limit equilibrium analysis with the cSlope engine and reports the result.
+The repository has a **skill** for AI agents: [skills/cslope](https://github.com/ZilanCiftci/cslope/tree/main/skills/cslope), a `SKILL.md` with five examples. An agent that reads skills uses it when someone asks for the factor of safety of a slope, an embankment, a cut or an excavation, or for a check with Swedish partial factors. It then describes the slope with the [Python package](/docs/python), validates it, runs a limit equilibrium analysis with the cSlope engine and reports the result. Given a project file (`.cslp`), it works in the file instead: it reads the models and their results, changes a model, runs it again and saves.
 
 ## Install
 
 1. Install the Python package as described under [Python › Install](/docs/python#install). With uv, the agent can also run it without an install step (`uvx cslope info`).
-2. Copy the folder `skills/cslope` into your agent's skills folder, for example `~/.claude/skills/cslope` for your own account or `.claude/skills/cslope` in a project.
+2. Copy the folder `skills/cslope` into your agent's skills folder, for example `~/.claude/skills/cslope` for your own account or `.claude/skills/cslope` in a project. In a chat app that takes skills, add the folder where the app adds skills (as a zip if it asks for one); the chat's code sandbox must be able to install `cslope` from PyPI.
 3. Check that the agent finds it: ask for the factor of safety of a slope and give its geometry and soils.
 
 ## What it does
@@ -25,6 +25,8 @@ The agent always takes the same four steps:
 4. It reports the **summary** the engine writes, unchanged.
 
 <CodeFile path="skills/cslope/examples/swedish_partial_factors.py" code={partialFactors} />
+
+With a project file the agent opens it with `cslope.Project.open`, reports a saved result only if it is current (a result whose model has changed since is out of date), changes only what was asked, runs the model again and saves to a new file unless told to overwrite yours. It lists every option it changed.
 
 The summary says what F is: a *factor of safety* on characteristic values, or an *over-design factor* on design values when partial factors are applied, which must be at least 1.0. It also gives the method, the critical surface with its entry and exit, every warning and the engine build. The document's format and the schemas are on the [Python](/docs/python#analysis-documents-json) page.
 
