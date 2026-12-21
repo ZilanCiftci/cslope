@@ -4,6 +4,27 @@ A log of the decisions behind cSlope's behavior and look, newest first, so that 
 
 Add an entry when the maintainer chooses between options (an issue labeled `needs-decision`, a design review), in the same PR as the change.
 
+## AI assistant
+
+### 2026-12-21: An optional AI assistant, off by default, through the user's own provider (issue #224)
+
+The desktop app is to get an assistant: a chat panel that edits the model, runs the analysis and reads the result, on the user's request, through a provider the user sets up (an API key of their own, or a local model server). It is built in phases (issues #224–#230) and marked experimental until a decision of its own takes the mark away. Decided by the maintainer:
+
+- **Edits without approval of each change.** All changes of one turn are one undo step; the answer lists them with an Undo link. The assistant asks first only before what cannot be undone: deleting a model, starting or opening a project, writing a file. Turned down: approving each turn before it is applied (slower, and undo already reverses a turn).
+- **What is sent.** The model definition, the results and what the user writes, to the host the user configured, nothing else by default. The project information (title, client, names) and the sheet as an image are sent only if the user turns them on. File paths, attachments and placed drawings are never sent. Turned down: sending the sheet image by default.
+- **Providers.** The Anthropic API, and OpenAI-compatible endpoints with a base URL of the user's choice, which also covers local model servers. Turned down: only the OpenAI-compatible form.
+- **The conversation** is kept in memory only, never in the project file, so the file format does not change. Turned down: a file per project next to the settings.
+- **Nothing is sent** without a configured provider and a consent that names the host, given once per host. The text shown for the consent:
+
+  > The assistant sends this model (its geometry, materials, water, loads, reinforcement, search settings and options), its results and what you write to {host}. The project information and the sheet as an image are sent only if you turn them on below. File paths, attachments and placed drawings are never sent. Nothing is sent until you write to the assistant.
+
+- **Where the requests are made.** In the app's main process, which holds the key (encrypted by the operating system); the page never sees the key, and its content security policy, which allows no network requests, stays as it is. Turned down: requests from the page (opens the policy and shows the key to the page); an agent SDK (a large dependency tied to one provider); a model shipped with the installer (several GB, and depends on the hardware).
+- **Analysis settings.** The assistant changes the method, the slices, partial factors, the search or other options only when asked, and lists every such change. A factor of safety in the panel is taken from the result, never from the model's text.
+- **AI chats outside the app** use the Python library directly, with a skill that describes it (issue #225). Turned down: an MCP server over the library (a subset of the library, and one more program to keep in step).
+- **Not in scope:** the browser version.
+
+The installation page keeps saying that the program needs no internet connection; it gets a sentence on the assistant in the same pull request as the assistant itself, since the documentation describes the app as it is on main.
+
 ## Engine
 
 ### 2026-11-10: Rust is the only engine; no bit identity with the removed TypeScript engine
