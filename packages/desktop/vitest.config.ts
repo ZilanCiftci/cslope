@@ -24,7 +24,8 @@ export default defineConfig({
           server: { deps: { inline: [/\?base64$/] } },
           environment: "jsdom",
           setupFiles: ["./vitest.engine-setup.ts", "./src/test/setup.ts"],
-          include: ["src/**/*.{test,spec}.{ts,tsx}"],
+          // (and the unit tests of the assistant's evaluation, tools/assistant-eval: its plumbing without a network)
+          include: ["src/**/*.{test,spec}.{ts,tsx}", "tools/assistant-eval/**/*.test.ts"],
           exclude: process.env.CSLOPE_QUICK_TESTS ? [...configDefaults.exclude, ...SLOW] : configDefaults.exclude,
         },
       },

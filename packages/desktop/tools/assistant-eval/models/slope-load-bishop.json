@@ -1,0 +1,11 @@
+{
+  "name": "Slope with load and limits",
+  "description": "Synthetic: the homogeneous slope with a 20 kPa distributed load from x 5 to 15, search limits on, and Bishop's method with 30 slices.",
+  "definition": {
+    "coordinates": [[0, -10], [0, 10], [20, 10], [40, 0], [60, 0], [60, -10]],
+    "materials": [{ "name": "Fill", "model": { "kind": "mohr-coulomb", "unitWeight": 19, "cohesion": 5, "frictionAngle": 30 } }],
+    "udls": [{ "magnitude": 20, "x1": 5, "x2": 15 }],
+    "analysisLimits": { "entryLeftX": 2, "entryRightX": 18, "exitLeftX": 36, "exitRightX": 55 }
+  },
+  "options": { "method": "Bishop", "slices": 30 }
+}
