@@ -35,6 +35,7 @@ export const READY_SETTINGS: AssistantSettingsView = {
   consentHost: "api.anthropic.com",
   sendProjectInfo: false,
   sendSheetImage: false,
+  basicTools: false,
 };
 
 type Listener = (event: unknown, id: string, ev: AssistantStreamEvent) => void;

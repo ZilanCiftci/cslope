@@ -10,9 +10,6 @@ import {
   pdfPageOptions,
 } from "../../../features/pdf/pdf-export";
 import {
-  computeInnerFrame,
-} from "../../../features/view/paper";
-import {
   ExportTemplateIcon,
   ImportTemplateIcon,
   PdfIcon,
@@ -50,12 +47,10 @@ import type { AppState } from "../../../store/types";
 import { pdfUnderlays, type PdfUnderlay } from "../../../features/drawings/pdf-underlay";
 import { isResultOutOfDate } from "../../../store/out-of-date";
 import { buildSliceTable, toCsv } from "../../../features/export/sliceTable";
-import { pdfExportDataOf, viewLockBounds } from "../../../features/pdf/pdf-data";
-import { APP_VERSION } from "../../../utils/app-version";
+import { innerFrameWorldBounds, sheetHasUnderlays, sheetPdfData } from "../../../features/pdf/sheet-pdf";
 import { paperPngDataUrl } from "../../../features/export/paper-png";
 import { buildXlsx } from "../../../utils/xlsx";
 import { downloadFile, safeFileName } from "../../../utils/download";
-import { screenPaper } from "../../../features/view/screen-paper";
 
 interface Props {
   isOpen: boolean;
@@ -76,31 +71,11 @@ export function ResultsMenu({ isOpen, onActivate, panelHost }: Props) {
   const [exportMenuToLeft, setExportMenuToLeft] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const getInnerFrameWorldBounds = (
-    state: ReturnType<typeof useAppStore.getState>,
-  ): { xMin: number; xMax: number; yMin: number; yMax: number } | undefined => {
-    if (state.resultViewScale <= 0) return undefined;
-    const screen = screenPaper(state.resultViewSettings.paperFrame);
-    if (!screen) return undefined;
-    const { rect, pf } = screen;
-    const inner = computeInnerFrame(pf);
-
-    const vs = state.resultViewScale;
-    const [ox, oy] = state.resultViewOffset;
-
-    const xMin = (inner.x - rect.width / 2) / vs - ox;
-    const xMax = (inner.x + inner.w - rect.width / 2) / vs - ox;
-    const yMax = -(inner.y - rect.height / 2) / vs - oy;
-    const yMin = -(inner.y + inner.h - rect.height / 2) / vs - oy;
-
-    return { xMin, xMax, yMin, yMax };
-  };
-
   // Where a new reference line goes: the plot area of the sheet (the model's
   // bounds without a canvas, as in tests).
   const referenceViewBounds = (): WorldBounds => {
     const state = useAppStore.getState();
-    const inner = getInnerFrameWorldBounds(state);
+    const inner = innerFrameWorldBounds(state);
     if (inner && inner.xMax > inner.xMin && inner.yMax > inner.yMin) return inner;
     const xs = state.coordinates.map((c) => c[0]);
     const ys = state.coordinates.map((c) => c[1]);
@@ -127,7 +102,7 @@ export function ResultsMenu({ isOpen, onActivate, panelHost }: Props) {
     const state = useAppStore.getState();
     if (!state.result) return;
     // Drawings shown in results are rendered first (a PDF page takes a moment).
-    if (state.backgrounds.some((b) => b.visible && b.showInResults && b.opacity > 0)) {
+    if (sheetHasUnderlays(state)) {
       void pdfUnderlays(state.backgrounds).then((underlays) => exportPdfOf(state, underlays));
     } else {
       exportPdfOf(state, []);
@@ -135,14 +110,7 @@ export function ResultsMenu({ isOpen, onActivate, panelHost }: Props) {
   };
 
   const exportPdfOf = (state: AppState, underlays: PdfUnderlay[]) => {
-    const data = pdfExportDataOf(state, {
-      viewBounds: viewLockBounds(state.resultViewSettings) ?? getInnerFrameWorldBounds(state),
-      underlays,
-      modelName: state.models.find((m) => m.id === state.activeModelId)?.name,
-      version: APP_VERSION,
-      date: new Date().toISOString().slice(0, 10),
-      outOfDate: isResultOutOfDate(state.result),
-    });
+    const data = sheetPdfData(state, underlays);
     if (data) exportVectorPdf(data);
   };
 

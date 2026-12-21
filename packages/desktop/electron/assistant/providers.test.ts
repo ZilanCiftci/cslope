@@ -124,6 +124,27 @@ describe("Anthropic adapter, replaying recorded streams", () => {
     ]);
   });
 
+  it("sends the images of a result (the sheet) as image blocks in its tool_result, after its text", () => {
+    const wire = toAnthropicMessages([
+      ...ASK,
+      { role: "assistant", text: "", toolCalls: [{ id: "t2", name: "get_sheet_image", input: {} }] },
+      { role: "tool", results: [{ id: "t2", content: '{"ok":true}', images: [{ mediaType: "image/png", data: "iVBORw0KGgo=" }] }] },
+    ]);
+    expect(wire.at(-1)).toEqual({
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "t2",
+          content: [
+            { type: "text", text: '{"ok":true}' },
+            { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } },
+          ],
+        },
+      ],
+    });
+  });
+
   it("ends with an error event when the stream reports one", async () => {
     const script = scriptedFetch([{ body: recording("anthropic-overloaded.sse") }]);
     expect(await collect(anthropicProvider(ANTHROPIC, script.fetch))).toEqual([
@@ -190,6 +211,41 @@ describe("OpenAI-compatible adapter, replaying recorded streams", () => {
         tool_calls: [{ id: "c1", type: "function", function: { name: "set_material", arguments: '{"name":"Clay"}' } }],
       },
       { role: "tool", tool_call_id: "c1", content: "Error: No material named Clay." },
+    ]);
+  });
+
+  it("sends the images of results in a user message after the tool messages", () => {
+    expect(
+      toChatMessages([
+        ...ASK,
+        { role: "assistant", text: "", toolCalls: [{ id: "c2", name: "get_sheet_image", input: {} }] },
+        { role: "tool", results: [{ id: "c2", content: '{"ok":true}', images: [{ mediaType: "image/png", data: "iVBORw0KGgo=" }] }] },
+      ]).slice(2),
+    ).toEqual([
+      { role: "tool", tool_call_id: "c2", content: '{"ok":true}' },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "The image of the result of tool call c2." },
+          { type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0KGgo=" } },
+        ],
+      },
+    ]);
+  });
+
+  it("marks a strict tool (the basic set) as strict, and the others not", async () => {
+    const script = scriptedFetch([{ body: recording("openai-text.sse") }]);
+    const strict: AssistantTool = {
+      name: "set_options",
+      description: "Changes the method or the slices.",
+      inputSchema: { type: "object", properties: { slices: { type: ["integer", "null"] } }, required: ["slices"], additionalProperties: false },
+      strict: true,
+    };
+    const provider = openAiCompatibleProvider(LOCAL, script.fetch);
+    for await (const ev of provider.stream(ASK, [strict, TOOLS[1]], new AbortController().signal)) void ev;
+    expect((script.requests[0].body as { tools: unknown[] }).tools).toEqual([
+      { type: "function", function: { name: "set_options", description: strict.description, parameters: strict.inputSchema, strict: true } },
+      { type: "function", function: { name: "run_analysis", description: "Run the analysis.", parameters: TOOLS[1].inputSchema } },
     ]);
   });
 

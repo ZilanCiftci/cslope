@@ -7,7 +7,7 @@
  * writing state directly). `mutates` says whether it changes the model;
  * the turn runner (turn.ts) makes all changes of one turn one undo step.
  */
-import type { AssistantToolCall, AssistantToolResult } from "../protocol";
+import type { AssistantImage, AssistantToolCall, AssistantToolResult } from "../protocol";
 import type { ValidationIssue } from "@cslope/engine";
 import type { AppState } from "../../../store/types";
 import type { InputIssue, JsonSchema } from "./schema";
@@ -17,6 +17,21 @@ export interface ToolStore {
   getState: () => AppState;
 }
 
+/** What a tool that waits (`waits`) gets besides its input. */
+export interface ToolContext {
+  /** Aborted when the user stops the turn: stop waiting, and stop what the tool started. */
+  signal: AbortSignal;
+}
+
+/**
+ * What the panel shows of a call, besides the change list, from the app's
+ * own state (never from the language model's text): the result of a run
+ * (F as the store holds it), or why it failed. Not sent to the model.
+ */
+export type ToolDisplay =
+  | { kind: "result"; fos: number; method: string; designValues: boolean }
+  | { kind: "analysis-error"; message: string };
+
 /** What a tool's `run` returns. */
 export type ToolOutcome =
   | {
@@ -25,12 +40,18 @@ export type ToolOutcome =
       data?: unknown;
       /** Each change made, as a sentence a user reads; empty when nothing changed. */
       changes: string[];
+      /** Images for the model (get_sheet_image), sent with the result. */
+      images?: AssistantImage[];
+      /** For the panel only. */
+      display?: ToolDisplay;
     }
   | {
       ok: false;
       /** Why the input was turned down, in one or two sentences; nothing was changed. */
       error: string;
       issues?: InputIssue[];
+      /** For the panel only. */
+      display?: ToolDisplay;
     };
 
 export interface AssistantTool<Input = Record<string, unknown>> {
@@ -43,11 +64,17 @@ export interface AssistantTool<Input = Record<string, unknown>> {
   /** Changes the model (an edit); false: only reads. */
   mutates: boolean;
   /**
+   * The tool waits for something (the analysis, a file): `run` returns a
+   * promise, and the turn runner awaits it outside the turn's undo step.
+   * Such a tool must not change the model's data (what Undo keeps).
+   */
+  waits?: true;
+  /**
    * Runs on input that passed `inputSchema`. Checks what the schema cannot
    * (ids, indices, the engine's rules for a material model or the options)
    * before it changes anything: an input it turns down changes nothing.
    */
-  run: (input: Input, store: ToolStore) => ToolOutcome;
+  run: (input: Input, store: ToolStore, context: ToolContext) => ToolOutcome | Promise<ToolOutcome>;
   /**
    * Runs only after the user said yes (the `unlock` tool): the turn runner
    * sets such a call aside as pending, with `confirmation`'s question, and
@@ -85,6 +112,10 @@ export interface ToolCallResult {
   data?: unknown;
   /** The changes made, as sentences a user reads. */
   changes: string[];
+  /** Images sent with the answer (not in its JSON). */
+  images?: AssistantImage[];
+  /** What the panel shows of the call (not sent). */
+  display?: ToolDisplay;
   /**
    * After a call that changed the model: the engine's validation of the
    * whole model (errors and warnings), so the language model can correct

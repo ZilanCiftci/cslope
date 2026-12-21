@@ -35,6 +35,7 @@ interface Draft {
   consent: boolean;
   sendProjectInfo: boolean;
   sendSheetImage: boolean;
+  basicTools: boolean;
 }
 
 function draftFrom(s: AssistantSettingsView): Draft {
@@ -46,6 +47,7 @@ function draftFrom(s: AssistantSettingsView): Draft {
     consent: !!s.host && s.consentHost === s.host,
     sendProjectInfo: s.sendProjectInfo,
     sendSheetImage: s.sendSheetImage,
+    basicTools: s.basicTools,
   };
 }
 
@@ -135,6 +137,7 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
         consentHost: draft.consent ? host : null,
         sendProjectInfo: draft.sendProjectInfo,
         sendSheetImage: draft.sendSheetImage,
+        basicTools: draft.basicTools,
       });
       if (result.ok) {
         onClose();
@@ -250,6 +253,14 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
                 />
                 <Hint>The model's name as the provider gives it.</Hint>
               </div>
+              <div className="col-span-2">
+                <Check
+                  label="Basic tool set"
+                  hint="Six tools and a short description of the model, for small models on a model server on this computer"
+                  checked={draft.basicTools}
+                  onChange={(basicTools) => set({ basicTools })}
+                />
+              </div>
             </div>
           </section>
 
@@ -303,6 +314,7 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
             />
             <Check
               label="Send the sheet as an image"
+              hint="Only for a model that takes images; not with the basic tool set"
               checked={draft.sendSheetImage}
               onChange={(sendSheetImage) => set({ sendSheetImage })}
             />

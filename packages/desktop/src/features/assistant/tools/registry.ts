@@ -4,16 +4,20 @@
  * validation of the model, so a language model can correct itself.
  */
 import type { AssistantTool as ProtocolTool } from "../protocol";
+import { getResultsTool, runAnalysisTool } from "./analysis";
+import { BASIC_TOOLS } from "./basic";
 import { editInteriorBoundariesTool } from "./boundaries";
 import { editExteriorTool } from "./exterior";
 import { editLoadsTool } from "./loads";
 import { editMaterialTool } from "./materials";
 import { validateModel } from "./model-view";
+import { duplicateModelTool } from "./models";
 import { setAnalysisOptionsTool, setSearchLimitsTool } from "./options";
 import { getModelTool, validateModelTool } from "./read-tools";
 import { editPilesTool, editReinforcementTool } from "./reinforcement";
 import { validateInput } from "./schema";
-import type { AssistantTool, ToolCallResult, ToolStore } from "./types";
+import { exportPdfTool, getSheetImageTool } from "./sheet";
+import type { AssistantTool, ToolCallResult, ToolContext, ToolOutcome, ToolStore } from "./types";
 import { unlockTool } from "./unlock";
 import { editWaterTool } from "./water";
 
@@ -31,16 +35,50 @@ export const ASSISTANT_TOOLS: readonly AssistantTool[] = [
   setSearchLimitsTool,
   setAnalysisOptionsTool,
   unlockTool,
+  runAnalysisTool,
+  getResultsTool,
+  getSheetImageTool,
+  duplicateModelTool,
+  exportPdfTool,
 ];
+
+/** What the tool set offered in a conversation depends on. */
+export interface ToolSetOptions {
+  /** The basic tool set (File › AI assistant), for small models. */
+  basic: boolean;
+  /** The user turned on sending the sheet as an image. */
+  sendSheetImage: boolean;
+}
+
+/**
+ * The tools offered: the full set, or the basic set for small models. The
+ * sheet image is offered only when the user turned on sending it, and not
+ * with the basic set (small local models mostly take no images); otherwise
+ * the model does not know the tool exists.
+ */
+export function toolSet(options: ToolSetOptions): readonly AssistantTool[] {
+  if (options.basic) return BASIC_TOOLS;
+  return options.sendSheetImage ? ASSISTANT_TOOLS : ASSISTANT_TOOLS.filter((t) => t !== getSheetImageTool);
+}
+
 
 /** A tool as a provider is given it (the shared protocol of the assistant). */
 export type ToolDefinition = ProtocolTool;
 
-/** The tools as a provider is given them. */
+/**
+ * The tools as a provider is given them. The basic set's inputs are written
+ * for strict mode, so they are marked `strict` (the server holds the calls
+ * to the schema where it supports that).
+ */
 export function toolDefinitions(tools: readonly AssistantTool[] = ASSISTANT_TOOLS): ToolDefinition[] {
-  return tools.map(({ name, description, inputSchema }) => {
+  const strict = tools === BASIC_TOOLS;
+  return tools.map((tool) => {
+    const { name, description, inputSchema } = tool;
     if (inputSchema.type !== "object") throw new Error(`The input schema of ${name} must be an object schema.`);
-    return { name, description, inputSchema: { ...inputSchema, type: "object" } };
+    if (!strict) return { name, description, inputSchema: { ...inputSchema, type: "object" } };
+    // Strict mode: every key listed as required, no other keys.
+    const required = Object.keys(inputSchema.properties ?? {});
+    return { name, description, inputSchema: { ...inputSchema, type: "object", required, additionalProperties: false }, strict: true };
   });
 }
 
@@ -48,22 +86,8 @@ export function findTool(name: string, tools: readonly AssistantTool[] = ASSISTA
   return tools.find((t) => t.name === name);
 }
 
-/**
- * Calls one tool: an unknown tool or an input that does not match the
- * schema is turned down before the tool runs; a tool turns down what the
- * schema cannot check (ids, the engine's rules) before it changes anything.
- * After a successful change, the answer carries the engine's validation.
- * Not an undo step of its own: the turn runner (turn.ts) makes it one. A
- * tool that needs the user's approval (`confirm`) runs only with
- * `confirmed`, which the turn runner passes once the user said yes.
- */
-export function callTool(
-  name: string,
-  input: unknown,
-  store: ToolStore,
-  tools: readonly AssistantTool[] = ASSISTANT_TOOLS,
-  confirmed = false,
-): ToolCallResult {
+/** Why a call is turned down before its tool runs, or the tool to run. */
+function checkCall(name: string, input: unknown, tools: readonly AssistantTool[], confirmed: boolean): AssistantTool | ToolCallResult {
   const tool = findTool(name, tools);
   if (!tool) {
     return { tool: name, ok: false, error: `There is no tool "${name}". The tools are ${tools.map((t) => t.name).join(", ")}.`, changes: [] };
@@ -75,15 +99,65 @@ export function callTool(
   if (tool.confirm && !confirmed) {
     return { tool: name, ok: false, error: "This tool runs only after the user approved it; nothing was changed.", changes: [] };
   }
-  const outcome = tool.run((input ?? {}) as Record<string, unknown>, store);
+  return tool;
+}
+
+/** The answer of a call from its tool's outcome. */
+function answerOf(tool: AssistantTool, outcome: ToolOutcome, store: ToolStore): ToolCallResult {
+  const display = outcome.display ? { display: outcome.display } : {};
   if (!outcome.ok) {
-    return { tool: name, ok: false, error: outcome.error, ...(outcome.issues ? { inputIssues: outcome.issues } : {}), changes: [] };
+    return { tool: tool.name, ok: false, error: outcome.error, ...(outcome.issues ? { inputIssues: outcome.issues } : {}), changes: [], ...display };
   }
   return {
-    tool: name,
+    tool: tool.name,
     ok: true,
     ...(outcome.data !== undefined ? { data: outcome.data } : {}),
     changes: outcome.changes,
+    ...(outcome.images?.length ? { images: outcome.images } : {}),
+    ...display,
     ...(tool.mutates && outcome.changes.length > 0 ? { validation: validateModel(store.getState()) } : {}),
   };
+}
+
+const NO_SIGNAL: ToolContext = { signal: new AbortController().signal };
+
+/**
+ * Calls one tool: an unknown tool or an input that does not match the
+ * schema is turned down before the tool runs; a tool turns down what the
+ * schema cannot check (ids, the engine's rules) before it changes anything.
+ * After a successful change, the answer carries the engine's validation.
+ * Not an undo step of its own: the turn runner (turn.ts) makes it one. A
+ * tool that needs the user's approval (`confirm`) runs only with
+ * `confirmed`, which the turn runner passes once the user said yes. A tool
+ * that waits (`waits`) runs only through `callToolAsync`.
+ */
+export function callTool(
+  name: string,
+  input: unknown,
+  store: ToolStore,
+  tools: readonly AssistantTool[] = ASSISTANT_TOOLS,
+  confirmed = false,
+): ToolCallResult {
+  const tool = checkCall(name, input, tools, confirmed);
+  if (!("run" in tool)) return tool;
+  if (tool.waits) return { tool: name, ok: false, error: "This tool waits for its outcome; it runs only in a turn.", changes: [] };
+  return answerOf(tool, tool.run((input ?? {}) as Record<string, unknown>, store, NO_SIGNAL) as ToolOutcome, store);
+}
+
+/** Calls one tool as `callTool` does, and waits for a tool that waits. */
+export async function callToolAsync(
+  name: string,
+  input: unknown,
+  store: ToolStore,
+  context: ToolContext,
+  tools: readonly AssistantTool[] = ASSISTANT_TOOLS,
+  confirmed = false,
+): Promise<ToolCallResult> {
+  const tool = checkCall(name, input, tools, confirmed);
+  if (!("run" in tool)) return tool;
+  try {
+    return answerOf(tool, await tool.run((input ?? {}) as Record<string, unknown>, store, context), store);
+  } catch (err) {
+    return { tool: name, ok: false, error: `The tool failed: ${err instanceof Error ? err.message : String(err)}`, changes: [] };
+  }
 }

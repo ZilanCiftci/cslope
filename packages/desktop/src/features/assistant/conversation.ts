@@ -4,7 +4,9 @@
  * is sent with the tools; the model's tool calls run through the turn
  * runner (tools/turn.ts) on the active model, their results go back, and
  * this repeats until the model stops. All changes of the turn are one undo
- * step, listed after the answer with an Undo link.
+ * step, listed after the answer with an Undo link. After a run of the
+ * analysis, the panel shows F from the app's result (tools/analysis.ts),
+ * never from the model's text.
  *
  * Kept in memory only, never in the project file (DECISIONS.md, AI
  * assistant); cleared when another model becomes active, since a turn
@@ -14,8 +16,8 @@ import { create } from "zustand";
 import { performUndo, useAppStore } from "../../store/app-store";
 import { getAssistantSettings, streamAnswer } from "./client";
 import type { AssistantMessage, AssistantSettingsView, AssistantToolCall, AssistantToolResult } from "./protocol";
-import { ASSISTANT_SYSTEM_PROMPT } from "./system-prompt";
-import { AssistantTurn, toolDefinitions, type PendingConfirmation } from "./tools";
+import { systemPrompt } from "./system-prompt";
+import { AssistantTurn, toolDefinitions, toolSet, type PendingConfirmation, type ToolCallResult, type ToolDisplay } from "./tools";
 
 /**
  * How the conversation reads the settings and streams an answer: through
@@ -49,7 +51,10 @@ export type ConversationEntry =
       /** null while it waits for the user. */
       answer: "approved" | "declined" | null;
     }
-  | { id: string; kind: "changes"; changes: string[]; undone: boolean }
+  /** `hasStep`: the turn changed the model's data, so Undo can take it back. */
+  | { id: string; kind: "changes"; changes: string[]; undone: boolean; hasStep: boolean }
+  /** A run's outcome as the app holds it (F from the store's result). */
+  | { id: string; kind: "result"; display: ToolDisplay }
   | { id: string; kind: "notice"; tone: "error" | "muted"; text: string };
 
 /** Whether requests can be sent with these settings, or what the user has to do first. */
@@ -126,11 +131,17 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
     const run = { controller: new AbortController(), waiting: new Map<string, (approved: boolean) => void>() };
     current = run;
     const signal = run.controller.signal;
-    const turn = new AssistantTurn();
+    const settings = get().settings;
+    const basic = !!settings?.basicTools;
+    const offered = toolSet({ basic, sendSheetImage: !!settings?.sendSheetImage });
+    const turn = new AssistantTurn(offered);
     const userText = notes.length ? `${notes.join(" ")}\n\n${text}` : text;
     notes = [];
     messages.push({ role: "user", text: userText });
-    const tools = toolDefinitions();
+    const tools = toolDefinitions(offered);
+    const showDisplays = (details: ToolCallResult[]) => {
+      for (const d of details) if (d.display && live()) add({ id: newId(), kind: "result", display: d.display });
+    };
     try {
       for (let round = 0; ; round++) {
         if (round >= MAX_ROUNDS) {
@@ -141,7 +152,7 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
         let entryId: string | null = null;
         const calls: AssistantToolCall[] = [];
         const end = await transport.stream(
-          { system: ASSISTANT_SYSTEM_PROMPT, messages: [...messages], tools },
+          { system: systemPrompt(basic, useAppStore.getState()), messages: [...messages], tools },
           (ev) => {
             if (!live()) return;
             if (ev.type === "text") {
@@ -172,7 +183,9 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
         }
         if (!runCalls) break;
 
-        const result = turn.run(calls);
+        const result = await turn.runAsync(calls, signal);
+        if (!live()) return;
+        showDisplays(result.details);
         const answers = new Map<string, AssistantToolResult>(result.results.map((r) => [r.id, r]));
         if (result.pending.length > 0) {
           const entryOf = new Map<string, string>();
@@ -185,9 +198,11 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
           for (const p of result.pending) {
             const approved = await decided.get(p.id)!;
             if (!live()) return;
-            const resolved = turn.resolve(p.id, approved);
-            answers.set(p.id, resolved.results[0]);
             patch(entryOf.get(p.id)!, { answer: approved ? "approved" : "declined" });
+            const resolved = await turn.resolveAsync(p.id, approved, signal);
+            if (!live()) return;
+            answers.set(p.id, resolved.results[0]);
+            showDisplays(resolved.details);
           }
           run.waiting.clear();
         }
@@ -204,7 +219,7 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
         if (turn.changes.length > 0) {
           const id = newId();
           turns.set(id, turn);
-          add({ id, kind: "changes", changes: [...turn.changes], undone: false });
+          add({ id, kind: "changes", changes: [...turn.changes], undone: false, hasStep: turn.hasStep });
         }
         if (current === run) current = null;
         set({ running: false });

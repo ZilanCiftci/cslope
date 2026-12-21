@@ -28,6 +28,14 @@ The desktop app is to get an assistant: a chat panel that edits the model, runs 
 
 The installation page keeps saying that the program needs no internet connection; it gets a sentence on the assistant in the same pull request as the assistant itself, since the documentation describes the app as it is on main.
 
+### 2026-12-21: The analysis tools, the sheet image and the basic tool set (issue #229)
+
+Choices made while building phase 5, for the maintainer to confirm:
+
+- **The basic tool set** is chosen by the user, with a checkbox *Basic tool set* in File › AI assistant, off by default, kept with the other assistant settings in the user data folder (not in a project file). It gives six tools (describe_model, set_material, set_water_line, set_options, run_analysis, get_results) with short descriptions, and the system prompt describes the active model in a few lines of text, renewed with each request. Their inputs are written for strict mode and sent with the function's `strict: true` to OpenAI-compatible endpoints (servers without it ignore it); not to the Anthropic API. Turned down: choosing it from the model's name (no reliable rule) and choosing it by provider (a hosted OpenAI-compatible model needs the full set).
+- **The sheet image** (get_sheet_image) is offered only when *Send the sheet as an image* is on and the basic tool set is off; whether the model takes images is the user's to know (the checkbox says so), since no provider says it reliably. The main process refuses a request that carries an image while the setting is off.
+- **run_analysis** runs the model as Run does, switching to result mode. **duplicate_model** copies the active model without making the copy active (a turn stays on its model); the copy is listed with the changes, and Undo does not remove it. **export_pdf** asks first and saves through the save dialog, where the user chooses the file; no path is sent to the model.
+
 ## Engine
 
 ### 2026-11-10: Rust is the only engine; no bit identity with the removed TypeScript engine

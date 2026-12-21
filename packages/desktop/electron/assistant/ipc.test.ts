@@ -83,6 +83,7 @@ const anthropic = (over: Partial<AssistantSettingsUpdate> = {}): AssistantSettin
   consentHost: "api.anthropic.com",
   sendProjectInfo: false,
   sendSheetImage: false,
+  basicTools: false,
   ...over,
 });
 
@@ -164,6 +165,43 @@ describe("no request without a provider and a consent naming its host", () => {
     expect(await handlers.handle.get("assistant:getSettings")({ sender: stranger })).toBeNull();
     expect(await handlers.handle.get("assistant:saveSettings")({ sender: stranger }, anthropic({ key: "x" }))).toBeNull();
     expect(stranger.sent).toEqual([]);
+    expect(script.requests).toEqual([]);
+  });
+});
+
+describe("the sheet image", () => {
+  const withImage = (data = "iVBORw0KGgo="): AssistantStreamRequest => ({
+    messages: [
+      { role: "user", text: "Look at the sheet." },
+      { role: "assistant", text: "", toolCalls: [{ id: "t1", name: "get_sheet_image", input: {} }] },
+      { role: "tool", results: [{ id: "t1", content: "{}", images: [{ mediaType: "image/png", data }] }] },
+    ],
+    tools: REQUEST.tools,
+  });
+
+  it("is refused, and nothing sent, while sending the sheet as an image is off", async () => {
+    const { script } = setup([{ body: recording("anthropic-text.sse") }]);
+    await invoke("assistant:saveSettings", anthropic());
+    send("assistant:stream", { id: "i1", request: withImage() });
+    expect(await ended("i1")).toEqual([
+      { type: "error", message: "Sending the sheet as an image is off in the AI assistant settings, so nothing was sent." },
+    ]);
+    expect(script.requests).toEqual([]);
+  });
+
+  it("is sent as an image block when the user turned it on", async () => {
+    const { script } = setup([{ body: recording("anthropic-text.sse") }]);
+    await invoke("assistant:saveSettings", anthropic({ sendSheetImage: true }));
+    send("assistant:stream", { id: "i2", request: withImage() });
+    expect((await ended("i2")).at(-1)).toEqual({ type: "stop", reason: "end" });
+    expect(JSON.stringify(script.requests[0].body)).toContain('"type":"image"');
+  });
+
+  it("must be a PNG in base64", async () => {
+    const { script } = setup([{ body: recording("anthropic-text.sse") }]);
+    await invoke("assistant:saveSettings", anthropic({ sendSheetImage: true }));
+    send("assistant:stream", { id: "i3", request: withImage("not base64!") });
+    expect(await ended("i3")).toEqual([{ type: "error", message: "The assistant's request was not valid, so nothing was sent." }]);
     expect(script.requests).toEqual([]);
   });
 });
@@ -304,6 +342,7 @@ describe("the settings", () => {
       consentHost: null,
       sendProjectInfo: false,
       sendSheetImage: false,
+      basicTools: false,
     });
   });
 
@@ -321,7 +360,9 @@ describe("the settings", () => {
   it("keep what is sent as chosen", async () => {
     setup();
     const saved = await invoke("assistant:saveSettings", anthropic({ sendProjectInfo: true }));
-    expect(saved.settings).toMatchObject({ sendProjectInfo: true, sendSheetImage: false });
+    expect(saved.settings).toMatchObject({ sendProjectInfo: true, sendSheetImage: false, basicTools: false });
+    const basic = await invoke("assistant:saveSettings", anthropic({ basicTools: true, sendSheetImage: true }));
+    expect(basic.settings).toMatchObject({ sendSheetImage: true, basicTools: true });
   });
 
   it("show the decided consent text, naming the host", () => {

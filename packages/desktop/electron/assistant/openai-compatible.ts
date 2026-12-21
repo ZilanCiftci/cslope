@@ -18,7 +18,12 @@
  *   chunk's finish_reason is stop, length, tool_calls or content_filter.
  *
  * The chat format has no error flag on a tool result: a failed call's
- * result is sent with "Error: " before its text.
+ * result is sent with "Error: " before its text. A tool message holds text
+ * only, so the images of the results (the sheet) follow the tool messages
+ * in a user message: a text part naming the call, then {type: "image_url",
+ * image_url: {url: "data:image/png;base64,…"}} ("Images and vision"). A
+ * tool marked `strict` gets the function's `strict: true` (structured
+ * outputs: the arguments held to the schema); servers without it ignore it.
  */
 import type {
   AssistantMessage,
@@ -37,8 +42,11 @@ import {
   type ProviderConfig,
 } from "./provider";
 
+type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+
 type WireMessage =
   | { role: "system" | "user"; content: string }
+  | { role: "user"; content: ContentPart[] }
   | {
       role: "assistant";
       content: string | null;
@@ -68,6 +76,16 @@ export function toChatMessages(messages: AssistantMessage[], system?: string): W
       for (const r of m.results) {
         out.push({ role: "tool", tool_call_id: r.id, content: r.isError ? `Error: ${r.content}` : r.content });
       }
+      const withImages = m.results.filter((r) => r.images?.length);
+      if (withImages.length) {
+        out.push({
+          role: "user",
+          content: withImages.flatMap((r) => [
+            { type: "text" as const, text: `The image of the result of tool call ${r.id}.` },
+            ...r.images!.map((i) => ({ type: "image_url" as const, image_url: { url: `data:${i.mediaType};base64,${i.data}` } })),
+          ]),
+        });
+      }
     }
   }
   return out;
@@ -81,7 +99,7 @@ export function chatRequestBody(config: ProviderConfig, messages: AssistantMessa
       ? {
           tools: tools.map((t) => ({
             type: "function",
-            function: { name: t.name, description: t.description, parameters: t.inputSchema },
+            function: { name: t.name, description: t.description, parameters: t.inputSchema, ...(t.strict ? { strict: true } : {}) },
           })),
         }
       : {}),

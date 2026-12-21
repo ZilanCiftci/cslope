@@ -7,7 +7,9 @@
  * - headers x-api-key and anthropic-version; tools as {name, description,
  *   input_schema}; a tool call is a `tool_use` block {id, name, input} in
  *   the assistant's content; its result a `tool_result` block {tool_use_id,
- *   content, is_error} first in the next user message.
+ *   content, is_error} first in the next user message. A result with an
+ *   image (the sheet) has content blocks: its text, then {type: "image",
+ *   source: {type: "base64", media_type, data}} ("Vision").
  * - the stream: message_start, then per content block content_block_start,
  *   content_block_delta (text_delta, or input_json_delta with partial JSON
  *   of a tool_use input) and content_block_stop; message_delta carries the
@@ -38,7 +40,11 @@ export const ANTHROPIC_MAX_TOKENS = 8192;
 type Block =
   | { type: "text"; text: string }
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean };
+  | { type: "tool_result"; tool_use_id: string; content: string | ResultBlock[]; is_error?: boolean };
+
+type ResultBlock =
+  | { type: "text"; text: string }
+  | { type: "image"; source: { type: "base64"; media_type: string; data: string } };
 
 interface WireMessage {
   role: "user" | "assistant";
@@ -71,7 +77,12 @@ export function toAnthropicMessages(messages: AssistantMessage[]): WireMessage[]
         m.results.map((r) => ({
           type: "tool_result" as const,
           tool_use_id: r.id,
-          content: r.content,
+          content: r.images?.length
+            ? [
+                { type: "text" as const, text: r.content },
+                ...r.images.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.mediaType, data: i.data } })),
+              ]
+            : r.content,
           ...(r.isError ? { is_error: true } : {}),
         })),
       );

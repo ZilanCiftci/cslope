@@ -3,7 +3,8 @@
  * data folder (never in a project file):
  *
  * - assistant-settings.json: the provider, base URL, model, the host the
- *   user consented to, and the two "what is sent" switches;
+ *   user consented to, the two "what is sent" switches, and whether the
+ *   basic tool set is used (for small models);
  * - assistant-key.bin: the key, encrypted by the operating system's key
  *   store (Electron's safeStorage), together with the host it was given
  *   for. It is used for that host only, and removed when the host changes.
@@ -38,6 +39,7 @@ interface StoredSettings {
   consentHost: string | null;
   sendProjectInfo: boolean;
   sendSheetImage: boolean;
+  basicTools: boolean;
 }
 
 const DEFAULTS: StoredSettings = {
@@ -47,6 +49,7 @@ const DEFAULTS: StoredSettings = {
   consentHost: null,
   sendProjectInfo: false,
   sendSheetImage: false,
+  basicTools: false,
 };
 
 export const SETTINGS_FILE = "assistant-settings.json";
@@ -71,11 +74,18 @@ function normalize(raw: unknown): StoredSettings {
     consentHost: typeof r.consentHost === "string" && r.consentHost ? r.consentHost : null,
     sendProjectInfo: r.sendProjectInfo === true,
     sendSheetImage: r.sendSheetImage === true,
+    basicTools: r.basicTools === true,
   };
 }
 
 export type RequestConfig =
-  | { ok: true; provider: AssistantProviderKind; config: ProviderConfig }
+  | {
+      ok: true;
+      provider: AssistantProviderKind;
+      config: ProviderConfig;
+      /** The user turned on sending the sheet as an image: only then may a request carry one. */
+      sendSheetImage: boolean;
+    }
   | { ok: false; error: string };
 
 export class AssistantSettingsStore {
@@ -175,6 +185,7 @@ export class AssistantSettingsStore {
       consentHost: s.consentHost,
       sendProjectInfo: s.sendProjectInfo,
       sendSheetImage: s.sendSheetImage,
+      basicTools: s.basicTools,
     };
   }
 
@@ -207,6 +218,7 @@ export class AssistantSettingsStore {
       consentHost: typeof u.consentHost === "string" && u.consentHost === endpoint.host ? endpoint.host : null,
       sendProjectInfo: u.sendProjectInfo === true,
       sendSheetImage: u.sendSheetImage === true,
+      basicTools: u.basicTools === true,
     });
     return { ok: true, settings: this.view() };
   }
@@ -231,6 +243,11 @@ export class AssistantSettingsStore {
     if (s.provider === "anthropic" && !key) {
       return { ok: false, error: `Enter a key for ${endpoint.host} in the AI assistant settings first.` };
     }
-    return { ok: true, provider: s.provider, config: { baseUrl: endpoint.baseUrl, host: endpoint.host, model: s.model, key } };
+    return {
+      ok: true,
+      provider: s.provider,
+      config: { baseUrl: endpoint.baseUrl, host: endpoint.host, model: s.model, key },
+      sendSheetImage: s.sendSheetImage,
+    };
   }
 }

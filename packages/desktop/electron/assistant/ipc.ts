@@ -79,6 +79,11 @@ export function registerAssistantIpc(deps: AssistantIpcDeps) {
       emit({ type: "error", message: ready.error });
       return;
     }
+    // An image goes only where the user turned on sending the sheet as an image.
+    if (!ready.sendSheetImage && request.messages.some((m) => m.role === "tool" && m.results.some((r) => r.images?.length))) {
+      emit({ type: "error", message: "Sending the sheet as an image is off in the AI assistant settings, so nothing was sent." });
+      return;
+    }
     const controller = new AbortController();
     running.set(id, controller);
     sender.once?.("destroyed", () => controller.abort());

@@ -23,6 +23,20 @@ export interface AssistantTool {
   name: string;
   description: string;
   inputSchema: JsonSchemaObject;
+  /**
+   * Ask the server to hold the call's input to the schema (OpenAI-compatible
+   * endpoints: the function's `strict`); servers that do not support it
+   * ignore it. Only on schemas written for it: every property required
+   * (optional ones nullable) and no other properties.
+   */
+  strict?: boolean;
+}
+
+/** An image sent with a tool result: the sheet (get_sheet_image), a PNG. */
+export interface AssistantImage {
+  mediaType: "image/png";
+  /** The image's bytes, base64. */
+  data: string;
 }
 
 /** A tool call from the model, complete (its input parsed from the stream). */
@@ -40,6 +54,12 @@ export interface AssistantToolResult {
   content: string;
   /** The call failed or was invalid; `content` says why. */
   isError?: boolean;
+  /**
+   * Images that go with the result: only from get_sheet_image, which is
+   * offered only when the user turned on sending the sheet as an image
+   * (the main process refuses a request with an image otherwise).
+   */
+  images?: AssistantImage[];
 }
 
 /** One message of the conversation. */
@@ -103,6 +123,12 @@ export interface AssistantSettingsView {
   sendProjectInfo: boolean;
   /** Send the sheet as an image. Off by default. */
   sendSheetImage: boolean;
+  /**
+   * The basic tool set, for small models (on a model server on this
+   * computer): six tools with short descriptions and the model described
+   * in a few lines, instead of every tool with its full schema. Off by default.
+   */
+  basicTools: boolean;
 }
 
 /** What the settings screen saves. */
@@ -119,6 +145,7 @@ export interface AssistantSettingsUpdate {
   consentHost: string | null;
   sendProjectInfo: boolean;
   sendSheetImage: boolean;
+  basicTools: boolean;
 }
 
 /** The main process's answer to a save: the settings now, or why they were not saved. */
