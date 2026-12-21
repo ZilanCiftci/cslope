@@ -1,0 +1,111 @@
+/**
+ * The assistant's IPC in the main process. The page (main window only)
+ * can read the settings without the key, save them, remove the key, and
+ * ask for an answer to be streamed, which it can cancel. Every request
+ * goes to the configured host only, and only with a provider and a
+ * consent that names that host (settings.ts, requestConfig).
+ *
+ *   assistant:getSettings   invoke  → AssistantSettingsView
+ *   assistant:saveSettings  invoke  (AssistantSettingsUpdate) → AssistantSettingsResult
+ *   assistant:removeKey     invoke  → AssistantSettingsView
+ *   assistant:stream        send    ({ id, request: AssistantStreamRequest })
+ *   assistant:cancel        send    (id)
+ *   assistant:event         to the page (id, AssistantStreamEvent); the last one of an id is "stop" or "error"
+ */
+import type { AssistantStreamEvent } from "../../src/features/assistant/protocol";
+import { anthropicProvider } from "./anthropic";
+import { openAiCompatibleProvider } from "./openai-compatible";
+import { hostGuardedFetch, isAbort, type FetchLike } from "./provider";
+import { AssistantSettingsStore, type SafeStorageLike } from "./settings";
+import { parseStreamRequest } from "./validate";
+
+export const ASSISTANT_EVENT = "assistant:event";
+
+/** The parts of Electron used here (ipcMain, a WebContents), so tests can pass fakes. */
+interface Sender {
+  send(channel: string, ...args: unknown[]): void;
+  isDestroyed(): boolean;
+  once?(event: "destroyed", listener: () => void): unknown;
+}
+type Handler = (event: { sender: Sender }, ...args: unknown[]) => unknown;
+interface IpcMainLike {
+  on(channel: string, listener: Handler): unknown;
+  handle(channel: string, listener: Handler): unknown;
+}
+
+export interface AssistantIpcDeps {
+  ipcMain: IpcMainLike;
+  /** Only the main window may use the assistant. */
+  isAllowedSender: (sender: unknown) => boolean;
+  userDataDir: () => string;
+  safeStorage: () => SafeStorageLike;
+  /** Node's fetch by default; a scripted provider in tests. */
+  fetch?: FetchLike;
+  platform?: NodeJS.Platform;
+}
+
+const isRequestId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v);
+
+export function registerAssistantIpc(deps: AssistantIpcDeps) {
+  const store = new AssistantSettingsStore(deps.userDataDir, deps.safeStorage, deps.platform);
+  const fetchFn: FetchLike = deps.fetch ?? ((url, init) => fetch(url, init));
+  const running = new Map<string, AbortController>();
+
+  deps.ipcMain.handle("assistant:getSettings", (event) => (deps.isAllowedSender(event.sender) ? store.view() : null));
+  deps.ipcMain.handle("assistant:saveSettings", (event, update) =>
+    deps.isAllowedSender(event.sender) ? store.save(update) : null,
+  );
+  deps.ipcMain.handle("assistant:removeKey", (event) => (deps.isAllowedSender(event.sender) ? store.removeKey() : null));
+
+  deps.ipcMain.on("assistant:cancel", (event, id) => {
+    if (!deps.isAllowedSender(event.sender) || !isRequestId(id)) return;
+    running.get(id)?.abort();
+  });
+
+  deps.ipcMain.on("assistant:stream", (event, start) => {
+    const sender = event.sender;
+    const { id, request: rawRequest } = (start && typeof start === "object" ? start : {}) as { id?: unknown; request?: unknown };
+    if (!deps.isAllowedSender(sender) || !isRequestId(id) || running.has(id)) return;
+    const emit = (ev: AssistantStreamEvent) => {
+      if (!sender.isDestroyed()) sender.send(ASSISTANT_EVENT, id, ev);
+    };
+    const request = parseStreamRequest(rawRequest);
+    if (!request) {
+      emit({ type: "error", message: "The assistant's request was not valid, so nothing was sent." });
+      return;
+    }
+    const ready = store.requestConfig();
+    if (!ready.ok) {
+      emit({ type: "error", message: ready.error });
+      return;
+    }
+    const controller = new AbortController();
+    running.set(id, controller);
+    sender.once?.("destroyed", () => controller.abort());
+    const guarded = hostGuardedFetch(fetchFn, ready.config.host);
+    const provider =
+      ready.provider === "anthropic" ? anthropicProvider(ready.config, guarded) : openAiCompatibleProvider(ready.config, guarded);
+    void (async () => {
+      let ended = false;
+      try {
+        for await (const ev of provider.stream(request.messages, request.tools, controller.signal, request.system)) {
+          if (controller.signal.aborted) break;
+          emit(ev);
+          if (ev.type === "stop" || ev.type === "error") {
+            ended = true;
+            break;
+          }
+        }
+        if (!ended && controller.signal.aborted) emit({ type: "stop", reason: "cancelled" });
+        else if (!ended) emit({ type: "error", message: "The answer ended without a reason. Try again." });
+      } catch (err) {
+        if (isAbort(err, controller.signal)) emit({ type: "stop", reason: "cancelled" });
+        else emit({ type: "error", message: "The assistant stopped unexpectedly. Try again." });
+      } finally {
+        running.delete(id);
+      }
+    })();
+  });
+
+  return { store, running };
+}

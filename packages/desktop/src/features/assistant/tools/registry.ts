@@ -3,6 +3,7 @@
  * its schema before anything runs, and after a change the engine's
  * validation of the model, so a language model can correct itself.
  */
+import type { AssistantTool as ProtocolTool } from "../protocol";
 import { editInteriorBoundariesTool } from "./boundaries";
 import { editExteriorTool } from "./exterior";
 import { editLoadsTool } from "./loads";
@@ -11,7 +12,7 @@ import { validateModel } from "./model-view";
 import { setAnalysisOptionsTool, setSearchLimitsTool } from "./options";
 import { getModelTool, validateModelTool } from "./read-tools";
 import { editPilesTool, editReinforcementTool } from "./reinforcement";
-import { validateInput, type JsonSchema } from "./schema";
+import { validateInput } from "./schema";
 import type { AssistantTool, ToolCallResult, ToolStore } from "./types";
 import { unlockTool } from "./unlock";
 import { editWaterTool } from "./water";
@@ -32,20 +33,15 @@ export const ASSISTANT_TOOLS: readonly AssistantTool[] = [
   unlockTool,
 ];
 
-/**
- * A tool as a provider is given it: the same shape as `ProviderTool` in
- * ../protocol.ts (phase 3), which this local type stands in for until the
- * two are merged.
- */
-export interface ToolDefinition {
-  name: string;
-  description: string;
-  inputSchema: JsonSchema;
-}
+/** A tool as a provider is given it (the shared protocol of the assistant). */
+export type ToolDefinition = ProtocolTool;
 
 /** The tools as a provider is given them. */
 export function toolDefinitions(tools: readonly AssistantTool[] = ASSISTANT_TOOLS): ToolDefinition[] {
-  return tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+  return tools.map(({ name, description, inputSchema }) => {
+    if (inputSchema.type !== "object") throw new Error(`The input schema of ${name} must be an object schema.`);
+    return { name, description, inputSchema: { ...inputSchema, type: "object" } };
+  });
 }
 
 export function findTool(name: string, tools: readonly AssistantTool[] = ASSISTANT_TOOLS): AssistantTool | undefined {
