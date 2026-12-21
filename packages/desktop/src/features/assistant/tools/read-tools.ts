@@ -1,4 +1,5 @@
 /** The reading tools: the model and its validation. */
+import { lockedObjects } from "./locks";
 import { defineTool, modelView, validateModel } from "./model-view";
 
 export const getModelTool = defineTool<Record<string, never>>({
@@ -8,11 +9,12 @@ export const getModelTool = defineTool<Record<string, never>>({
     "exterior boundary `coordinates`, `materials` with their strength `model`, `materialBoundaries`, `regionAssignments`, " +
     "water, loads, reinforcement and piles), `options` the analysis options, `searchLimits` the entry and exit ranges of the " +
     "slip surfaces (used when `enabled`), and `ids` the ids the editing tools take, listed in the same order as the " +
-    "definition's lists (so index n of `definition.materialBoundaries` is `ids.interiorBoundaries[n]`). Call it before " +
+    "definition's lists (so index n of `definition.materialBoundaries` is `ids.interiorBoundaries[n]`). `locked` lists the " +
+    "locked objects (kind, id, name): the editing tools leave them alone until the user unlocks them. Call it before " +
     "editing, and again when an edit's answer is not enough to go on.",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
   mutates: false,
-  run: (_input, store) => ({ ok: true, data: modelView(store.getState()), changes: [] }),
+  run: (_input, store) => ({ ok: true, data: { ...modelView(store.getState()), locked: lockedObjects(store.getState()) }, changes: [] }),
 });
 
 export const validateModelTool = defineTool<Record<string, never>>({

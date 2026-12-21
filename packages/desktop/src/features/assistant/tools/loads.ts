@@ -1,6 +1,7 @@
 /** Distributed loads and line loads. */
 import type { AppState, LineLoadRow, UdlRow } from "../../../store/types";
 import { addedId, changedFields, defineTool, findById, listText, num, reject, sentence } from "./model-view";
+import { lockedRejection } from "./locks";
 import { idSchema } from "./schema";
 
 interface Input {
@@ -93,6 +94,8 @@ export const editLoadsTool = defineTool<Input>({
     const found = findById(list, input.id, what);
     if ("rejection" in found) return found.rejection;
     const number = found.index + 1;
+    const locked = lockedRejection(s, [{ type: distributed ? "udl" : "lineLoad", id: found.item.id }]);
+    if (locked) return locked;
     if (input.action === "remove") {
       if (distributed) s.removeUdl(found.item.id);
       else s.removeLineLoad(found.item.id);

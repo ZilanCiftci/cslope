@@ -1,5 +1,6 @@
 /** Editing the exterior boundary (the outline of the model). */
 import type { AppState } from "../../../store/types";
+import { draggedByExteriorMove, lockedRejection } from "./locks";
 import { count, defineTool, pt, reject } from "./model-view";
 import { pointSchema, pointsSchema } from "./schema";
 
@@ -45,6 +46,8 @@ export const editExteriorTool = defineTool<Input>({
     const s = store.getState();
     const n = s.coordinates.length;
     const before = s.coordinates;
+    const locked = lockedRejection(s, [{ type: "exterior" }]);
+    if (locked) return locked;
     switch (input.action) {
       case "set": {
         if (!input.points) return reject('"set" needs `points`.', [{ path: "/points", message: "Missing an array." }]);
@@ -72,6 +75,9 @@ export const editExteriorTool = defineTool<Input>({
         }
         const old = before[index];
         if (old[0] === point[0] && old[1] === point[1]) return { ok: true, changes: [] };
+        // Points of locked boundaries and lines on this vertex would move along.
+        const dragged = lockedRejection(s, draggedByExteriorMove(s, index), "move");
+        if (dragged) return dragged;
         s.setCoordinate(index, point);
         clearExpressionsOfChangedPoints(store.getState, before);
         return { ok: true, changes: [`Moved point ${index + 1} of the exterior boundary from ${pt(old)} to ${pt(point)}.`] };

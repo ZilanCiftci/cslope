@@ -2,6 +2,7 @@
 import { isPointInPolygon } from "@cslope/engine";
 import type { CoordinateExpression } from "../../../store/types";
 import { addedId, count, defineTool, findById, pt, quoted, reject } from "./model-view";
+import { lockedRejection } from "./locks";
 import { idSchema, pointSchema, pointsSchema } from "./schema";
 
 interface Input {
@@ -56,6 +57,8 @@ export const editInteriorBoundariesTool = defineTool<Input>({
         const found = findById(s.materialBoundaries, input.id, "interior boundary");
         if ("rejection" in found) return found.rejection;
         const b = found.item;
+        const locked = lockedRejection(s, [{ type: "boundary", id: b.id }]);
+        if (locked) return locked;
         if (input.action === "remove") {
           s.removeMaterialBoundary(b.id);
           return { ok: true, changes: [`Removed interior boundary ${number(b.id)}.`] };

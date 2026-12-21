@@ -1,6 +1,7 @@
 /** Water: the piezometric lines and which material uses which line. */
 import type { CoordinateExpression } from "../../../store/types";
 import { addedId, count, defineTool, findById, listText, quoted, reject, sentence } from "./model-view";
+import { lockedRejection } from "./locks";
 import { idSchema, pointsSchema } from "./schema";
 
 interface Input {
@@ -63,6 +64,10 @@ export const editWaterTool = defineTool<Input>({
     const found = findById(lines, input.id, "piezometric line");
     if ("rejection" in found) return found.rejection;
     const line = found.item;
+    if (input.action === "remove" || input.action === "update") {
+      const locked = lockedRejection(s, [{ type: "waterLine", id: line.id }]);
+      if (locked) return locked;
+    }
     if (input.action === "remove") {
       s.removePiezoLine(line.id);
       return { ok: true, changes: [`Removed piezometric line ${quoted(line.name)}.`] };

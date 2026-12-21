@@ -9,6 +9,7 @@ import {
   reinforcementPreset,
 } from "../../../utils/reinforcement";
 import { addedId, changedFields, defineTool, findById, listText, pt, reject, sentence } from "./model-view";
+import { lockedRejection } from "./locks";
 import { idSchema, type JsonSchema } from "./schema";
 
 const num = (description: string, minimum?: number): JsonSchema => ({ type: "number", description, ...(minimum !== undefined ? { minimum } : {}) });
@@ -158,6 +159,8 @@ export const editReinforcementTool = defineTool<Input>({
     if ("rejection" in found) return found.rejection;
     const before = found.item;
     const number = found.index + 1;
+    const locked = lockedRejection(s, [{ type: "reinforcement", id: before.id }]);
+    if (locked) return locked;
     if (input.action === "remove") {
       s.removeReinforcement(before.id);
       return { ok: true, changes: [`Removed reinforcement ${number} (${typeName(before.type)}).`] };
@@ -208,6 +211,8 @@ export const editPilesTool = defineTool<Input>({
     if ("rejection" in found) return found.rejection;
     const before = found.item;
     const number = found.index + 1;
+    const locked = lockedRejection(s, [{ type: "pile", id: before.id }]);
+    if (locked) return locked;
     if (input.action === "remove") {
       s.removePile(before.id);
       return { ok: true, changes: [sentence(`removed ${typeName(before.type)} P${number}.`)] };

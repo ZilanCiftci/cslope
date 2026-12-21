@@ -6,6 +6,7 @@
 import type { AnalysisOptions } from "@cslope/engine";
 import type { AnalysisLimitsState } from "../../../store/types";
 import { activeModelEntry, defineTool, newErrorsAt, num, reject, val, validateEntry } from "./model-view";
+import { lockedRejection } from "./locks";
 import type { JsonSchema } from "./schema";
 
 /** The options this tool sets, with the names the Analysis options panel gives them. */
@@ -164,6 +165,8 @@ export const setSearchLimitsTool = defineTool<Partial<AnalysisLimitsState>>({
     if (issues.length > 0) return reject("A range of the search limits is reversed; nothing was changed.", issues);
     const keys = (Object.keys(LIMIT_LABELS) as (keyof AnalysisLimitsState)[]).filter((k) => input[k] !== undefined && input[k] !== before[k]);
     if (keys.length === 0) return { ok: true, changes: [] };
+    const locked = lockedRejection(store.getState(), [{ type: "searchLimits" }]);
+    if (locked) return locked;
     store.getState().setAnalysisLimits(Object.fromEntries(keys.map((k) => [k, input[k]])));
     return {
       ok: true,

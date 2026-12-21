@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { useAppStore } from "../../../store/app-store";
 import { ASSISTANT_TOOLS, toolDefinitions } from "./registry";
 import { OPTION_LABELS } from "./options";
 import { validateInput } from "./schema";
@@ -323,6 +324,108 @@ describe(tool("set_analysis_options"), () => {
     const path = join(process.cwd(), "..", "engine", "schema", "analysis-options.json");
     const schema = JSON.parse(readFileSync(path, "utf8")) as { properties: Record<string, unknown> };
     for (const key of Object.keys(OPTION_LABELS)) expect(Object.keys(schema.properties)).toContain(key);
+  });
+});
+
+describe("locks", () => {
+  const lockedError = /is locked, so this (change|move) was not made\. Ask the user to unlock it with the unlock tool/;
+
+  /** Locks an object as the canvas does (an undo step of its own), then empties the history. */
+  function lock(ref: Parameters<ReturnType<typeof store>["setObjectLocked"]>[0]): void {
+    store().setObjectLocked(ref, true);
+    useAppStore.temporal.getState().clear();
+  }
+
+  function expectRefused(r: ReturnType<typeof call>, before: string): void {
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(lockedError);
+    expect(modelSnapshot()).toBe(before);
+    expect(pastSteps()).toBe(0);
+  }
+
+  it("get_model lists the locked objects", () => {
+    const id = (call("edit_loads", { kind: "line", action: "add" }).data as { id: string }).id;
+    lock({ type: "exterior" });
+    lock({ type: "lineLoad", id });
+    expect((call("get_model").data as { locked: unknown }).locked).toEqual([
+      { kind: "exterior_boundary", name: "Exterior boundary" },
+      { kind: "line_load", id, name: "Line load 1" },
+    ]);
+  });
+
+  it("leaves a locked exterior boundary alone", () => {
+    lock({ type: "exterior" });
+    const before = modelSnapshot();
+    expectRefused(call("edit_exterior_boundary", { action: "move", index: 2, point: [21, 10] }), before);
+    expectRefused(call("edit_exterior_boundary", { action: "set", points: [[0, 0], [10, 0], [0, 10]] }), before);
+    expectRefused(call("edit_exterior_boundary", { action: "insert", index: 1, point: [0, 5] }), before);
+    expectRefused(call("edit_exterior_boundary", { action: "remove", index: 3 }), before);
+  });
+
+  it("does not move an exterior point that would drag a locked boundary or piezometric line along", () => {
+    const b = (call("edit_interior_boundaries", { action: "add", points: [[0, 0], [40, 0]] }).data as { id: string }).id;
+    const w = (call("edit_piezometric_lines", { action: "add", points: [[0, 10], [60, 0]] }).data as { id: string }).id;
+    lock({ type: "boundary", id: b });
+    const before = modelSnapshot();
+    const r = call("edit_exterior_boundary", { action: "move", index: 3, point: [42, 0] });
+    expectRefused(r, before);
+    expect(r.error).toContain("Material boundary 1");
+    store().setObjectLocked({ type: "boundary", id: b }, false);
+    lock({ type: "waterLine", id: w });
+    expectRefused(call("edit_exterior_boundary", { action: "move", index: 1, point: [0, 11] }), modelSnapshot());
+    // A point no locked object sits on still moves.
+    expect(call("edit_exterior_boundary", { action: "move", index: 2, point: [21, 10] }).ok).toBe(true);
+  });
+
+  it("leaves a locked interior boundary, piezometric line, load, element, pile and the search limits alone", () => {
+    const b = (call("edit_interior_boundaries", { action: "add", points: [[0, 0], [60, -2]] }).data as { id: string }).id;
+    const w = (call("edit_piezometric_lines", { action: "add", points: [[0, 5], [60, -2]] }).data as { id: string }).id;
+    const u = (call("edit_loads", { kind: "distributed", action: "add" }).data as { id: string }).id;
+    const l = (call("edit_loads", { kind: "line", action: "add" }).data as { id: string }).id;
+    const r = (call("edit_reinforcement", { action: "add" }).data as { id: string }).id;
+    const p = (call("edit_piles", { action: "add" }).data as { id: string }).id;
+    lock({ type: "boundary", id: b });
+    lock({ type: "waterLine", id: w });
+    lock({ type: "udl", id: u });
+    lock({ type: "lineLoad", id: l });
+    lock({ type: "reinforcement", id: r });
+    lock({ type: "pile", id: p });
+    lock({ type: "searchLimits" });
+    const before = modelSnapshot();
+    expectRefused(call("edit_interior_boundaries", { action: "update", id: b, points: [[0, 1], [60, -1]] }), before);
+    expectRefused(call("edit_interior_boundaries", { action: "remove", id: b }), before);
+    expectRefused(call("edit_piezometric_lines", { action: "update", id: w, name: "Other" }), before);
+    expectRefused(call("edit_piezometric_lines", { action: "remove", id: w }), before);
+    expectRefused(call("edit_loads", { kind: "distributed", action: "update", id: u, magnitude: 99 }), before);
+    expectRefused(call("edit_loads", { kind: "line", action: "remove", id: l }), before);
+    expectRefused(call("edit_reinforcement", { action: "update", id: r, spacing: 3 }), before);
+    expectRefused(call("edit_piles", { action: "remove", id: p }), before);
+    expectRefused(call("set_search_limits", { enabled: !store().analysisLimits.enabled }), before);
+    // New objects and materials are not locked.
+    expect(call("edit_loads", { kind: "line", action: "add" }).ok).toBe(true);
+  });
+});
+
+describe(tool("unlock"), () => {
+  it("does not unlock when called outside the turn runner", () => {
+    store().setObjectLocked({ type: "exterior" }, true);
+    const r = call("unlock", { objects: [{ kind: "exterior_boundary" }], reason: "To move the crest." });
+    expect(r.ok).toBe(false);
+    expect(store().locks.exterior).toBe(true);
+  });
+
+  it("asks only about objects that exist and are locked", () => {
+    const tool = ASSISTANT_TOOLS.find((t) => t.name === "unlock")!;
+    expect(tool.confirm).toBe(true);
+    expect(tool.confirmation!({ objects: [{ kind: "exterior_boundary" }], reason: "x" }, useAppStore)).toMatchObject({ ok: false });
+    expect(tool.confirmation!({ objects: [{ kind: "pile", id: "nope" }], reason: "x" }, useAppStore)).toMatchObject({ ok: false });
+    store().setObjectLocked({ type: "searchLimits" }, true);
+    expect(tool.confirmation!({ objects: [{ kind: "search_limits" }], reason: "To widen the search." }, useAppStore)).toEqual({
+      ok: true,
+      question: "Unlock Search limits?",
+      objects: ["Search limits"],
+      reason: "To widen the search.",
+    });
   });
 });
 

@@ -47,6 +47,29 @@ export interface AssistantTool<Input = Record<string, unknown>> {
    * before it changes anything: an input it turns down changes nothing.
    */
   run: (input: Input, store: ToolStore) => ToolOutcome;
+  /**
+   * Runs only after the user said yes (the `unlock` tool): the turn runner
+   * sets such a call aside as pending, with `confirmation`'s question, and
+   * runs it once the user approved it (turn.ts, `AssistantTurn.resolve`).
+   */
+  confirm?: true;
+  /**
+   * For a `confirm` tool: on input that passed the schema, the question for
+   * the user (sentence case, the app's names) and the objects it concerns;
+   * or a rejection, given to the model at once without asking.
+   */
+  confirmation?: (input: Input, store: ToolStore) => ConfirmationRequest | Extract<ToolOutcome, { ok: false }>;
+}
+
+/** What a `confirm` tool asks the user. */
+export interface ConfirmationRequest {
+  ok: true;
+  /** One sentence, e.g. 'Unlock Material boundary 1 and Water line 2? The assistant says: "…"'. */
+  question: string;
+  /** The objects, as the app names them. */
+  objects: string[];
+  /** The reason the model gave, as it wrote it. */
+  reason: string;
 }
 
 /** The answer to one tool call, as it goes back to the language model. */

@@ -127,4 +127,83 @@ describe("the turn runner", () => {
     performUndo();
     expect(modelSnapshot()).toBe(b);
   });
+
+  describe("unlocking with the user's approval", () => {
+    function lockedBoundary(): string {
+      store().addMaterialBoundary([[0, 0], [60, -2]]);
+      const id = store().materialBoundaries[0].id;
+      store().setObjectLocked({ type: "boundary", id }, true);
+      useAppStore.temporal.getState().clear();
+      return id;
+    }
+    const unlock = (id: string) => c("unlock", { objects: [{ kind: "interior_boundary", id }], reason: "To lower the clay layer." });
+
+    it("sets an unlock aside, runs the other calls, and unlocks once approved in the turn's undo step", () => {
+      const id = lockedBoundary();
+      const before = modelSnapshot();
+      const turn = new AssistantTurn();
+      const call = unlock(id);
+      const r = turn.run([c("set_analysis_options", { slices: 45 }), call, c("validate_model")]);
+      expect(r.results.map((x) => x.id)).not.toContain(call.id);
+      expect(r.results).toHaveLength(2);
+      expect(r.pending).toEqual([
+        { id: call.id, tool: "unlock", question: "Unlock Material boundary 1?", objects: ["Material boundary 1"], reason: "To lower the clay layer." },
+      ]);
+      expect(turn.pending).toHaveLength(1);
+      expect(store().locks.boundaries).toEqual([id]);
+
+      const answer = turn.resolve(call.id, true);
+      expect(answer.results).toEqual([expect.objectContaining({ id: call.id })]);
+      expect(answer.results[0].isError).toBeUndefined();
+      expect(answer.changes).toEqual(["Unlocked Material boundary 1."]);
+      expect(store().locks.boundaries).toBeUndefined();
+      expect(turn.pending).toEqual([]);
+      expect(pastSteps()).toBe(1);
+      expect(turn.changes).toEqual([expect.stringContaining("Slices"), "Unlocked Material boundary 1."]);
+
+      performUndo();
+      expect(modelSnapshot()).toBe(before);
+      expect(store().locks.boundaries).toEqual([id]);
+    });
+
+    it("answers a declined unlock and changes nothing", () => {
+      const id = lockedBoundary();
+      const before = modelSnapshot();
+      const turn = new AssistantTurn();
+      const call = unlock(id);
+      expect(turn.run([call]).pending).toHaveLength(1);
+      const answer = turn.resolve(call.id, false);
+      expect(answer.results[0].isError).toBe(true);
+      expect(JSON.parse(answer.results[0].content).error).toMatch(/^The user declined: Unlock Material boundary 1\? Nothing was changed/);
+      expect(modelSnapshot()).toBe(before);
+      expect(pastSteps()).toBe(0);
+      expect(() => turn.resolve(call.id, true)).toThrow();
+    });
+
+    it("lets a refused edit be made again after an approved unlock, all one undo step", () => {
+      const id = lockedBoundary();
+      const before = modelSnapshot();
+      const turn = new AssistantTurn();
+      const edit = () => c("edit_interior_boundaries", { action: "update", id, points: [[0, -1], [60, -3]] });
+      const first = turn.run([c("set_analysis_options", { slices: 35 }), edit(), unlock(id)]);
+      expect(first.details.map((d) => d.ok)).toEqual([true, false]);
+      expect(first.details[1].error).toMatch(/Material boundary 1 is locked, so this change was not made\. Ask the user to unlock it with the unlock tool/);
+      expect(pastSteps()).toBe(1);
+      turn.resolve(first.pending[0].id, true);
+      const again = turn.run([edit()]);
+      expect(again.details[0].ok).toBe(true);
+      expect(store().materialBoundaries[0].coordinates).toEqual([[0, -1], [60, -3]]);
+      expect(pastSteps()).toBe(1);
+      expect(turn.undoable).toBe(true);
+      performUndo();
+      expect(modelSnapshot()).toBe(before);
+      expect(store().locks.boundaries).toEqual([id]);
+    });
+
+    it("answers at once an unlock of objects that are not locked", () => {
+      const r = runTurn([c("unlock", { objects: [{ kind: "exterior_boundary" }], reason: "x" })]);
+      expect(r.pending).toEqual([]);
+      expect(r.details[0].ok).toBe(false);
+    });
+  });
 });
