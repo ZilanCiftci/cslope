@@ -52,6 +52,7 @@ it("plays the assistant's evaluation tasks", async () => {
       provider: config.endpoint ? endpoint.provider : `${endpoint.provider} (scripted)`,
       host: endpoint.config.host,
       model: endpoint.config.model,
+      ...(endpoint.config.effort ? { effort: endpoint.config.effort } : {}),
       commit: commit(),
     },
     runs,

@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AssistantSettingsDialog, SESSION_KEY_NOTE } from "./AssistantSettingsDialog";
 import { consentText } from "./consent";
-import type { AssistantSettingsUpdate, AssistantSettingsView } from "./protocol";
+import type { AssistantProviderView, AssistantSettingsUpdate, AssistantSettingsView } from "./protocol";
 
 const EMPTY: AssistantSettingsView = {
+  providers: [],
+  activeProviderId: null,
   provider: null,
   baseUrl: "",
   model: "",
@@ -18,13 +20,66 @@ const EMPTY: AssistantSettingsView = {
   basicTools: false,
 };
 
+const ANTHROPIC: AssistantProviderView = {
+  id: "p1",
+  kind: "anthropic",
+  name: "Anthropic",
+  baseUrl: "",
+  host: "api.anthropic.com",
+  hasKey: true,
+  consentHost: "api.anthropic.com",
+  models: [{ id: "fixture-model", name: "Fixture model", efforts: [], effort: null }],
+};
+
+const LOCAL: AssistantProviderView = {
+  id: "p2",
+  kind: "openai-compatible",
+  name: "Model server",
+  baseUrl: "http://localhost:11434/v1",
+  host: "localhost:11434",
+  hasKey: false,
+  consentHost: null,
+  models: [],
+};
+
+/** What the main process answers to a save: the update's providers, with ids for new ones. */
+function savedFrom(u: AssistantSettingsUpdate): AssistantSettingsView {
+  const providers = u.providers.map((p, i): AssistantProviderView => {
+    const host = p.kind === "anthropic" ? "api.anthropic.com" : new URL(p.baseUrl).host;
+    const before = settings.providers.find((q) => q.id === p.id);
+    return {
+      id: p.id ?? `new${i}`,
+      kind: p.kind,
+      name: p.name,
+      baseUrl: p.baseUrl,
+      host,
+      hasKey: !!p.key || !!before?.hasKey,
+      consentHost: u.consentHosts.includes(host) ? host : null,
+      models: p.models.map((id) => ({ id, name: id, efforts: [], effort: null })),
+    };
+  });
+  return { ...settings, providers };
+}
+
 let settings: AssistantSettingsView;
 const bridge = {
   assistantGetSettings: vi.fn(() => Promise.resolve(settings)),
-  assistantSaveSettings: vi.fn((u: AssistantSettingsUpdate) =>
-    Promise.resolve({ ok: true as const, settings: { ...settings, ...u, hasKey: settings.hasKey || !!u.key } }),
+  assistantSaveSettings: vi.fn((u: AssistantSettingsUpdate) => {
+    settings = savedFrom(u);
+    return Promise.resolve({ ok: true as const, settings });
+  }),
+  assistantRemoveKey: vi.fn((id: string) =>
+    Promise.resolve({ ...settings, providers: settings.providers.map((p) => (p.id === id ? { ...p, hasKey: false } : p)) }),
   ),
-  assistantRemoveKey: vi.fn(() => Promise.resolve({ ...settings, hasKey: false })),
+  assistantFetchModels: vi.fn(() =>
+    Promise.resolve({
+      ok: true as const,
+      models: [
+        { id: "local-a", name: "local-a", efforts: [] },
+        { id: "local-b", name: "local-b", efforts: [] },
+      ],
+    }),
+  ),
 };
 
 beforeEach(() => {
@@ -33,58 +88,128 @@ beforeEach(() => {
 });
 afterEach(() => {
   Reflect.deleteProperty(window, "cslope");
+  vi.clearAllMocks();
   vi.restoreAllMocks();
 });
 
 async function open() {
   const onClose = vi.fn();
   render(<AssistantSettingsDialog onClose={onClose} />);
-  await screen.findByRole("group", { name: "Provider" });
+  await screen.findByRole("grid", { name: "Providers" });
   return onClose;
 }
 
+const lastSave = () => bridge.assistantSaveSettings.mock.calls.at(-1)![0];
+
 describe("AI assistant settings", () => {
-  it("is marked experimental and starts with Anthropic, no key and no consent", async () => {
+  it("is marked experimental and starts with no provider, nothing consented and nothing extra sent", async () => {
     await open();
     const dialog = screen.getByRole("dialog", { name: "AI assistant" });
     expect(dialog).toHaveTextContent("Experimental");
-    expect(screen.getByRole("button", { name: "Anthropic" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("Requests go to api.anthropic.com.")).toBeInTheDocument();
-    expect(screen.getByText("No key is set.")).toBeInTheDocument();
-    expect(screen.getByText(consentText("api.anthropic.com"))).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: /Allow sending to api\.anthropic\.com/ })).not.toBeChecked();
+    expect(screen.getByText("No providers. Add one to use the assistant.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ Add Anthropic" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ Add OpenAI-compatible" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Allow sending to the host above/ })).toBeDisabled();
     expect(screen.getByRole("checkbox", { name: /Send the project information/ })).not.toBeChecked();
     expect(screen.getByRole("checkbox", { name: /Send the sheet as an image/ })).not.toBeChecked();
   });
 
-  it("saves an OpenAI-compatible server with the consent naming its host", async () => {
+  it("adds an Anthropic provider: its host, the decided consent text, no key", async () => {
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "+ Add Anthropic" }));
+    expect(screen.getByText("Requests go to api.anthropic.com.")).toBeInTheDocument();
+    expect(screen.getByText("No key is set.")).toBeInTheDocument();
+    expect(screen.getByText(consentText("api.anthropic.com"))).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Allow sending to api\.anthropic\.com/ })).not.toBeChecked();
+  });
+
+  it("saves an OpenAI-compatible server with a typed model and the consent naming its host", async () => {
     const onClose = await open();
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "OpenAI-compatible" }));
+    await user.click(screen.getByRole("button", { name: "+ Add OpenAI-compatible" }));
+    await user.clear(screen.getByLabelText("Name"));
+    await user.type(screen.getByLabelText("Name"), "Model server");
     await user.type(screen.getByLabelText("Base URL"), "http://localhost:11434/v1");
-    await user.type(screen.getByLabelText("Model"), "fixture-model");
+    await user.type(screen.getByRole("textbox", { name: "Model name" }), "fixture-model{Enter}");
+    expect(screen.getByRole("checkbox", { name: "fixture-model" })).toBeChecked();
     expect(screen.getByText(consentText("localhost:11434"))).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: /Allow sending to localhost:11434/ }));
-    expect(screen.getByRole("checkbox", { name: /Basic tool set/ })).not.toBeChecked();
     await user.click(screen.getByRole("checkbox", { name: /Basic tool set/ }));
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(bridge.assistantSaveSettings).toHaveBeenCalledWith({
-      provider: "openai-compatible",
-      baseUrl: "http://localhost:11434/v1",
-      model: "fixture-model",
-      key: undefined,
-      consentHost: "localhost:11434",
+    expect(lastSave()).toEqual({
+      providers: [{ id: null, kind: "openai-compatible", name: "Model server", baseUrl: "http://localhost:11434/v1", key: undefined, models: ["fixture-model"] }],
+      consentHosts: ["localhost:11434"],
       sendProjectInfo: false,
       sendSheetImage: false,
       basicTools: true,
     });
   });
 
+  it("keeps two providers, each with its own key, and asks the consent once per host", async () => {
+    settings = { ...EMPTY, providers: [ANTHROPIC, LOCAL], activeProviderId: "p1" };
+    const onClose = await open();
+    const user = userEvent.setup();
+    const table = screen.getByRole("grid", { name: "Providers" });
+    expect(within(table).getAllByRole("row").map((r) => r.textContent)).toEqual(
+      expect.arrayContaining([expect.stringContaining("Anthropic"), expect.stringContaining("Model server")]),
+    );
+    expect(screen.getByRole("checkbox", { name: /Allow sending to api\.anthropic\.com/ })).toBeChecked();
+    await user.click(within(table).getByText("Model server"));
+    expect(screen.getByLabelText("Base URL")).toHaveValue("http://localhost:11434/v1");
+    expect(screen.getByRole("checkbox", { name: /Allow sending to localhost:11434/ })).not.toBeChecked();
+    await user.type(screen.getByLabelText("Key"), "second-test-key");
+    await user.click(screen.getByRole("checkbox", { name: /Allow sending to localhost:11434/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(lastSave().providers.map((p) => [p.id, p.key])).toEqual([
+      ["p1", undefined],
+      ["p2", "second-test-key"],
+    ]);
+    expect(lastSave().consentHosts).toEqual(["api.anthropic.com", "localhost:11434"]);
+  });
+
+  it("removes a provider from the list (and with it, on Save, its key)", async () => {
+    settings = { ...EMPTY, providers: [ANTHROPIC, LOCAL], activeProviderId: "p1" };
+    const onClose = await open();
+    await userEvent.click(screen.getByRole("button", { name: "Remove Anthropic" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(lastSave().providers.map((p) => p.id)).toEqual(["p2"]);
+  });
+
+  it("fetches the models after saving, and ticks the ones the user picks", async () => {
+    settings = { ...EMPTY, providers: [{ ...LOCAL, consentHost: "localhost:11434" }], activeProviderId: "p2" };
+    const onClose = await open();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Fetch models" }));
+    expect(await screen.findByRole("checkbox", { name: "local-a" })).not.toBeChecked();
+    expect(bridge.assistantSaveSettings).toHaveBeenCalledTimes(1);
+    expect(bridge.assistantFetchModels).toHaveBeenCalledWith("p2");
+    await user.click(screen.getByRole("checkbox", { name: "local-b" }));
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(lastSave().providers[0].models).toEqual(["local-b"]);
+  });
+
+  it("fetches nothing before the host is allowed, and says why a list could not be fetched", async () => {
+    settings = { ...EMPTY, providers: [LOCAL], activeProviderId: "p2" };
+    await open();
+    const fetchButton = screen.getByRole("button", { name: "Fetch models" });
+    expect(fetchButton).toBeDisabled();
+    expect(fetchButton).toHaveAttribute("title", "Allow sending to localhost:11434 below first.");
+    bridge.assistantFetchModels.mockResolvedValueOnce({ ok: false, error: "localhost:11434 lists no models. Type the model's name instead." } as never);
+    await userEvent.click(screen.getByRole("checkbox", { name: /Allow sending to localhost:11434/ }));
+    await userEvent.click(fetchButton);
+    expect(await screen.findByRole("alert")).toHaveTextContent("localhost:11434 lists no models. Type the model's name instead.");
+    expect(screen.getByRole("textbox", { name: "Model name" })).toBeInTheDocument();
+  });
+
   it("says what is wrong with a base URL, and allows no consent without a host", async () => {
     await open();
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "OpenAI-compatible" }));
+    await user.click(screen.getByRole("button", { name: "+ Add OpenAI-compatible" }));
     await user.type(screen.getByLabelText("Base URL"), "http://llm.example.com/v1");
     expect(
       screen.getByText("Use an https:// address; plain http:// is allowed only for a server on this computer (localhost)."),
@@ -93,41 +218,40 @@ describe("AI assistant settings", () => {
   });
 
   it("never shows a key: only whether one is set; a new one is sent once and the field starts empty", async () => {
-    settings = { ...EMPTY, provider: "anthropic", host: "api.anthropic.com", model: "m", hasKey: true, consentHost: "api.anthropic.com" };
+    settings = { ...EMPTY, providers: [ANTHROPIC], activeProviderId: "p1" };
     const onClose = await open();
     expect(screen.getByText("A key is set for api.anthropic.com.")).toBeInTheDocument();
     const field = screen.getByLabelText("New key");
     expect(field).toHaveAttribute("type", "password");
     expect(field).toHaveValue("");
-    expect(screen.getByRole("checkbox", { name: /Allow sending to api\.anthropic\.com/ })).toBeChecked();
     const user = userEvent.setup();
     await user.type(field, "test-key-not-real");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(bridge.assistantSaveSettings.mock.calls[0][0]).toMatchObject({ key: "test-key-not-real", consentHost: "api.anthropic.com" });
+    expect(lastSave().providers[0]).toMatchObject({ id: "p1", key: "test-key-not-real" });
   });
 
-  it("removes the key after a confirmation naming the host", async () => {
-    settings = { ...EMPTY, provider: "anthropic", host: "api.anthropic.com", model: "m", hasKey: true };
+  it("removes a provider's key after a confirmation naming the host", async () => {
+    settings = { ...EMPTY, providers: [ANTHROPIC], activeProviderId: "p1" };
     await open();
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     await userEvent.click(screen.getByRole("button", { name: "Remove key" }));
     expect(confirm).toHaveBeenCalledWith("Remove the key for api.anthropic.com?");
     expect(await screen.findByText("No key is set.")).toBeInTheDocument();
-    expect(bridge.assistantRemoveKey).toHaveBeenCalled();
+    expect(bridge.assistantRemoveKey).toHaveBeenCalledWith("p1");
   });
 
   it("says in one sentence when the key is kept for the session only", async () => {
-    settings = { ...EMPTY, keyStorage: "session" };
+    settings = { ...EMPTY, providers: [ANTHROPIC], activeProviderId: "p1", keyStorage: "session" };
     await open();
     expect(screen.getByText(SESSION_KEY_NOTE)).toBeInTheDocument();
   });
 
   it("shows why the main process did not save, and stays open", async () => {
-    bridge.assistantSaveSettings.mockResolvedValueOnce({ ok: false, error: "Enter the model name, as the provider names it.", settings: EMPTY } as never);
+    bridge.assistantSaveSettings.mockResolvedValueOnce({ ok: false, error: "Provider 1: choose a provider.", settings: EMPTY } as never);
     const onClose = await open();
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Enter the model name, as the provider names it.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Provider 1: choose a provider.");
     expect(onClose).not.toHaveBeenCalled();
   });
 });

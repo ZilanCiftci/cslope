@@ -14,13 +14,21 @@
  *   --out <folder>                             CSLOPE_EVAL_OUT        (default tools/assistant-eval/results)
  *   --no-usage                                 CSLOPE_EVAL_NO_USAGE=1 (do not ask an OpenAI-compatible endpoint for token counts)
  *   --basic-tools                              CSLOPE_EVAL_BASIC_TOOLS=1 (the basic tool set for small models)
+ *   --effort low | medium | high               CSLOPE_EVAL_EFFORT     (sent as the provider's effort setting; see below)
  *   --scripted                                 CSLOPE_EVAL_SCRIPTED=1
  *
  * The key is read from an environment variable only, so that it does not
  * end up in the shell's history or the process list.
+ *
+ * `--effort` is sent as given, as the app sends the level picked in the
+ * panel: `output_config.effort` to the Anthropic API (with room for
+ * thinking in max_tokens) and `reasoning_effort` to an OpenAI-compatible
+ * endpoint. Give it only for a model that takes it; the provider refuses
+ * the request otherwise.
  */
 import { resolveEndpoint } from "../../src/features/assistant/endpoint";
-import type { AssistantProviderKind } from "../../src/features/assistant/protocol";
+import type { AssistantEffort, AssistantProviderKind } from "../../src/features/assistant/protocol";
+import { THINKING_MAX_TOKENS } from "../../electron/assistant/settings";
 import type { EvalEndpoint } from "./providers";
 
 export interface RunnerConfig {
@@ -48,6 +56,7 @@ export function flagsToEnv(argv: readonly string[]): Record<string, string> {
     "--only": "CSLOPE_EVAL_ONLY",
     "--repeat": "CSLOPE_EVAL_REPEAT",
     "--out": "CSLOPE_EVAL_OUT",
+    "--effort": "CSLOPE_EVAL_EFFORT",
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -75,6 +84,11 @@ export function readConfig(env: Record<string, string | undefined>): RunnerConfi
     out: env.CSLOPE_EVAL_OUT || DEFAULT_OUT,
     askForUsage: env.CSLOPE_EVAL_NO_USAGE !== "1",
   };
+  const effortText = env.CSLOPE_EVAL_EFFORT?.trim();
+  if (effortText && effortText !== "low" && effortText !== "medium" && effortText !== "high") {
+    throw new Error('--effort must be "low", "medium" or "high".');
+  }
+  const effort = (effortText || undefined) as AssistantEffort | undefined;
   const provider = env.CSLOPE_EVAL_PROVIDER;
   if (provider !== undefined && provider !== "anthropic" && provider !== "openai-compatible") {
     throw new Error('--provider must be "anthropic" or "openai-compatible".');
@@ -98,7 +112,13 @@ export function readConfig(env: Record<string, string | undefined>): RunnerConfi
     ...common,
     endpoint: {
       provider,
-      config: { baseUrl: resolved.baseUrl, host: resolved.host, model, key },
+      config: {
+        baseUrl: resolved.baseUrl,
+        host: resolved.host,
+        model,
+        key,
+        ...(effort ? { effort, ...(provider === "anthropic" ? { maxTokens: THINKING_MAX_TOKENS } : {}) } : {}),
+      },
       basicTools: env.CSLOPE_EVAL_BASIC_TOOLS === "1",
     },
     scriptedProvider: provider,

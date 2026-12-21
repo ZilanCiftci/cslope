@@ -1,9 +1,12 @@
 /**
- * The page's side of the assistant's IPC: the settings (never the key)
+ * The page's side of the assistant's IPC: the settings (never a key), a
+ * provider's model list, the model picked in the panel,
  * and an answer streamed from the main process, which alone sends
  * requests. Only in the desktop app; in a browser there is no assistant.
  */
 import type {
+  AssistantModelListResult,
+  AssistantSelection,
   AssistantSettingsResult,
   AssistantSettingsUpdate,
   AssistantSettingsView,
@@ -17,7 +20,10 @@ export const assistantAvailable = () => typeof window !== "undefined" && "cslope
 export const getAssistantSettings = (): Promise<AssistantSettingsView> => window.cslope.assistantGetSettings();
 export const saveAssistantSettings = (update: AssistantSettingsUpdate): Promise<AssistantSettingsResult> =>
   window.cslope.assistantSaveSettings(update);
-export const removeAssistantKey = (): Promise<AssistantSettingsView> => window.cslope.assistantRemoveKey();
+export const removeAssistantKey = (providerId: string): Promise<AssistantSettingsView> => window.cslope.assistantRemoveKey(providerId);
+export const fetchAssistantModels = (providerId: string): Promise<AssistantModelListResult> => window.cslope.assistantFetchModels(providerId);
+export const selectAssistantModel = (selection: AssistantSelection): Promise<AssistantSettingsResult> =>
+  window.cslope.assistantSelect(selection);
 
 const newRequestId = () => crypto.randomUUID().replace(/-/g, "");
 

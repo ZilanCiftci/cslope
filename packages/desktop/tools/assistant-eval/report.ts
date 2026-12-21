@@ -9,6 +9,8 @@ export interface RunInfo {
   /** The host requests went to (never the key). */
   host: string;
   model: string;
+  /** The effort level sent (--effort), when one was. */
+  effort?: string;
   /** The app's commit, when known. */
   commit?: string;
 }
@@ -52,7 +54,7 @@ export function toMarkdown(report: Report): string {
   const lines = [
     `# Assistant evaluation, ${info.date.slice(0, 10)}`,
     "",
-    `Provider ${info.provider}, host ${info.host}, model ${info.model}${info.commit ? `, app at ${info.commit}` : ""}.`,
+    `Provider ${info.provider}, host ${info.host}, model ${info.model}${info.effort ? `, effort ${info.effort}` : ""}${info.commit ? `, app at ${info.commit}` : ""}.`,
     "",
     `Solved ${s.solved} of ${played} played (wrong ${s.wrong}, refused ${s.refused}, error ${s.error}; skipped ${s.skipped}). ` +
       `${s.turns} turns, ${tokens(s.inputTokens)} input and ${tokens(s.outputTokens)} output tokens, ${seconds(s.ms)} s.`,

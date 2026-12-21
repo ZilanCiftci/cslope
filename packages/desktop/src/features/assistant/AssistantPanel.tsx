@@ -18,6 +18,7 @@ import { SECTION_HEADING_TEXT } from "../../components/ui/Section";
 import { useAppStore } from "../../store/app-store";
 import { fosStatusColor } from "../../utils/fos-color";
 import { AssistantSettingsDialog } from "./AssistantSettingsDialog";
+import { ModelSelector } from "./ModelSelector";
 import { readiness, useAssistantStore, type ConversationEntry } from "./conversation";
 
 export const ASSISTANT_EXPERIMENTAL_NOTE =
@@ -185,7 +186,9 @@ export function AssistantPanel({ onCollapse }: { onCollapse: () => void }) {
   const stop = useAssistantStore((s) => s.stop);
   const clear = useAssistantStore((s) => s.clear);
   const refreshSettings = useAssistantStore((s) => s.refreshSettings);
+  const selectModel = useAssistantStore((s) => s.selectModel);
   const [draft, setDraft] = useState("");
+  const [selectError, setSelectError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
   const ready = readiness(settings);
@@ -239,7 +242,7 @@ export function AssistantPanel({ onCollapse }: { onCollapse: () => void }) {
           className={ICON_BUTTON}
           style={MUTED}
           aria-label="AI assistant settings"
-          title="Provider, model, key and what is sent (File › AI assistant)"
+          title="Providers, models, keys and what is sent (File › AI assistant)"
           onClick={() => setSettingsOpen(true)}
         >
           <Settings size={13} strokeWidth={1.75} aria-hidden="true" />
@@ -285,7 +288,25 @@ export function AssistantPanel({ onCollapse }: { onCollapse: () => void }) {
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
         />
-        <div className="flex justify-end">
+        {selectError && (
+          <p role="alert" className="text-[11px]" style={{ color: "var(--color-vsc-error)" }}>
+            {selectError}
+          </p>
+        )}
+        <div className="flex items-center justify-end gap-2">
+          {settings && settings.providers.length > 0 && (
+            <div className="flex-1 min-w-0 flex">
+              <ModelSelector
+                settings={settings}
+                disabled={running}
+                onSelect={(providerId, model, effort) => {
+                  setSelectError(null);
+                  void selectModel(providerId, model, effort).then(setSelectError);
+                }}
+                onManage={() => setSettingsOpen(true)}
+              />
+            </div>
+          )}
           {running ? (
             <button type="button" className="btn" onClick={stop} title="Stop the answer; the changes made so far stay, as one undo step">
               Stop
