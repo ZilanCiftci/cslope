@@ -367,7 +367,7 @@ describe("the settings", () => {
 
   it("show the decided consent text, naming the host", () => {
     expect(consentText("api.anthropic.com")).toBe(
-      "The assistant sends this model (its geometry, materials, water, loads, reinforcement, search settings and options), its results and what you write to api.anthropic.com. The project information and the sheet as an image are sent only if you turn them on below. File paths, attachments and placed drawings are never sent. Nothing is sent until you write to the assistant.",
+      "The assistant sends this model (its name, geometry, materials, water, loads, reinforcement, search settings and options), its results and what you write to api.anthropic.com. The project information and the sheet as an image are sent only if you turn them on below. File paths, attachments and placed drawings are never sent. Nothing is sent until you write to the assistant.",
     );
   });
 });

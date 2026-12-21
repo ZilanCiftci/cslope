@@ -8,6 +8,7 @@ import { validateInput } from "./schema";
 import { call, callAsync, freshModel, modelSnapshot, pastSteps, quickSearch, store, syntheticSlope } from "./test-helpers";
 import { installEngineWorker } from "./engine-worker";
 import { toolSet } from "./registry";
+import { paperPngDataUrl } from "../../export/paper-png";
 
 // The sheet is drawn by the result view's canvas, and the PDF saved as a
 // download; neither exists in a test, so both are stand-ins here.
@@ -529,6 +530,14 @@ describe("the analysis tools", () => {
       const r = await callAsync("get_sheet_image");
       expect(r.ok).toBe(true);
       expect(r.images).toEqual([{ mediaType: "image/png", data: "iVBORw0KGgo=" }]);
+    });
+
+    it("draws the sheet without the project information", async () => {
+      await callAsync("run_analysis");
+      sheet.png = "data:image/png;base64,iVBORw0KGgo=";
+      vi.mocked(paperPngDataUrl).mockClear();
+      await callAsync("get_sheet_image");
+      expect(paperPngDataUrl).toHaveBeenCalledWith(expect.objectContaining({ withoutProjectInfo: true }));
     });
   });
 

@@ -1,4 +1,5 @@
 import { useAppStore } from "../../store/app-store";
+import type { ProjectInfo } from "../../store/types";
 import { computePaperFrame, getPaperDimensions } from "../view/paper";
 import { drawCanvas, type DrawCanvasParams } from "../canvas/draw";
 import { PAPER_FRAME_MARGIN_PX } from "../../constants";
@@ -62,6 +63,22 @@ function withExportTheme<T>(theme: "light" | "dark", draw: (paper: string) => T)
   }
 }
 
+/** The project information with every text field empty (the canvas size kept). */
+export function blankProjectInfo(info: ProjectInfo): ProjectInfo {
+  return {
+    ...info,
+    title: "",
+    subtitle: "",
+    client: "",
+    projectNumber: "",
+    revision: "",
+    author: "",
+    checker: "",
+    date: "",
+    description: "",
+  };
+}
+
 /**
  * The result plot as a PNG data URL: the paper as the result view shows
  * it, drawn again at PNG_PAPER_LAYOUT_WIDTH_PX × PNG_SCALE pixels wide
@@ -72,9 +89,14 @@ function withExportTheme<T>(theme: "light" | "dark", draw: (paper: string) => T)
  * Null without a result view or without a result (the canvas has no paper
  * then). `scale` replaces PNG_SCALE (the project file's thumbnail is drawn
  * at a fraction of it). `theme` "dark" draws the dark theme's paper instead
- * (used by the website's media capture only).
+ * (used by the website's media capture only). `withoutProjectInfo` draws the
+ * sheet with the project information empty (title, client, project number
+ * and the other fields of Model properties, and the texts that show them),
+ * for the AI assistant, which sends no project information.
  */
-export function paperPngDataUrl(options: { scale?: number; theme?: "light" | "dark" } = {}): string | null {
+export function paperPngDataUrl(
+  options: { scale?: number; theme?: "light" | "dark"; withoutProjectInfo?: boolean } = {},
+): string | null {
   const args = drawSource?.();
   if (!args?.result || args.w <= 0 || args.h <= 0) return null;
   const pngScale = options.scale ?? PNG_SCALE;
@@ -121,6 +143,7 @@ export function paperPngDataUrl(options: { scale?: number; theme?: "light" | "da
     // has no page title line (the PDF's).
     paperBottomReserve: 0,
     pageTitle: null,
+    ...(options.withoutProjectInfo ? { projectInfo: blankProjectInfo(args.projectInfo) } : {}),
     viewScale: s,
     worldToCanvas,
     canvasToWorld,

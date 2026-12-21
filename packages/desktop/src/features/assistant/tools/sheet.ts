@@ -39,7 +39,7 @@ export const getSheetImageTool = defineTool<Record<string, never>>({
   name: "get_sheet_image",
   description:
     "Returns the result sheet of the active model as an image (PNG), as Export PNG draws it: the model, the critical " +
-    "surface with F, and the sheet's tables and texts. Use it to check how the result looks; read numbers from " +
+    "surface with F, and the sheet's tables and texts, with the project information left out. Use it to check how the result looks; read numbers from " +
     "get_results, not from the image. Needs a result (run_analysis).",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
   mutates: false,
@@ -48,7 +48,8 @@ export const getSheetImageTool = defineTool<Record<string, never>>({
     const s = store.getState();
     if (!s.result || s.runState === "running") return reject(NO_RESULT);
     let png: string | null = null;
-    const drawn = await withResultView(() => (png = paperPngDataUrl({ scale: SHEET_IMAGE_SCALE })) !== null, signal);
+    // Without the project information: the assistant does not send it (DECISIONS.md, AI assistant).
+    const drawn = await withResultView(() => (png = paperPngDataUrl({ scale: SHEET_IMAGE_SCALE, withoutProjectInfo: true })) !== null, signal);
     if (signal.aborted) return reject("The user stopped the turn.");
     const prefix = "data:image/png;base64,";
     if (!drawn || !png || !(png as string).startsWith(prefix)) return reject("The sheet could not be drawn; try again in the result view.");
