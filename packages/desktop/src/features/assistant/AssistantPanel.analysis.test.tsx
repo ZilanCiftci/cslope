@@ -118,7 +118,7 @@ describe("the assistant and the analysis", () => {
     await openPanel([answer("", [call("run_analysis")]), answer("The run failed.")]);
     await say("Run it");
     await turnEnded();
-    expect(screen.getByRole("alert")).toHaveTextContent("The analysis failed: No valid slip surface was found. Check the search limits.");
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Analysis failed\.$/);
     expect(screen.queryByRole("region", { name: "Result" })).toBeNull();
   });
 

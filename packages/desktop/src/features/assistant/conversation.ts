@@ -14,6 +14,7 @@
  */
 import { create } from "zustand";
 import { performUndo, useAppStore } from "../../store/app-store";
+import { onUndoHistoryCleared } from "../../store/slices/modelsSlice";
 import {
   fetchAssistantModels,
   getAssistantSettings,
@@ -22,6 +23,7 @@ import {
   selectAssistantModel,
   streamAnswer,
 } from "./client";
+import { MAX_CALL_ID, TOOL_NAME } from "./protocol";
 import type {
   AssistantEffort,
   AssistantMessage,
@@ -31,7 +33,7 @@ import type {
   AssistantToolResult,
 } from "./protocol";
 import { systemPrompt } from "./system-prompt";
-import { AssistantTurn, toolDefinitions, toolSet, type PendingConfirmation, type ToolCallResult, type ToolDisplay } from "./tools";
+import { AssistantTurn, hasRepeatedIds, toolDefinitions, toolSet, type PendingConfirmation, type ToolCallResult, type ToolDisplay } from "./tools";
 
 /**
  * How the conversation and the settings screen reach the main process
@@ -132,6 +134,48 @@ interface AssistantState {
 let nextId = 0;
 const newId = () => `e${++nextId}`;
 
+/**
+ * A call as it is kept and sent back. A local model can name a tool in a
+ * form the main process refuses in every later request ("functions.x", a
+ * space): the name is kept in an accepted form, and the call is answered
+ * with "There is no tool" so that the model can call the right one.
+ */
+export function usableCall(call: AssistantToolCall): AssistantToolCall {
+  if (TOOL_NAME.test(call.name)) return call;
+  return { ...call, name: call.name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "unnamed" };
+}
+/** Ids the results cannot be tied to: missing, too long, or shared by two calls. */
+const unusableIds = (calls: readonly AssistantToolCall[]) =>
+  hasRepeatedIds(calls) || calls.some((c) => typeof c.id !== "string" || c.id.length === 0 || c.id.length > MAX_CALL_ID);
+
+/**
+ * The messages as they are sent: only the latest sheet image goes along
+ * (an earlier one shows a model that has changed since, and every image
+ * kept would be sent again with each request), and none once sending the
+ * sheet as an image is off, which the main process would refuse.
+ */
+export function withLatestImageOnly(all: readonly AssistantMessage[], sendImage: boolean): AssistantMessage[] {
+  let kept = !sendImage;
+  const out: AssistantMessage[] = [];
+  for (let i = all.length - 1; i >= 0; i--) {
+    const m = all[i];
+    if (m.role !== "tool" || !m.results.some((r) => r.images?.length)) {
+      out.push(m);
+      continue;
+    }
+    const results = [...m.results].reverse().map((r) => {
+      if (!r.images?.length) return r;
+      if (!kept) {
+        kept = true;
+        return r;
+      }
+      return { id: r.id, content: `${r.content} (The image is no longer attached.)`, ...(r.isError ? { isError: true } : {}) };
+    });
+    out.push({ role: "tool", results: results.reverse() });
+  }
+  return out.reverse();
+}
+
 /** The provider's messages of the conversation (not shown; kept with it). */
 let messages: AssistantMessage[] = [];
 /** Notes for the model about what the user did in the panel, sent with the next message. */
@@ -194,9 +238,10 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
         const thinking: AssistantThinking[] = [];
         // The basic set's system prompt changes with the model on every
         // request, which would leave the blocks tied to an old one: none sent.
-        const sent = basic
-          ? messages.map((m) => (m.role === "assistant" && m.thinking ? { role: m.role, text: m.text, toolCalls: m.toolCalls } : m))
-          : [...messages];
+        const sent = withLatestImageOnly(
+          basic ? messages.map((m) => (m.role === "assistant" && m.thinking ? { role: m.role, text: m.text, toolCalls: m.toolCalls } : m)) : messages,
+          !!get().settings?.sendSheetImage,
+        );
         const end = await transport.stream(
           { system: systemPrompt(basic, useAppStore.getState()), messages: sent, tools },
           (ev) => {
@@ -207,13 +252,20 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
                 entryId = newId();
                 add({ id: entryId, kind: "assistant", text: answerText });
               } else patch(entryId, { text: answerText });
-            } else if (ev.type === "tool_call") calls.push(ev.call);
+            } else if (ev.type === "tool_call") calls.push(usableCall(ev.call));
             else if (ev.type === "thinking") thinking.push(ev.block);
           },
           signal,
         );
         if (!live()) return;
         const cancelled = signal.aborted || (end.type === "stop" && end.reason === "cancelled");
+        // The user answers a question by the call's id, and a result names it: an
+        // answer whose calls share an id, or have none that can be sent back,
+        // is not run and not kept.
+        if (!cancelled && end.type === "stop" && unusableIds(calls)) {
+          add({ id: newId(), kind: "notice", tone: "error", text: "The provider's answer could not be used: its tool calls have no ids that tell them apart. Nothing was run." });
+          break;
+        }
         const runCalls = !cancelled && end.type === "stop" && end.reason !== "max_tokens" && calls.length > 0;
         if (answerText || runCalls) {
           messages.push({
@@ -235,7 +287,11 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
           add({ id: newId(), kind: "notice", tone: "error", text: "The answer reached the provider's length limit and was cut off." });
           break;
         }
-        if (!runCalls) break;
+        if (!runCalls) {
+          // Only thinking came, or the provider ended the answer without a word.
+          if (!answerText) add({ id: newId(), kind: "notice", tone: "muted", text: "The assistant gave no answer." });
+          break;
+        }
 
         const result = await turn.runAsync(calls, signal);
         if (!live()) return;
@@ -267,6 +323,12 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
         }
       }
     } catch (err) {
+      // Calls already kept without their results would make the provider
+      // refuse every later request of the conversation.
+      const last = live() ? messages[messages.length - 1] : undefined;
+      if (last?.role === "assistant" && last.toolCalls.length > 0) {
+        messages.push({ role: "tool", results: last.toolCalls.map((call) => ({ id: call.id, content: "The call was not completed: the app stopped the turn.", isError: true })) });
+      }
       if (live()) add({ id: newId(), kind: "notice", tone: "error", text: `The assistant stopped unexpectedly: ${err instanceof Error ? err.message : String(err)}` });
     } finally {
       if (live()) {
@@ -313,7 +375,10 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
       const message = text.trim();
       if (!message || get().running) return;
       set({ running: true });
+      const gen = generation;
       const ready = readiness(await get().refreshSettings());
+      // Cleared meanwhile (another model or project, New conversation): the message belonged to that one.
+      if (gen !== generation) return;
       if (!ready.ok) {
         set({ running: false });
         return;
@@ -353,7 +418,10 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
 
 // Another active model (a model switch, a new or opened project): the
 // conversation was about the previous one, and its turns cannot be undone
-// on this one.
+// on this one. An opened project can carry the same model id as the one
+// before it (every project starts from the same starter model), so the
+// dropped undo history is the signal for those.
 useAppStore.subscribe((s, prev) => {
   if (s.activeModelId !== prev.activeModelId) useAssistantStore.getState().clear();
 });
+onUndoHistoryCleared(() => useAssistantStore.getState().clear());

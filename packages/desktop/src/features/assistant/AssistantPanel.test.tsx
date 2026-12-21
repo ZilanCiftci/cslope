@@ -3,8 +3,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useAppStore } from "../../store/app-store";
 import { AssistantPanel } from "./AssistantPanel";
-import { useAssistantStore } from "./conversation";
-import type { AssistantToolCall } from "./protocol";
+import { useAssistantStore, withLatestImageOnly } from "./conversation";
+import { TOOL_NAME, type AssistantMessage, type AssistantToolCall } from "./protocol";
 import { answer, installScriptedBridge, READY_SETTINGS, removeScriptedBridge, type ScriptedAnswer } from "./scripted-bridge";
 import { modelSnapshot, pastSteps, store, syntheticSlope } from "./tools/test-helpers";
 
@@ -193,7 +193,7 @@ describe("the Assistant panel", () => {
       ]);
       await say("Move the crest to x 21");
       const question = await screen.findByRole("region", { name: "Unlock Exterior boundary?" });
-      expect(within(question).getByText("To move the crest.")).toBeInTheDocument();
+      expect(within(question).getByText("The assistant says: To move the crest.")).toBeInTheDocument();
       // Nothing moved yet: the edit was refused and the unlock waits.
       expect(store().coordinates[2]).toEqual([20, 10]);
       expect(store().locks.exterior).toBe(true);
@@ -249,6 +249,105 @@ describe("the Assistant panel", () => {
     store().addModel("Model B");
     await waitFor(() => expect(within(log()).queryByText("Hello.")).toBeNull());
     expect(useAssistantStore.getState().entries).toEqual([]);
+  });
+
+  it("forgets the conversation when a project is opened whose model has the same id", async () => {
+    await openPanel([answer("Hello.")]);
+    await say("Hi");
+    await turnEnded();
+    const id = store().activeModelId;
+    // Every project starts from the same starter model, so its id says nothing.
+    store().loadProject({ models: structuredClone(store().models), activeModelId: id });
+    expect(store().activeModelId).toBe(id);
+    await waitFor(() => expect(within(log()).queryByText("Hello.")).toBeNull());
+    expect(useAssistantStore.getState().entries).toEqual([]);
+  });
+
+  it("ends a turn that waits for the user when a project is opened: its yes cannot change the opened project", async () => {
+    store().setObjectLocked({ type: "exterior" }, true);
+    useAppStore.temporal.getState().clear();
+    const { requests } = await openPanel([answer("", [call("unlock", { objects: [{ kind: "exterior_boundary" }], reason: "To move the crest." })])]);
+    await say("Move the crest");
+    await screen.findByRole("region", { name: "Unlock Exterior boundary?" });
+    store().loadProject({ models: structuredClone(store().models), activeModelId: store().activeModelId });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Unlock Exterior boundary?" })).toBeNull());
+    expect(useAssistantStore.getState().running).toBe(false);
+    expect(store().locks.exterior).toBe(true);
+    expect(pastSteps()).toBe(0);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("runs nothing of an answer whose tool calls share an id, and says so", async () => {
+    store().setObjectLocked({ type: "exterior" }, true);
+    useAppStore.temporal.getState().clear();
+    const before = modelSnapshot();
+    const shared = "toolu_shared";
+    const { requests } = await openPanel([
+      answer("", [
+        { id: shared, name: "set_analysis_options", input: { slices: 45 } },
+        { id: shared, name: "unlock", input: { objects: [{ kind: "exterior_boundary" }], reason: "x" } },
+      ]),
+    ]);
+    await say("Move the crest");
+    await turnEnded();
+    expect(within(log()).getByRole("alert")).toHaveTextContent(/could not be used.*Nothing was run\.$/);
+    expect(screen.queryByRole("region", { name: "Unlock Exterior boundary?" })).toBeNull();
+    expect(modelSnapshot()).toBe(before);
+    expect(requests).toHaveLength(1);
+    // The answer was not kept: the next message is sent without its calls.
+    removeScriptedBridge();
+    const next = installScriptedBridge([answer("Hello.")], READY_SETTINGS);
+    await say("Hi");
+    await turnEnded();
+    expect(JSON.stringify(next.requests[0].messages)).not.toContain(shared);
+  });
+
+  it("goes on after a tool name the providers do not accept, sending it back in an accepted form", async () => {
+    const { requests } = await openPanel([
+      answer("", [{ id: "toolu_odd", name: "functions.get model", input: {} }]),
+      answer("", [call("get_model")]),
+      answer("Read it."),
+    ]);
+    await say("Read the model");
+    await turnEnded();
+    expect(within(log()).getByText("Read it.")).toBeInTheDocument();
+    const names = requests.flatMap((r) => r.messages.flatMap((m) => (m.role === "assistant" ? m.toolCalls.map((c) => c.name) : [])));
+    expect(names).toContain("functions_get_model");
+    for (const name of names) expect(name).toMatch(TOOL_NAME);
+    // The model was told there is no such tool.
+    expect(JSON.stringify(requests[1].messages.at(-1))).toMatch(/functions_get_model/);
+    expect(requests[1].messages.at(-1)).toMatchObject({ role: "tool", results: [{ id: "toolu_odd", isError: true }] });
+  });
+
+  it("says when the assistant ended its answer without a word", async () => {
+    await openPanel([{ events: [{ type: "stop", reason: "end" }] }]);
+    await say("Hi");
+    await turnEnded();
+    expect(within(log()).getByText("The assistant gave no answer.")).toBeInTheDocument();
+  });
+});
+
+describe("the sheet images of a conversation", () => {
+  const image = { mediaType: "image/png" as const, data: "iVBORw0KGgo=" };
+  const messages: AssistantMessage[] = [
+    { role: "user", text: "Show it" },
+    { role: "assistant", text: "", toolCalls: [{ id: "a", name: "get_sheet_image", input: {} }] },
+    { role: "tool", results: [{ id: "a", content: "The sheet.", images: [image] }] },
+    { role: "assistant", text: "", toolCalls: [{ id: "b", name: "get_model", input: {} }, { id: "c", name: "get_sheet_image", input: {} }] },
+    { role: "tool", results: [{ id: "b", content: "{}" }, { id: "c", content: "The sheet.", images: [image] }] },
+  ];
+  const images = (all: AssistantMessage[]) => all.flatMap((m) => (m.role === "tool" ? m.results.map((r) => r.images?.length ?? 0) : []));
+
+  it("sends only the latest image again", () => {
+    const sent = withLatestImageOnly(messages, true);
+    expect(images(sent)).toEqual([0, 0, 1]);
+    expect(sent[2]).toMatchObject({ role: "tool", results: [{ id: "a", content: "The sheet. (The image is no longer attached.)" }] });
+    // The conversation itself is left as it was.
+    expect(images(messages)).toEqual([1, 0, 1]);
+  });
+
+  it("sends none once sending the sheet as an image is off, so that the conversation goes on", () => {
+    expect(images(withLatestImageOnly(messages, false))).toEqual([0, 0, 0]);
   });
 });
 

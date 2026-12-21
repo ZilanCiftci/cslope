@@ -70,6 +70,18 @@ export function toToolResult(id: string, result: ToolCallResult): ToolResult {
 
 const STOPPED = "The user stopped the turn; this call was not run.";
 
+const QUESTION_CHANGED = "The model changed while the question waited, so the user's yes no longer covers this call. Nothing was done; read the model and ask again.";
+const REPEATED_ID = "Two calls of this answer have the same id, so an answer could not be told apart; none of them was run.";
+
+/**
+ * Whether two calls of a round share an id. An answer to a question is
+ * given by the call's id, so with a repeated id the user's yes to one
+ * question could run another call: such a round is not run at all.
+ */
+export function hasRepeatedIds(calls: readonly ToolCall[]): boolean {
+  return new Set(calls.map((c) => c.id)).size !== calls.length;
+}
+
 const OTHER_MODEL = "Another model became active since this turn began; nothing was changed. The user can ask again on this model.";
 
 export class AssistantTurn {
@@ -105,6 +117,7 @@ export class AssistantTurn {
    * after it).
    */
   run(calls: readonly ToolCall[]): TurnRound {
+    if (this.refusesRound(calls)) return this.round(calls.map((c) => [c.id, { tool: c.name, ok: false, error: REPEATED_ID, changes: [] }]), []);
     if (!this.onTurnModel()) return this.round(calls.map((c) => [c.id, { tool: c.name, ok: false, error: OTHER_MODEL, changes: [] }]), []);
     const answered: [string, ToolCallResult][] = [];
     const pending: PendingConfirmation[] = [];
@@ -141,6 +154,7 @@ export class AssistantTurn {
       return this.round([[id, { tool: call.name, ok: false, error: `The user declined: ${request.question} Nothing was changed; leave them as they are.`, changes: [] }]], []);
     }
     if (!this.onTurnModel()) return this.round([[id, { tool: call.name, ok: false, error: OTHER_MODEL, changes: [] }]], []);
+    if (!this.asksTheSame(entry)) return this.round([[id, { tool: call.name, ok: false, error: QUESTION_CHANGED, changes: [] }]], []);
     let result: ToolCallResult | undefined;
     this.inTurnStep(() => {
       result = callTool(call.name, call.input, useAppStore, this.tools, true);
@@ -154,6 +168,7 @@ export class AssistantTurn {
    * waiting tool, and the calls after it are not run.
    */
   async runAsync(calls: readonly ToolCall[], signal: AbortSignal): Promise<TurnRound> {
+    if (this.refusesRound(calls)) return this.round(calls.map((c) => [c.id, { tool: c.name, ok: false, error: REPEATED_ID, changes: [] }]), []);
     const answered: [string, ToolCallResult][] = [];
     const pending: PendingConfirmation[] = [];
     for (const call of calls) {
@@ -188,6 +203,7 @@ export class AssistantTurn {
     const { call } = entry;
     if (!this.onTurnModel()) return this.round([[id, { tool: call.name, ok: false, error: OTHER_MODEL, changes: [] }]], []);
     if (signal.aborted) return this.round([[id, { tool: call.name, ok: false, error: STOPPED, changes: [] }]], []);
+    if (!this.asksTheSame(entry)) return this.round([[id, { tool: call.name, ok: false, error: QUESTION_CHANGED, changes: [] }]], []);
     return this.round([[id, await callToolAsync(call.name, call.input, useAppStore, { signal }, this.tools, true)]], []);
   }
 
@@ -200,6 +216,22 @@ export class AssistantTurn {
   get undoable(): boolean {
     const past = useAppStore.temporal.getState().pastStates;
     return this.step !== null && past[past.length - 1] === this.step;
+  }
+
+  /** A round with a repeated id, or with the id of a call that still waits for the user, is not run. */
+  private refusesRound(calls: readonly ToolCall[]): boolean {
+    return hasRepeatedIds(calls) || calls.some((c) => this.waiting.has(c.id));
+  }
+
+  /**
+   * Whether the call would still ask what the user said yes to: the model
+   * can have changed while the question waited (an object deleted, another
+   * one in its place), and the yes covers only what the question named.
+   */
+  private asksTheSame(entry: { call: ToolCall; request: ConfirmationRequest }): boolean {
+    const tool = findTool(entry.call.name, this.tools);
+    const now = tool?.confirmation?.((entry.call.input ?? {}) as Record<string, unknown>, useAppStore);
+    return !!now && now.ok && entry.request.ok && now.question === entry.request.question;
   }
 
   private onTurnModel(): boolean {

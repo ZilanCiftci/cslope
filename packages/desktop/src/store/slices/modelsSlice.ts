@@ -165,6 +165,19 @@ function clearUndoHistory(api: unknown): void {
   ).temporal
     ?.getState()
     .clear();
+  for (const listener of historyClearedListeners) listener();
+}
+
+const historyClearedListeners = new Set<() => void>();
+/**
+ * Called when the undo history was dropped because another model's data
+ * took its place (a model switch, a new or opened project, the examples):
+ * what was built on the previous data, such as the assistant's
+ * conversation, ends there. Returns the function that stops listening.
+ */
+export function onUndoHistoryCleared(listener: () => void): () => void {
+  historyClearedListeners.add(listener);
+  return () => historyClearedListeners.delete(listener);
 }
 
 export const createModelsSlice: SliceCreator<ModelsSlice> = (

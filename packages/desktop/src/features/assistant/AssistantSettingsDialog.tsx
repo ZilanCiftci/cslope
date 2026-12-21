@@ -12,12 +12,10 @@ import { ModalFrame } from "../../components/ui/ModalFrame";
 import { ExperimentalBadge } from "../../components/ui/ExperimentalBadge";
 import { RecordTable } from "../../components/ui/RecordTable";
 import { consentText } from "./consent";
-import { assistantTransport } from "./conversation";
+import { EXPERIMENTAL_NOTE } from "./consent";
+import { assistantTransport, useAssistantStore } from "./conversation";
 import { resolveEndpoint } from "./endpoint";
 import type { AssistantProviderKind, AssistantSettingsUpdate, AssistantSettingsView } from "./protocol";
-
-const EXPERIMENTAL_NOTE =
-  "The assistant is experimental: check every change it makes to the model, and its answers, before you rely on them.";
 
 /** The decided sentence for a system without a key store (DECISIONS.md, 2026-12-21). */
 export const SESSION_KEY_NOTE = "This system has no key store, so the key is kept only until cSlope closes.";
@@ -182,7 +180,14 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
   /** Save the draft; the saved providers' ids go back into it (a new one gets its id here). */
   const persist = async (): Promise<AssistantSettingsView | null> => {
     if (!draft) return null;
+    // A turn keeps the model, provider and tool set it began with.
+    if (useAssistantStore.getState().running) {
+      setError("Wait until the assistant's answer is complete, then save.");
+      return null;
+    }
     setError(null);
+    // The rows can change while the save and a fetch are under way: a row is found again by its key.
+    const sentKeys = draft.providers.map((p) => p.rowKey);
     try {
       const result = await assistantTransport().saveSettings(update(draft));
       setSaved(result.settings);
@@ -191,7 +196,15 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
         return null;
       }
       setDraft((d) =>
-        d ? { ...d, providers: d.providers.map((p, i) => ({ ...p, id: result.settings.providers[i]?.id ?? p.id, key: "" })) } : d,
+        d
+          ? {
+              ...d,
+              providers: d.providers.map((p) => {
+                const sent = sentKeys.indexOf(p.rowKey);
+                return sent < 0 ? p : { ...p, id: result.settings.providers[sent]?.id ?? p.id, key: "" };
+              }),
+            }
+          : d,
       );
       return result.settings;
     } catch (err) {
@@ -211,8 +224,11 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
   const fetchModels = async () => {
     if (!current) return;
     const index = selected;
+    const rowKey = current.rowKey;
+    const patchRow = (change: Partial<typeof current>) =>
+      setDraft((d) => (d ? { ...d, providers: d.providers.map((p) => (p.rowKey === rowKey ? { ...p, ...change } : p)) } : d));
     setFetching(true);
-    setProvider(index, { listError: null });
+    patchRow({ listError: null });
     const settings = await persist();
     const id = settings?.providers[index]?.id;
     if (!id) {
@@ -226,8 +242,8 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
           if (!d) return d;
           return {
             ...d,
-            providers: d.providers.map((p, i) =>
-              i === index
+            providers: d.providers.map((p) =>
+              p.rowKey === rowKey
                 ? {
                     ...p,
                     listed: result.models.map((m) => ({ id: m.id, name: m.name })),
@@ -238,9 +254,9 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
             ),
           };
         });
-      } else setProvider(index, { listError: result.error });
+      } else patchRow({ listError: result.error });
     } catch (err) {
-      setProvider(index, { listError: `Unable to fetch the models: ${err instanceof Error ? err.message : String(err)}` });
+      patchRow({ listError: `Unable to fetch the models: ${err instanceof Error ? err.message : String(err)}` });
     } finally {
       setFetching(false);
     }
@@ -413,11 +429,11 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
                 ) : null}
                 <div className="col-span-2">
                   {current.kind === "openai-compatible" ? (
-                    <Hint>
-                      {endpoint && !endpoint.ok && current.baseUrl.trim()
-                        ? endpoint.error
-                        : "The address before /chat/completions: an https:// service, or http://localhost for a model server on this computer."}
-                    </Hint>
+                    endpoint && !endpoint.ok && current.baseUrl.trim() ? (
+                      <Hint alert>{endpoint.error}</Hint>
+                    ) : (
+                      <Hint>The address before /chat/completions: an https:// service, or http://localhost for a model server on this computer.</Hint>
+                    )
                   ) : (
                     <p className="text-[11px]" style={MUTED}>
                       Requests go to {host}.
