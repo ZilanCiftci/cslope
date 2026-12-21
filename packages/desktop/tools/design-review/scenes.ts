@@ -1729,4 +1729,112 @@ const dialogs: Scene[] = [
   },
 ];
 
-export const SCENES: Scene[] = [...mainEdit, ...mainResult, ...sidebarScenes, ...menus, ...canvasScenes, ...windows, ...dialogs];
+// ── The Assistant panel ────────────────────────────────────────────────
+
+/**
+ * A scripted provider in the page (main.tsx, __CSLOPE_ASSISTANT__): the
+ * settings of a model server on this computer, and answers that raise the
+ * cohesion of the first material and then ask to unlock the exterior
+ * boundary (left waiting). Nothing is sent anywhere.
+ */
+async function scriptedAssistant(ctx: Ctx, ready: boolean) {
+  await ctx.page.evaluate((ready) => {
+    type Ev = { type: string; [k: string]: unknown };
+    const w = window as unknown as {
+      __CSLOPE_ASSISTANT__: { setTransport: (t: unknown) => void };
+      __CSLOPE_STORE__: { getState: () => { materials: { id: string }[] } };
+    };
+    const settings = ready
+      ? { provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", model: "local-model", host: "localhost:11434", hasKey: false, keyStorage: "encrypted", consentHost: "localhost:11434", sendProjectInfo: false, sendSheetImage: false }
+      : { provider: null, baseUrl: "", model: "", host: null, hasKey: false, keyStorage: "encrypted", consentHost: null, sendProjectInfo: false, sendSheetImage: false };
+    let n = 0;
+    w.__CSLOPE_ASSISTANT__.setTransport({
+      getSettings: () => Promise.resolve(settings),
+      stream: (_req: unknown, onEvent: (e: Ev) => void, signal?: AbortSignal) => {
+        const round = n++;
+        const id = w.__CSLOPE_STORE__.getState().materials[0].id;
+        const script: Ev[][] = [
+          [
+            { type: "text", text: "I'll raise the cohesion of the first material to 12 kPa." },
+            { type: "tool_call", call: { id: "c1", name: "edit_material", input: { action: "update", id, model: { cohesion: 12 } } } },
+            { type: "stop", reason: "tool_calls" },
+          ],
+          [{ type: "text", text: "Done: its cohesion is now 12 kPa. Run the analysis to see how F changes." }, { type: "stop", reason: "end" }],
+          [
+            { type: "text", text: "The exterior boundary is locked, so I need your approval to move the crest." },
+            { type: "tool_call", call: { id: "c2", name: "unlock", input: { objects: [{ kind: "exterior_boundary" }], reason: "To move the crest 1 m to the right." } } },
+            { type: "stop", reason: "tool_calls" },
+          ],
+        ];
+        const events = script[round] ?? [{ type: "stop", reason: "end" }];
+        return new Promise((resolve) => {
+          let i = 0;
+          const next = () => {
+            if (signal?.aborted) return resolve({ type: "stop", reason: "cancelled" });
+            const ev = events[i++];
+            onEvent(ev);
+            if (ev.type === "stop" || ev.type === "error") resolve(ev);
+            else setTimeout(next, 30);
+          };
+          setTimeout(next, 30);
+        });
+      },
+    });
+  }, ready);
+}
+
+const assistantPanel = (ctx: Ctx) => ctx.page.getByRole("log", { name: "Conversation" }).locator("xpath=..");
+
+async function sendToAssistant(ctx: Ctx, text: string) {
+  await ctx.page.getByRole("textbox", { name: "Message to the assistant" }).fill(text);
+  await ctx.page.getByRole("button", { name: "Send" }).click();
+}
+
+const assistantScenes: Scene[] = [
+  {
+    id: "assistant-closed",
+    title: "Assistant panel closed (the strip at the right edge)",
+    area: "sidebar",
+    open: async (ctx) => ({ focus: ctx.page.getByRole("button", { name: "Open assistant" }) }),
+  },
+  {
+    id: "assistant-setup",
+    title: "Assistant panel without a provider (points to File › AI assistant)",
+    area: "sidebar",
+    open: async (ctx) => {
+      await scriptedAssistant(ctx, false);
+      await ctx.page.getByRole("button", { name: "Open assistant" }).click();
+      await ctx.page.getByText("Set up a provider in File › AI assistant to use the assistant.").waitFor({ timeout: 5000 });
+      return { focus: assistantPanel(ctx) };
+    },
+  },
+  {
+    id: "assistant-empty",
+    title: "Assistant panel set up, before the first message",
+    area: "sidebar",
+    open: async (ctx) => {
+      await scriptedAssistant(ctx, true);
+      await ctx.page.getByRole("button", { name: "Open assistant" }).click();
+      await ctx.page.getByText("Sends to localhost:11434").waitFor({ timeout: 5000 });
+      return { focus: assistantPanel(ctx) };
+    },
+  },
+  {
+    id: "assistant-conversation",
+    title: "Assistant panel: a turn that changed a material (change list with Undo), and an unlock waiting for the user",
+    area: "sidebar",
+    open: async (ctx) => {
+      await ctx.store(`(s, store) => { s.setObjectLocked({ type: "exterior" }, true); store.temporal.getState().clear(); }`);
+      await scriptedAssistant(ctx, true);
+      await ctx.page.getByRole("button", { name: "Open assistant" }).click();
+      await ctx.page.getByText("Sends to localhost:11434").waitFor({ timeout: 5000 });
+      await sendToAssistant(ctx, "Raise the cohesion of the first material to 12 kPa");
+      await ctx.page.getByRole("region", { name: "Changes" }).getByRole("button", { name: "Undo" }).waitFor({ timeout: 5000 });
+      await sendToAssistant(ctx, "Move the crest 1 m to the right");
+      await ctx.page.getByRole("button", { name: "Keep locked" }).waitFor({ timeout: 5000 });
+      await ctx.wait(300);
+    },
+  },
+];
+
+export const SCENES: Scene[] = [...mainEdit, ...mainResult, ...sidebarScenes, ...assistantScenes, ...menus, ...canvasScenes, ...windows, ...dialogs];

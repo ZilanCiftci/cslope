@@ -24,6 +24,9 @@ import { useDragDrop } from "./features/canvas/hooks/useDragDrop";
 import { AnalysisErrorBanner } from "./features/analysis/AnalysisErrorBanner";
 import { SelectionStatus } from "./features/canvas/SelectionStatus";
 import { useRunShortcut } from "./features/analysis/run-shortcut";
+import { AssistantPanel } from "./features/assistant/AssistantPanel";
+import { assistantAvailable } from "./features/assistant/client";
+import { useAssistantStore } from "./features/assistant/conversation";
 
 export function AppShell() {
   useDragDrop();
@@ -34,6 +37,9 @@ export function AppShell() {
 
   const [explorerWidth, setExplorerWidth] = useState(250);
   const [propertiesWidth, setPropertiesWidth] = useState(280);
+  const [assistantWidth, setAssistantWidth] = useState(340);
+  const assistantOpen = useAssistantStore((s) => s.open);
+  const setAssistantOpen = useAssistantStore((s) => s.setOpen);
 
   const mode = useAppStore((s) => s.mode);
   const setMode = useAppStore((s) => s.setMode);
@@ -243,6 +249,22 @@ export function AppShell() {
 
         {mode === "result" && propertiesLocation === "right" && propertiesPanel("right")}
         {explorerLocation === "right" && explorerPanel("right")}
+        {/* The AI assistant (desktop app only): always at the right edge, closed when the app starts. */}
+        {assistantAvailable() &&
+          (assistantOpen ? (
+            <ResizablePanel
+              width={assistantWidth}
+              minWidth={260}
+              maxWidth={640}
+              onResize={setAssistantWidth}
+              onCollapse={() => setAssistantOpen(false)}
+              position="right"
+            >
+              <AssistantPanel onCollapse={() => setAssistantOpen(false)} />
+            </ResizablePanel>
+          ) : (
+            <CollapsedPanelStrip side="right" label="Assistant" onOpen={() => setAssistantOpen(true)} />
+          ))}
       </div>
 
       <StatusBar

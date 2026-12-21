@@ -7,6 +7,7 @@ import { LongTitleTooltip } from "./components/ui/LongTitleTooltip";
 import { useAppStore } from "./store/app-store";
 import { paperPngDataUrl } from "./features/export/paper-png";
 import { adoptProjectAssets, buildProjectArchive, readProject } from "./features/project/cslp";
+import { setAssistantTransport, useAssistantStore } from "./features/assistant/conversation";
 import { installFocusSource } from "./utils/focus-source";
 import { initEngine } from "@cslope/engine";
 // The engine's WebAssembly, inlined: the app runs from file://, where it
@@ -25,6 +26,9 @@ installFocusSource();
 (window as unknown as Record<string, unknown>).__CSLOPE_STORE__ = useAppStore;
 // The result plot exactly as "Export PNG" saves it (website images).
 (window as unknown as Record<string, unknown>).__CSLOPE_EXPORT_PNG__ = paperPngDataUrl;
+// The assistant's conversation, and a scripted provider in place of the
+// main process (the design review shows the panel working with it).
+(window as unknown as Record<string, unknown>).__CSLOPE_ASSISTANT__ = { store: useAssistantStore, setTransport: setAssistantTransport };
 // Save to bytes and open from bytes as File > Save and Open do (the tests of
 // projects with drawings, without the native file dialogs).
 (window as unknown as Record<string, unknown>).__CSLOPE_PROJECT_FILE__ = {

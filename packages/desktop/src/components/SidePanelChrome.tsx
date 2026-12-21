@@ -48,7 +48,8 @@ interface HeaderRowProps {
   /** The panel's name as the user sees it ("Models", "Properties"). */
   label: string;
   onCollapse: () => void;
-  onMove: () => void;
+  /** Moves the panel to the other side; without it the panel stays where it is (no menu). */
+  onMove?: () => void;
   /** The title cell: a section toggle button or a plain title. */
   children: ReactNode;
 }
@@ -72,7 +73,7 @@ export function PanelHeaderRow({
       onClick={onCollapse}
       className="flex items-center justify-center w-6 h-6 shrink-0 rounded-sm cursor-pointer hover:bg-(--color-vsc-list-active)"
       style={{ color: "var(--color-vsc-text-muted)" }}
-      title={`Collapse the ${label} panel (right-click to move it)`}
+      title={`Collapse the ${label} panel${onMove ? " (right-click to move it)" : ""}`}
       aria-label={`Collapse ${label.toLowerCase()}`}
     >
       <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -87,13 +88,13 @@ export function PanelHeaderRow({
         borderTop: "1px solid var(--color-vsc-border)",
         borderBottom: "1px solid var(--color-vsc-border)",
       }}
-      onContextMenu={openMenu}
+      onContextMenu={onMove ? openMenu : undefined}
       data-testid={`panel-header-${label.toLowerCase()}`}
     >
       {side === "right" && button}
       <div className={`flex-1 min-w-0 ${HEADER_TEXT_CLASS}`}>{children}</div>
       {side === "left" && button}
-      {menu && (
+      {menu && onMove && (
         <MoveMenu
           x={menu.x}
           y={menu.y}
@@ -110,7 +111,8 @@ interface StripProps {
   side: PanelSide;
   label: string;
   onOpen: () => void;
-  onMove: () => void;
+  /** Moves the panel to the other side; without it the panel stays where it is (no menu). */
+  onMove?: () => void;
 }
 
 /**
@@ -134,10 +136,10 @@ export function CollapsedPanelStrip({ side, label, onOpen, onMove }: StripProps)
       <button
         type="button"
         onClick={onOpen}
-        onContextMenu={openMenu}
+        onContextMenu={onMove ? openMenu : undefined}
         className={`flex flex-col items-center gap-2 w-full py-2 cursor-pointer hover:bg-(--color-vsc-list-active) ${HEADER_TEXT_CLASS}`}
         style={{ color: "var(--color-vsc-text-muted)" }}
-        title={`Open the ${label} panel (right-click to move it)`}
+        title={`Open the ${label} panel${onMove ? " (right-click to move it)" : ""}`}
         aria-label={`Open ${label.toLowerCase()}`}
       >
         <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -151,7 +153,7 @@ export function CollapsedPanelStrip({ side, label, onOpen, onMove }: StripProps)
           {label}
         </span>
       </button>
-      {menu && (
+      {menu && onMove && (
         <MoveMenu
           x={menu.x}
           y={menu.y}

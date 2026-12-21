@@ -1,0 +1,272 @@
+/**
+ * The Assistant panel (issue #228): a side panel at the right of the main
+ * window, closed when the app starts, in both modes. The user writes, the
+ * answer streams in, a call that needs the user's approval (an unlock) is
+ * asked in the conversation, and after a turn that changed the model its
+ * changes are listed with an Undo link (one undo step per turn). Nothing is
+ * sent until a provider is set up and the user allowed sending to its host
+ * (File › AI assistant). Desktop app only.
+ */
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useStore } from "zustand";
+import { MessageSquarePlus, Settings } from "lucide-react";
+import { PanelHeaderRow } from "../../components/SidePanelChrome";
+import { ExperimentalBadge } from "../../components/ui/ExperimentalBadge";
+import { SECTION_HEADING_TEXT } from "../../components/ui/Section";
+import { useAppStore } from "../../store/app-store";
+import { AssistantSettingsDialog } from "./AssistantSettingsDialog";
+import { readiness, useAssistantStore, type ConversationEntry } from "./conversation";
+
+export const ASSISTANT_EXPERIMENTAL_NOTE =
+  "The assistant is experimental: check every change it makes to the model, and its answers, before you rely on them.";
+
+const MUTED = { color: "var(--color-vsc-text-muted)" } as const;
+const ICON_BUTTON =
+  "flex items-center justify-center w-6 h-6 shrink-0 rounded-sm hover:bg-(--color-vsc-list-hover) disabled:opacity-50 disabled:hover:bg-transparent";
+
+function ChangeList({ entry }: { entry: Extract<ConversationEntry, { kind: "changes" }> }) {
+  // Undo is possible while this turn's step is the latest one.
+  useStore(useAppStore.temporal, (s) => s.pastStates.length);
+  const canUndo = useAssistantStore((s) => s.canUndo);
+  const undoTurn = useAssistantStore((s) => s.undoTurn);
+  const undoable = canUndo(entry.id);
+  return (
+    <section
+      aria-label="Changes"
+      className="rounded px-2 py-1.5"
+      style={{ border: "1px solid var(--color-vsc-border)", background: "var(--color-vsc-surface-tint)" }}
+    >
+      <h4 className={`${SECTION_HEADING_TEXT} mb-1`} style={MUTED}>
+        Changes
+      </h4>
+      <ul className="text-[11px] list-disc pl-4 space-y-0.5" style={entry.undone ? MUTED : undefined}>
+        {entry.changes.map((c, i) => (
+          <li key={i}>{c}</li>
+        ))}
+      </ul>
+      <div className="mt-1 text-[11px]">
+        {entry.undone ? (
+          <span role="status" style={MUTED}>
+            Undone.
+          </span>
+        ) : (
+          <button
+            type="button"
+            className={undoable ? "cursor-pointer hover:underline" : "cursor-default"}
+            style={{ color: undoable ? "var(--color-vsc-link)" : "var(--color-vsc-text-muted)" }}
+            aria-disabled={!undoable}
+            title={
+              undoable
+                ? "Undo every change of this answer (one undo step)"
+                : "Later changes come first: undo them with Edit › Undo, or undo this one there."
+            }
+            onClick={() => undoable && undoTurn(entry.id)}
+          >
+            Undo
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Confirmation({ entry }: { entry: Extract<ConversationEntry, { kind: "confirm" }> }) {
+  const answer = useAssistantStore((s) => s.answer);
+  const unlock = entry.tool === "unlock";
+  const yes = unlock ? "Unlock" : "Allow";
+  const no = unlock ? "Keep locked" : "Decline";
+  return (
+    <section
+      aria-label={entry.question}
+      className="rounded px-2 py-1.5"
+      style={{ border: "1px solid var(--color-vsc-border)", background: "var(--color-vsc-surface-tint)" }}
+    >
+      <p>{entry.question}</p>
+      {entry.reason && (
+        <p className="text-[11px] mt-0.5" style={MUTED}>
+          {entry.reason}
+        </p>
+      )}
+      {entry.answer === null ? (
+        <div className="flex justify-end gap-2 mt-2">
+          <button type="button" className="btn" onClick={() => answer(entry.callId, false)}>
+            {no}
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => answer(entry.callId, true)}>
+            {yes}
+          </button>
+        </div>
+      ) : (
+        <p role="status" className="text-[11px] mt-1" style={MUTED}>
+          {entry.answer === "approved" ? (unlock ? "Unlocked." : "Allowed.") : unlock ? "Kept locked." : "Declined."}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Entry({ entry }: { entry: ConversationEntry }) {
+  switch (entry.kind) {
+    case "user":
+      return (
+        <div className="rounded px-2 py-1.5 whitespace-pre-wrap break-words" style={{ background: "var(--color-vsc-surface-tint-strong)" }}>
+          <span className="sr-only">You: </span>
+          {entry.text}
+        </div>
+      );
+    case "assistant":
+      return (
+        <div className="whitespace-pre-wrap break-words">
+          <span className="sr-only">Assistant: </span>
+          {entry.text}
+        </div>
+      );
+    case "confirm":
+      return <Confirmation entry={entry} />;
+    case "changes":
+      return <ChangeList entry={entry} />;
+    case "notice":
+      return entry.tone === "error" ? (
+        <p role="alert" style={{ color: "var(--color-vsc-error)" }}>
+          {entry.text}
+        </p>
+      ) : (
+        <p className="text-[11px]" style={MUTED}>
+          {entry.text}
+        </p>
+      );
+  }
+}
+
+export function AssistantPanel({ onCollapse }: { onCollapse: () => void }) {
+  const settings = useAssistantStore((s) => s.settings);
+  const entries = useAssistantStore((s) => s.entries);
+  const running = useAssistantStore((s) => s.running);
+  const send = useAssistantStore((s) => s.send);
+  const stop = useAssistantStore((s) => s.stop);
+  const clear = useAssistantStore((s) => s.clear);
+  const refreshSettings = useAssistantStore((s) => s.refreshSettings);
+  const [draft, setDraft] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const logRef = useRef<HTMLDivElement>(null);
+  const ready = readiness(settings);
+  const waitingForUser = entries.some((e) => e.kind === "confirm" && e.answer === null);
+
+  useEffect(() => {
+    const log = logRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [entries]);
+
+  const submit = () => {
+    if (!ready.ok || running || !draft.trim()) return;
+    const text = draft;
+    setDraft("");
+    void send(text);
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      submit();
+    }
+  };
+
+  return (
+    <div className="h-full flex flex-col text-[12px]" style={{ background: "var(--color-vsc-sidebar)", color: "var(--color-vsc-text)" }}>
+      <PanelHeaderRow side="right" label="Assistant" onCollapse={onCollapse}>
+        <div className="px-3 py-1.5 flex items-center">
+          Assistant
+          <span className="normal-case tracking-normal font-normal">
+            <ExperimentalBadge title={ASSISTANT_EXPERIMENTAL_NOTE} />
+          </span>
+        </div>
+      </PanelHeaderRow>
+      <div className="flex items-center gap-1 pl-3 pr-1 py-0.5" style={{ borderBottom: "1px solid var(--color-vsc-border)" }}>
+        <span className="flex-1 min-w-0 truncate text-[10px]" style={MUTED} title={settings?.model ? `Model: ${settings.model}` : undefined}>
+          {ready.ok ? `Sends to ${ready.host}` : settings?.host ? `Not sending to ${settings.host}` : "No provider"}
+        </span>
+        <button
+          type="button"
+          className={ICON_BUTTON}
+          style={MUTED}
+          aria-label="New conversation"
+          title="Start a new conversation (the changes stay in the model)"
+          disabled={entries.length === 0}
+          onClick={() => clear()}
+        >
+          <MessageSquarePlus size={13} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className={ICON_BUTTON}
+          style={MUTED}
+          aria-label="AI assistant settings"
+          title="Provider, model, key and what is sent (File › AI assistant)"
+          onClick={() => setSettingsOpen(true)}
+        >
+          <Settings size={13} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      </div>
+
+      <div ref={logRef} role="log" aria-label="Conversation" className="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-2">
+        {!ready.ok ? (
+          <div>
+            <p style={MUTED}>{ready.reason}</p>
+            {settings && (
+              <button
+                type="button"
+                className="mt-1 cursor-pointer hover:underline"
+                style={{ color: "var(--color-vsc-link)" }}
+                onClick={() => setSettingsOpen(true)}
+              >
+                Open the AI assistant settings
+              </button>
+            )}
+          </div>
+        ) : entries.length === 0 ? (
+          <p style={MUTED}>Ask for a change to the active model, for example: raise the cohesion of the clay to 12 kPa.</p>
+        ) : null}
+        {entries.map((e) => (
+          <Entry key={e.id} entry={e} />
+        ))}
+        {running && !waitingForUser && (
+          <p role="status" className="text-[11px]" style={MUTED}>
+            Answering
+          </p>
+        )}
+      </div>
+
+      <div className="p-3 flex flex-col gap-2" style={{ borderTop: "1px solid var(--color-vsc-border)" }}>
+        <textarea
+          aria-label="Message to the assistant"
+          rows={3}
+          className="w-full resize-none"
+          value={draft}
+          disabled={!ready.ok}
+          placeholder={ready.ok ? "Write a message (Enter sends, Shift+Enter starts a new line)" : undefined}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={onKeyDown}
+        />
+        <div className="flex justify-end">
+          {running ? (
+            <button type="button" className="btn" onClick={stop} title="Stop the answer; the changes made so far stay, as one undo step">
+              Stop
+            </button>
+          ) : (
+            <button type="button" className="btn btn-primary" disabled={!ready.ok || !draft.trim()} onClick={submit}>
+              Send
+            </button>
+          )}
+        </div>
+      </div>
+
+      {settingsOpen && (
+        <AssistantSettingsDialog
+          onClose={() => {
+            setSettingsOpen(false);
+            void refreshSettings();
+          }}
+        />
+      )}
+    </div>
+  );
+}

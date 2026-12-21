@@ -1,0 +1,280 @@
+/**
+ * The assistant's conversation (issue #228): what the panel shows, the
+ * messages the provider gets, and the loop of one turn. The user's message
+ * is sent with the tools; the model's tool calls run through the turn
+ * runner (tools/turn.ts) on the active model, their results go back, and
+ * this repeats until the model stops. All changes of the turn are one undo
+ * step, listed after the answer with an Undo link.
+ *
+ * Kept in memory only, never in the project file (DECISIONS.md, AI
+ * assistant); cleared when another model becomes active, since a turn
+ * works on the model it began on and the undo history is that model's.
+ */
+import { create } from "zustand";
+import { performUndo, useAppStore } from "../../store/app-store";
+import { getAssistantSettings, streamAnswer } from "./client";
+import type { AssistantMessage, AssistantSettingsView, AssistantToolCall, AssistantToolResult } from "./protocol";
+import { ASSISTANT_SYSTEM_PROMPT } from "./system-prompt";
+import { AssistantTurn, toolDefinitions, type PendingConfirmation } from "./tools";
+
+/**
+ * How the conversation reads the settings and streams an answer: through
+ * the main process (client.ts). The design-review captures put a scripted
+ * one in its place (main.tsx exposes `setAssistantTransport`), so that the
+ * panel can be shown working without a provider.
+ */
+export interface AssistantTransport {
+  getSettings: typeof getAssistantSettings;
+  stream: typeof streamAnswer;
+}
+const MAIN_PROCESS: AssistantTransport = { getSettings: getAssistantSettings, stream: streamAnswer };
+let transport: AssistantTransport = MAIN_PROCESS;
+export function setAssistantTransport(next: AssistantTransport | null): void {
+  transport = next ?? MAIN_PROCESS;
+}
+
+/** The most rounds of tool calls in one turn; a model that keeps calling tools is stopped there. */
+export const MAX_ROUNDS = 20;
+
+export type ConversationEntry =
+  | { id: string; kind: "user"; text: string }
+  | { id: string; kind: "assistant"; text: string }
+  | {
+      id: string;
+      kind: "confirm";
+      callId: string;
+      tool: string;
+      question: string;
+      reason: string;
+      /** null while it waits for the user. */
+      answer: "approved" | "declined" | null;
+    }
+  | { id: string; kind: "changes"; changes: string[]; undone: boolean }
+  | { id: string; kind: "notice"; tone: "error" | "muted"; text: string };
+
+/** Whether requests can be sent with these settings, or what the user has to do first. */
+export type Readiness = { ok: true; host: string } | { ok: false; reason: string };
+
+export function readiness(s: AssistantSettingsView | null): Readiness {
+  if (!s) return { ok: false, reason: "Reading the settings." };
+  if (!s.provider || !s.host) return { ok: false, reason: "Set up a provider in File › AI assistant to use the assistant." };
+  if (s.consentHost !== s.host) return { ok: false, reason: `Allow sending to ${s.host} in File › AI assistant first.` };
+  if (s.provider === "anthropic" && !s.hasKey) return { ok: false, reason: `Enter a key for ${s.host} in File › AI assistant.` };
+  return { ok: true, host: s.host };
+}
+
+interface AssistantState {
+  /** The panel is open (closed when the app starts). */
+  open: boolean;
+  /** The settings as last read (null: not read yet). */
+  settings: AssistantSettingsView | null;
+  entries: ConversationEntry[];
+  /** A turn is running (streaming, running tools or waiting for the user). */
+  running: boolean;
+  setOpen: (open: boolean) => void;
+  /** Read the settings again (after the settings dialog closed). */
+  refreshSettings: () => Promise<AssistantSettingsView | null>;
+  /** Send a message and run the turn that answers it; resolves when the turn has ended. */
+  send: (text: string) => Promise<void>;
+  /** Stop the running turn: the stream is cancelled and waiting confirmations are declined. */
+  stop: () => void;
+  /** The user's answer to a call waiting in the conversation. */
+  answer: (callId: string, approved: boolean) => void;
+  /** Whether Undo of a change list takes back exactly that turn (its step is the latest). */
+  canUndo: (entryId: string) => boolean;
+  /** Undo the turn of a change list (one undo step). */
+  undoTurn: (entryId: string) => void;
+  /** Forget the conversation (stops a running turn). */
+  clear: () => void;
+}
+
+let nextId = 0;
+const newId = () => `e${++nextId}`;
+
+/** The provider's messages of the conversation (not shown; kept with it). */
+let messages: AssistantMessage[] = [];
+/** Notes for the model about what the user did in the panel, sent with the next message. */
+let notes: string[] = [];
+/** The turn of each change list, for its Undo. */
+const turns = new Map<string, AssistantTurn>();
+/** The running turn: its cancel, and the answers it waits for. */
+let current: { controller: AbortController; waiting: Map<string, (approved: boolean) => void> } | null = null;
+/** Bumped by `clear`: a turn of an earlier conversation stops touching the state. */
+let generation = 0;
+
+export const useAssistantStore = create<AssistantState>((set, get) => {
+  const add = (entry: ConversationEntry) => set((s) => ({ entries: [...s.entries, entry] }));
+  const patch = (id: string, change: Partial<ConversationEntry>) =>
+    set((s) => ({ entries: s.entries.map((e) => (e.id === id ? ({ ...e, ...change } as ConversationEntry) : e)) }));
+
+  /** Waits until the user answered every pending call, or the turn was stopped (then the rest are declined). */
+  const waitForAnswers = (pending: PendingConfirmation[], run: NonNullable<typeof current>) =>
+    new Map(
+      pending.map((p) => [
+        p.id,
+        new Promise<boolean>((resolve) => {
+          if (run.controller.signal.aborted) return resolve(false);
+          run.waiting.set(p.id, resolve);
+          run.controller.signal.addEventListener("abort", () => resolve(false), { once: true });
+        }),
+      ]),
+    );
+
+  async function runTurn(text: string): Promise<void> {
+    const gen = generation;
+    const live = () => gen === generation;
+    const run = { controller: new AbortController(), waiting: new Map<string, (approved: boolean) => void>() };
+    current = run;
+    const signal = run.controller.signal;
+    const turn = new AssistantTurn();
+    const userText = notes.length ? `${notes.join(" ")}\n\n${text}` : text;
+    notes = [];
+    messages.push({ role: "user", text: userText });
+    const tools = toolDefinitions();
+    try {
+      for (let round = 0; ; round++) {
+        if (round >= MAX_ROUNDS) {
+          add({ id: newId(), kind: "notice", tone: "error", text: "The assistant kept calling tools, so the turn was stopped. Ask again in smaller steps." });
+          break;
+        }
+        let answerText = "";
+        let entryId: string | null = null;
+        const calls: AssistantToolCall[] = [];
+        const end = await transport.stream(
+          { system: ASSISTANT_SYSTEM_PROMPT, messages: [...messages], tools },
+          (ev) => {
+            if (!live()) return;
+            if (ev.type === "text") {
+              answerText += ev.text;
+              if (entryId === null) {
+                entryId = newId();
+                add({ id: entryId, kind: "assistant", text: answerText });
+              } else patch(entryId, { text: answerText });
+            } else if (ev.type === "tool_call") calls.push(ev.call);
+          },
+          signal,
+        );
+        if (!live()) return;
+        const cancelled = signal.aborted || (end.type === "stop" && end.reason === "cancelled");
+        const runCalls = !cancelled && end.type === "stop" && end.reason !== "max_tokens" && calls.length > 0;
+        if (answerText || runCalls) messages.push({ role: "assistant", text: answerText, toolCalls: runCalls ? calls : [] });
+        if (cancelled) {
+          add({ id: newId(), kind: "notice", tone: "muted", text: "Stopped." });
+          break;
+        }
+        if (end.type === "error") {
+          add({ id: newId(), kind: "notice", tone: "error", text: end.message });
+          break;
+        }
+        if (end.type === "stop" && end.reason === "max_tokens") {
+          add({ id: newId(), kind: "notice", tone: "error", text: "The answer reached the provider's length limit and was cut off." });
+          break;
+        }
+        if (!runCalls) break;
+
+        const result = turn.run(calls);
+        const answers = new Map<string, AssistantToolResult>(result.results.map((r) => [r.id, r]));
+        if (result.pending.length > 0) {
+          const entryOf = new Map<string, string>();
+          for (const p of result.pending) {
+            const id = newId();
+            entryOf.set(p.id, id);
+            add({ id, kind: "confirm", callId: p.id, tool: p.tool, question: p.question, reason: p.reason, answer: null });
+          }
+          const decided = waitForAnswers(result.pending, run);
+          for (const p of result.pending) {
+            const approved = await decided.get(p.id)!;
+            if (!live()) return;
+            const resolved = turn.resolve(p.id, approved);
+            answers.set(p.id, resolved.results[0]);
+            patch(entryOf.get(p.id)!, { answer: approved ? "approved" : "declined" });
+          }
+          run.waiting.clear();
+        }
+        messages.push({ role: "tool", results: calls.map((c) => answers.get(c.id)!) });
+        if (signal.aborted) {
+          add({ id: newId(), kind: "notice", tone: "muted", text: "Stopped." });
+          break;
+        }
+      }
+    } catch (err) {
+      if (live()) add({ id: newId(), kind: "notice", tone: "error", text: `The assistant stopped unexpectedly: ${err instanceof Error ? err.message : String(err)}` });
+    } finally {
+      if (live()) {
+        if (turn.changes.length > 0) {
+          const id = newId();
+          turns.set(id, turn);
+          add({ id, kind: "changes", changes: [...turn.changes], undone: false });
+        }
+        if (current === run) current = null;
+        set({ running: false });
+      }
+    }
+  }
+
+  return {
+    open: false,
+    settings: null,
+    entries: [],
+    running: false,
+    setOpen: (open) => {
+      set({ open });
+      if (open) void get().refreshSettings();
+    },
+    refreshSettings: async () => {
+      try {
+        const settings = await transport.getSettings();
+        set({ settings });
+        return settings;
+      } catch {
+        return get().settings;
+      }
+    },
+    send: async (text) => {
+      const message = text.trim();
+      if (!message || get().running) return;
+      set({ running: true });
+      const ready = readiness(await get().refreshSettings());
+      if (!ready.ok) {
+        set({ running: false });
+        return;
+      }
+      add({ id: newId(), kind: "user", text: message });
+      await runTurn(message);
+    },
+    stop: () => current?.controller.abort(),
+    answer: (callId, approved) => {
+      const resolve = current?.waiting.get(callId);
+      if (!resolve) return;
+      current!.waiting.delete(callId);
+      resolve(approved);
+    },
+    canUndo: (entryId) => {
+      const entry = get().entries.find((e) => e.id === entryId);
+      return !!entry && entry.kind === "changes" && !entry.undone && !!turns.get(entryId)?.undoable;
+    },
+    undoTurn: (entryId) => {
+      const entry = get().entries.find((e) => e.id === entryId);
+      if (!entry || entry.kind !== "changes" || !get().canUndo(entryId)) return;
+      performUndo();
+      patch(entryId, { undone: true });
+      notes.push(`(The user undid these changes of an earlier answer with Undo: ${entry.changes.join(" ")})`);
+    },
+    clear: () => {
+      generation++;
+      current?.controller.abort();
+      current = null;
+      messages = [];
+      notes = [];
+      turns.clear();
+      set({ entries: [], running: false });
+    },
+  };
+});
+
+// Another active model (a model switch, a new or opened project): the
+// conversation was about the previous one, and its turns cannot be undone
+// on this one.
+useAppStore.subscribe((s, prev) => {
+  if (s.activeModelId !== prev.activeModelId) useAssistantStore.getState().clear();
+});

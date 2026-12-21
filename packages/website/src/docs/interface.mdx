@@ -16,13 +16,13 @@ From top to bottom, the main window has:
 - **Canvas**: the model, in edit mode or result mode, with a floating toolbar.
 - **Status bar**: the mode, the number of boundary points, the factor of safety of the last analysis, the snap settings and the cursor coordinates.
 
-The **Models** panel (the list of models) is on the left; in result mode the **Results** sidebar is on the right. Each panel has a collapse button at the window edge of its header row. A collapsed panel is a narrow strip along the window edge with its name and a button that opens it again. Right-click the header row or the strip and choose *Move panel to the left* (or *right*) to move the panel to the other side of the window. Drag a panel's edge to resize it; dragging it well past its minimum width collapses it.
+The **Models** panel (the list of models) is on the left; in result mode the **Results** sidebar is on the right. At the right edge is the [Assistant](#the-assistant-experimental) panel, closed when cSlope starts. Each panel has a collapse button at the window edge of its header row. A collapsed panel is a narrow strip along the window edge with its name and a button that opens it again. Right-click the header row or the strip and choose *Move panel to the left* (or *right*) to move the panel to the other side of the window. Drag a panel's edge to resize it; dragging it well past its minimum width collapses it.
 
 ## The ribbon
 
 | Tab | Buttons |
 | --- | --- |
-| **File** | New, Open, Import (DXF file…, DWG file…, New models from drawing…, .gsz file…, .stix file…, .sli/.slim/.slmd file…), Export (.gsz file…, .stix file…, .slim file…), Save, Save as…, [Save as anonymized…](/docs/file-format#sharing-a-project-save-as-anonymized), Exit |
+| **File** | New, Open, Import (DXF file…, DWG file…, New models from drawing…, .gsz file…, .stix file…, .sli/.slim/.slmd file…), Export (.gsz file…, .stix file…, .slim file…), Save, Save as…, [Save as anonymized…](/docs/file-format#sharing-a-project-save-as-anonymized), [AI assistant](#the-assistant-experimental), Exit |
 | **Model** | Drawing (Drawing: Place drawing…, with New models from drawing… and Pick lines… in its menu), Boundaries (Exterior, Interior), Materials (Materials, Assign), Loads & support (Distributed loads, Line loads, Reinforcement), Water & parameters (Piezometric lines, Parameters), Analysis (Options, Search limits, Custom surfaces) |
 | **Results** | Plots (Results plot, Sensitivity, Probabilistic), Sheet (Sheet settings, Text, Plot, Reference line), Templates (Export template…, Import template…), Export (Export: PDF, with PNG and slice data in its menu). What the sheet draws (surfaces, slices, F label, center, soil colors, material table, color bar, …) is turned on and off in the result sidebar's [Layers](/docs/reporting#layers) list. |
 | **Help** | Resources (Documentation, Examples, Benchmarks, Shortcuts, About) |
@@ -85,6 +85,20 @@ Under each model, the drawings it places are listed, each with its visibility an
 ## Undo and redo
 
 <Kbd>Ctrl</Kbd>+<Kbd>Z</Kbd> undoes the last change, <Kbd>Ctrl</Kbd>+<Kbd>Shift</Kbd>+<Kbd>Z</Kbd> or <Kbd>Ctrl</Kbd>+<Kbd>Y</Kbd> redoes it. There is one history, of the last 50 changes to the active model. Dragging a point counts as one change. The history is cleared when you switch models or open a project.
+
+## The assistant (experimental)
+
+The **Assistant** panel at the right edge of the window lets you ask for changes to the active model in your own words, for example *Raise the cohesion of the clay to 12 kPa*. It is experimental: check every change it makes, and its answers, before you rely on them. It is closed when cSlope starts; click the strip marked *Assistant* to open it.
+
+The assistant works through a provider you set up yourself in *File › AI assistant*: the Anthropic API with a key of your own, or an endpoint that speaks the OpenAI chat completions format, which can be a model server on this computer. Until a provider is set up and you have allowed sending to its host, the panel says what is missing and nothing is sent. The panel shows the host it sends to under its heading. What is sent: this model (its geometry, materials, water, loads, reinforcement, search settings and options), its results and what you write; file paths, attachments and placed drawings never.
+
+- Write in the box at the bottom and press <Kbd>Enter</Kbd> (or **Send**); <Kbd>Shift</Kbd>+<Kbd>Enter</Kbd> starts a new line. The answer appears as it arrives, and the drawing changes while the assistant works.
+- **Stop** ends the answer at once. Changes already made stay; a change is never made halfway.
+- After an answer that changed the model, a **Changes** box lists each change. All changes of one answer are one undo step: **Undo** in the box takes them back, as does *Undo* on the toolbar. Undo in the box works while that answer's changes are the latest; undo later changes first.
+- The assistant leaves [locked](#editing-on-the-canvas) objects alone. When your request needs one changed, it asks in the conversation, with its reason: **Unlock** lets it go on, **Keep locked** leaves the object as it is.
+- The assistant changes the analysis options, the method, the slices or the search only when you ask for it.
+
+The conversation is kept only while cSlope runs and is never saved in the project file. It starts over when another model becomes active; the new conversation button next to the host starts over at any time (the changes stay in the model).
 
 ## Units
 
