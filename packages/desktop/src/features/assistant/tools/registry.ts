@@ -13,10 +13,10 @@ import { editMaterialTool } from "./materials";
 import { validateModel } from "./model-view";
 import { duplicateModelTool } from "./models";
 import { setAnalysisOptionsTool, setSearchLimitsTool } from "./options";
-import { getModelTool, validateModelTool } from "./read-tools";
+import { getModelTool, getModelWithProjectInfoTool, validateModelTool } from "./read-tools";
 import { editPilesTool, editReinforcementTool } from "./reinforcement";
 import { validateInput } from "./schema";
-import { exportPdfTool, getSheetImageTool } from "./sheet";
+import { exportPdfTool, getSheetImageTool, getSheetImageWithProjectInfoTool } from "./sheet";
 import type { AssistantTool, ToolCallResult, ToolContext, ToolOutcome, ToolStore } from "./types";
 import { unlockTool } from "./unlock";
 import { editWaterTool } from "./water";
@@ -48,17 +48,23 @@ export interface ToolSetOptions {
   basic: boolean;
   /** The user turned on sending the sheet as an image. */
   sendSheetImage: boolean;
+  /** The user turned on sending the project information (absent: off). */
+  sendProjectInfo?: boolean;
 }
 
 /**
  * The tools offered: the full set, or the basic set for small models. The
  * sheet image is offered only when the user turned on sending it, and not
  * with the basic set (small local models mostly take no images); otherwise
- * the model does not know the tool exists.
+ * the model does not know the tool exists. With the project information
+ * turned on, get_model carries it and the sheet image shows it; the basic
+ * set never sends it (its description of the model is a few lines).
  */
 export function toolSet(options: ToolSetOptions): readonly AssistantTool[] {
   if (options.basic) return BASIC_TOOLS;
-  return options.sendSheetImage ? ASSISTANT_TOOLS : ASSISTANT_TOOLS.filter((t) => t !== getSheetImageTool);
+  const offered = options.sendSheetImage ? ASSISTANT_TOOLS : ASSISTANT_TOOLS.filter((t) => t !== getSheetImageTool);
+  if (!options.sendProjectInfo) return offered;
+  return offered.map((t) => (t === getModelTool ? getModelWithProjectInfoTool : t === getSheetImageTool ? getSheetImageWithProjectInfoTool : t));
 }
 
 

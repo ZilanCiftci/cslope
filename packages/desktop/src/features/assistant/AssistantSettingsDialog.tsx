@@ -555,7 +555,7 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
             <p className="mb-2">{consentText(host ?? "the host above")}</p>
             <Check
               label="Send the project information"
-              hint="Title, client, project number and the other names in Model properties"
+              hint="Title, client, project number and the other names in Model properties; not with the basic tool set"
               checked={draft.sendProjectInfo}
               onChange={(sendProjectInfo) => set({ sendProjectInfo })}
             />

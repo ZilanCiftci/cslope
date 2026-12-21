@@ -50,8 +50,8 @@ The assistant sends to the host of the model chosen in the selector, once you al
 - the active model: its name, geometry, materials, water, loads, reinforcement, search settings and analysis options;
 - its results, when the assistant runs the analysis or reads the result;
 - what you write in the panel, and the conversation so far;
-- the project information (title, client, project number and the other names in *Model properties*) only if you check **Send the project information**;
-- the result sheet as an image only if you check **Send the sheet as an image**, which is meant for a model that takes images. The image is drawn without the project information and without placed drawings. It is never sent with the basic tool set.
+- the project information (title, client, project number and the other names in *Model properties*) only if you check **Send the project information**: the assistant then reads the fields that are filled in together with the model (it cannot change them). They are never sent with the basic tool set;
+- the result sheet as an image only if you check **Send the sheet as an image**, which is meant for a model that takes images. The image is drawn without placed drawings, and without the project information unless you also checked **Send the project information**. It is never sent with the basic tool set.
 
 File paths, attachments and placed drawings are never sent. Nothing is sent until you write to the assistant. The conversation is kept in memory while cSlope runs and is never saved in the project file.
 
