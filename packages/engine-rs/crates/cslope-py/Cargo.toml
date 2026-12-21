@@ -29,8 +29,9 @@ pythonize = "=0.29.0"
 rayon = "1"
 # The result sheet (src/sheet.rs, issue #223): the app's PDF drawing, bundled
 # into sheet/sheet.js, run in QuickJS. Exact pin (PORTING.md rule 5): a
-# new release can change how a number prints.
-rquickjs = { version = "=0.15.0", default-features = false, features = ["std"] }
+# new release can change how a number prints. `properties`: defining a key
+# as an own property (a "__proto__" key of the input).
+rquickjs = { version = "=0.15.0", default-features = false, features = ["std", "properties"] }
 
 [lints]
 workspace = true
