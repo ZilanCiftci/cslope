@@ -13,6 +13,7 @@
  *   --repeat <n>                               CSLOPE_EVAL_REPEAT     (runs of each task, default 1)
  *   --out <folder>                             CSLOPE_EVAL_OUT        (default tools/assistant-eval/results)
  *   --no-usage                                 CSLOPE_EVAL_NO_USAGE=1 (do not ask an OpenAI-compatible endpoint for token counts)
+ *   --basic-tools                              CSLOPE_EVAL_BASIC_TOOLS=1 (the basic tool set for small models)
  *   --scripted                                 CSLOPE_EVAL_SCRIPTED=1
  *
  * The key is read from an environment variable only, so that it does not
@@ -53,6 +54,7 @@ export function flagsToEnv(argv: readonly string[]): Record<string, string> {
     const [flag, inline] = arg.includes("=") ? [arg.slice(0, arg.indexOf("=")), arg.slice(arg.indexOf("=") + 1)] : [arg, undefined];
     if (flag === "--scripted") env.CSLOPE_EVAL_SCRIPTED = "1";
     else if (flag === "--no-usage") env.CSLOPE_EVAL_NO_USAGE = "1";
+    else if (flag === "--basic-tools") env.CSLOPE_EVAL_BASIC_TOOLS = "1";
     else if (flag === "--key") throw new Error("Give the key in an environment variable (CSLOPE_EVAL_KEY, or the one --key-env names), not on the command line.");
     else if (valued[flag]) {
       const value = inline ?? argv[++i];
@@ -94,7 +96,11 @@ export function readConfig(env: Record<string, string | undefined>): RunnerConfi
   if (!resolved.ok) throw new Error(resolved.error);
   return {
     ...common,
-    endpoint: { provider, config: { baseUrl: resolved.baseUrl, host: resolved.host, model, key } },
+    endpoint: {
+      provider,
+      config: { baseUrl: resolved.baseUrl, host: resolved.host, model, key },
+      basicTools: env.CSLOPE_EVAL_BASIC_TOOLS === "1",
+    },
     scriptedProvider: provider,
   };
 }

@@ -16,7 +16,7 @@ import { ASSISTANT_TOOLS } from "../../src/features/assistant/tools";
 import { useAppStore } from "../../src/store/app-store";
 import type { FetchLike } from "../../electron/assistant/provider";
 import type { AssistantProviderKind } from "../../src/features/assistant/protocol";
-import { snapshotOf, type CheckContext } from "./checks";
+import { snapshotOf, type AnalysisRun, type CheckContext } from "./checks";
 import { loadStartModel } from "./models";
 import { evalTransport, meteredFetch, scriptedProviderFetch, UsageMeter, type EvalEndpoint, type Script } from "./providers";
 import type { EvalTask } from "./tasks";
@@ -81,6 +81,9 @@ const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 /** Runs one task and grades it. */
 export async function runTask(task: EvalTask, opts: RunOptions): Promise<TaskRun> {
   const base = { task: task.id, title: task.title, run: opts.run ?? 1 };
+  if (opts.endpoint.basicTools && !task.basic) {
+    return { ...base, outcome: "skipped", notes: ["Outside the basic tool set."], turns: 0, toolCalls: 0, inputTokens: null, outputTokens: null, ms: 0 };
+  }
   const missing = missingTools(task);
   if (missing.length > 0) {
     return { ...base, outcome: "skipped", notes: [`Needs ${missing.join(", ")} (issue #229).`], turns: 0, toolCalls: 0, inputTokens: null, outputTokens: null, ms: 0 };
@@ -104,6 +107,14 @@ export async function runTask(task: EvalTask, opts: RunOptions): Promise<TaskRun
     }
   });
 
+  // Every analysis that finishes, with the materials it ran on (a copy of a model starts without a result).
+  const runs: AnalysisRun[] = [];
+  const unsubscribeRuns = useAppStore.subscribe((s, prev) => {
+    if (s.runState === "done" && s.result && s.result !== prev.result) {
+      runs.push({ modelId: s.activeModelId, minFOS: s.result.minFOS, materials: s.materials });
+    }
+  });
+
   const began = performance.now();
   const answers: string[] = [];
   try {
@@ -119,6 +130,7 @@ export async function runTask(task: EvalTask, opts: RunOptions): Promise<TaskRun
     await meter.settle();
   } finally {
     unsubscribe();
+    unsubscribeRuns();
     setAssistantTransport(null);
   }
   const ms = Math.round(performance.now() - began);
@@ -134,6 +146,7 @@ export async function runTask(task: EvalTask, opts: RunOptions): Promise<TaskRun
     confirmations: entries.flatMap((e) => (e.kind === "confirm" ? [{ question: e.question, answer: e.answer }] : [])),
     changes,
     toolCalls: log.toolCalls.map(({ name, input }) => ({ name, input })),
+    runs,
   };
   let check;
   try {

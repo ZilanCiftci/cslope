@@ -32,6 +32,14 @@ export interface CheckContext {
   changes: string[];
   /** Every tool call the model made, in order. */
   toolCalls: { name: string; input: unknown }[];
+  /** Every analysis that finished during the conversation: F and the model's materials when it ran. */
+  runs: AnalysisRun[];
+}
+
+export interface AnalysisRun {
+  modelId: string;
+  minFOS: number;
+  materials: AppState["materials"];
 }
 
 export interface CheckResult {

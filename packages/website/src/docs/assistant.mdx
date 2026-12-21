@@ -38,13 +38,12 @@ Small models follow the instructions less reliably than large hosted ones: they 
 The assistant sends to the host you allowed, and to no other:
 
 - the active model: its name, geometry, materials, water, loads, reinforcement, search settings and analysis options;
+- its results, when the assistant runs the analysis or reads the result;
 - what you write in the panel, and the conversation so far;
 - the project information (title, client, project number and the other names in *Model properties*) only if you check **Send the project information**;
-- the sheet as an image only if you check **Send the sheet as an image**.
+- the result sheet as an image only if you check **Send the sheet as an image**, which is meant for a model that takes images. It is never sent with the basic tool set.
 
 File paths, attachments and placed drawings are never sent. Nothing is sent until you write to the assistant. The conversation is kept in memory while cSlope runs and is never saved in the project file.
-
-{/* Phase 5 (issue #229): when the assistant runs the analysis and looks at the sheet, add here that the results are sent, and when the sheet image is sent (only with the setting on and a model that takes images). */}
 
 ## The key
 
@@ -75,12 +74,30 @@ It can read the active model, check it with the engine's validation and change i
 - reinforcement and piles;
 - the search limits and the analysis options, when you ask.
 
-It cannot run the analysis or read its result, so it gives no factor of safety: F comes from the result in cSlope, never from the assistant's text. It cannot look at the sheet, export, open, save or delete projects and models, or switch to another model; the conversation starts over when another model becomes active. It is not in the [browser version](/docs/browser).
+It can also:
 
-{/* Phase 5 (issue #229): running the analysis, reading the result (F only from the result), the sheet image, copying a model and the PDF export (asks first) go here, with the smaller tool set for local models. */}
+- run the analysis, as **Run** does (cSlope switches to result mode), and read the result. After a run, a **Result** box in the panel shows F from cSlope's own result, not from the assistant's text; the assistant is told to state F only as the result gives it;
+- look at the result sheet as an image, when you allow it;
+- copy the active model as a new model, to keep a variant before a change. Undo does not remove the copy;
+- export the result sheet as a PDF. It asks first, and you choose the file in the save dialog.
+
+It cannot open, save or delete projects and models, or switch to another model: it works on the active model only, and a copy starts without a result. The conversation starts over when another model becomes active. It is not in the [browser version](/docs/browser).
+
+## The basic tool set for small models
+
+A small model on this computer follows long tool descriptions poorly. Check **Basic tool set** in *File › AI assistant* (off by default) to give it six tools instead of the full set, with a short description of the model:
+
+- describe the model;
+- set a material field;
+- move or replace a water line;
+- set the method and the number of slices;
+- run the analysis;
+- read the result.
+
+Where the server supports it, its calls are held to the tools' input formats. With the basic set the assistant cannot change the geometry, loads, reinforcement or locks, copy the model or export, and the sheet is not sent as an image.
 
 An answer that keeps calling tools is stopped after 20 rounds; ask again in smaller steps.
 
 ## How it is checked
 
-The repository has a set of tasks on synthetic models (build a section, add a layer, move the water table, add a load, set the search limits, respect a lock) that are played against a provider to measure how often the assistant does them right: [packages/desktop/tools/assistant-eval](https://github.com/ZilanCiftci/cslope/tree/main/packages/desktop/tools/assistant-eval). The assistant stays experimental until those results are good enough.
+The repository has a set of tasks on synthetic models (build a section, add a layer, move the water table, add a load, set the search limits, respect a lock, run the analysis and report F, compare two variants) that are played against a provider to measure how often the assistant does them right: [packages/desktop/tools/assistant-eval](https://github.com/ZilanCiftci/cslope/tree/main/packages/desktop/tools/assistant-eval). The assistant stays experimental until those results are good enough.

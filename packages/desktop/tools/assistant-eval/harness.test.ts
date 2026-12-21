@@ -4,9 +4,10 @@
  * formats by the scripted provider and must be graded solved; wrong,
  * empty and failing answers must be graded as such; and the table.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { setAssistantTransport, useAssistantStore } from "../../src/features/assistant/conversation";
 import type { FetchLike } from "../../electron/assistant/provider";
+import { installEngineWorker } from "../../src/features/assistant/tools/engine-worker";
 import { availableTools, missingTools, referenceFetch, runTask, runTasks, scriptedEndpoint } from "./harness";
 import { MODEL_FILES } from "./models";
 import { meteredFetch, scriptedProviderFetch, scriptPosition, UsageMeter } from "./providers";
@@ -19,6 +20,13 @@ const PHASE_5_TOOLS = ["run_analysis", "get_results", "get_sheet_image", "duplic
 const anthropic = scriptedEndpoint("anthropic");
 const chat = scriptedEndpoint("openai-compatible");
 const playable = TASKS.filter((t) => missingTools(t).length === 0 && t.reference);
+
+// The analysis runs in the test, as in the panel's tests (run_analysis waits for it).
+let engine: ReturnType<typeof installEngineWorker>;
+beforeAll(() => {
+  engine = installEngineWorker();
+});
+afterAll(() => engine.restore());
 
 afterEach(() => {
   setAssistantTransport(null);
@@ -115,6 +123,13 @@ describe("grading", () => {
     const run = await runTask({ ...task, id: "future", needs: ["no_such_tool"] }, { endpoint: anthropic, fetch: () => Promise.reject(new Error("not sent")) });
     expect(run.outcome).toBe("skipped");
     expect(run.turns).toBe(0);
+  });
+
+  it("skips a task outside the basic tool set when the run uses it", async () => {
+    const basic = { ...anthropic, basicTools: true };
+    const outside = await runTask({ ...task, id: "outside", basic: undefined }, { endpoint: basic, fetch: () => Promise.reject(new Error("not sent")) });
+    expect(outside).toMatchObject({ outcome: "skipped", notes: ["Outside the basic tool set."] });
+    expect(TASKS.filter((t) => t.basic).map((t) => t.id)).toContain("change-and-run");
   });
 });
 
