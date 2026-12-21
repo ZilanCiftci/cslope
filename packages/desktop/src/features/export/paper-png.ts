@@ -92,10 +92,11 @@ export function blankProjectInfo(info: ProjectInfo): ProjectInfo {
  * (used by the website's media capture only). `withoutProjectInfo` draws the
  * sheet with the project information empty (title, client, project number
  * and the other fields of Model properties, and the texts that show them),
- * for the AI assistant, which sends no project information.
+ * and `withoutDrawings` leaves out the placed drawings; both for the AI
+ * assistant, which sends neither.
  */
 export function paperPngDataUrl(
-  options: { scale?: number; theme?: "light" | "dark"; withoutProjectInfo?: boolean } = {},
+  options: { scale?: number; theme?: "light" | "dark"; withoutProjectInfo?: boolean; withoutDrawings?: boolean } = {},
 ): string | null {
   const args = drawSource?.();
   if (!args?.result || args.w <= 0 || args.h <= 0) return null;
@@ -144,6 +145,7 @@ export function paperPngDataUrl(
     paperBottomReserve: 0,
     pageTitle: null,
     ...(options.withoutProjectInfo ? { projectInfo: blankProjectInfo(args.projectInfo) } : {}),
+    ...(options.withoutDrawings ? { backgrounds: [] } : {}),
     viewScale: s,
     worldToCanvas,
     canvasToWorld,

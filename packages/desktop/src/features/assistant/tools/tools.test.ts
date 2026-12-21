@@ -539,6 +539,14 @@ describe("the analysis tools", () => {
       await callAsync("get_sheet_image");
       expect(paperPngDataUrl).toHaveBeenCalledWith(expect.objectContaining({ withoutProjectInfo: true }));
     });
+
+    it("draws the sheet without placed drawings (they are never sent)", async () => {
+      await callAsync("run_analysis");
+      sheet.png = "data:image/png;base64,iVBORw0KGgo=";
+      vi.mocked(paperPngDataUrl).mockClear();
+      await callAsync("get_sheet_image");
+      expect(paperPngDataUrl).toHaveBeenCalledWith(expect.objectContaining({ withoutDrawings: true }));
+    });
   });
 
   describe(tool("export_pdf"), () => {

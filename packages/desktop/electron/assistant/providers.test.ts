@@ -6,7 +6,8 @@ import { fetchModelList } from "./models";
 import { openAiCompatibleProvider, toChatMessages } from "./openai-compatible";
 import { hostGuardedFetch, type AssistantProvider, type ProviderConfig } from "./provider";
 import { recording, scriptedFetch, type ScriptedAnswer } from "./scripted-provider";
-import { readSse } from "./sse";
+import { readBodyText } from "./provider";
+import { MAX_SSE_CHARS, readSse } from "./sse";
 
 const TOOLS: AssistantTool[] = [
   {
@@ -56,6 +57,42 @@ describe("server-sent events", () => {
       { event: "", data: "no space" },
       { event: "two", data: "ü" },
     ]);
+  });
+
+  it("stops reading a line, or an event, that never ends", async () => {
+    const chunk = new TextEncoder().encode("x".repeat(1_000_000));
+    const endless = (prefix: string) => {
+      let first = true;
+      return new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.enqueue(first ? new TextEncoder().encode(prefix) : chunk);
+          first = false;
+        },
+      });
+    };
+    const drain = async (body: ReadableStream<Uint8Array>) => {
+      for await (const _event of readSse(body)) void _event;
+    };
+    await expect(drain(endless("data: "))).rejects.toThrow(/too long/);
+    // Many lines of one event, each short.
+    const lines = new TextEncoder().encode(`data: ${"y".repeat(99_990)}\n`);
+    const manyLines = new ReadableStream<Uint8Array>({ pull: (controller) => controller.enqueue(lines) });
+    await expect(drain(manyLines)).rejects.toThrow(/too long/);
+    expect(MAX_SSE_CHARS).toBeGreaterThanOrEqual(1_000_000);
+  });
+
+  it("reads a body only up to its limit", async () => {
+    expect(await readBodyText(new Response("short"), 10)).toBe("short");
+    expect(await readBodyText(new Response("x".repeat(11)), 10)).toBeNull();
+    let pulled = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++;
+        controller.enqueue(new Uint8Array(1000));
+      },
+    });
+    expect(await readBodyText(new Response(endless), 5000)).toBeNull();
+    expect(pulled).toBeLessThan(20);
   });
 
   it("keeps a last event that has no blank line after it", async () => {

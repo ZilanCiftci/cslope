@@ -21,13 +21,15 @@
  */
 import type { AssistantEffort, AssistantProviderKind } from "../../src/features/assistant/protocol";
 import { ANTHROPIC_VERSION } from "./anthropic";
-import { isAbort, type FetchLike, type ProviderConfig } from "./provider";
+import { isAbort, readBodyText, type FetchLike, type ProviderConfig } from "./provider";
 import { EFFORTS, MAX_MODEL, type ListedModel } from "./settings";
 
 /** The most models kept from one list (a hosted service can list hundreds). */
 export const MAX_LISTED = 500;
 /** The most pages asked of the Anthropic API (1000 models each). */
 const MAX_PAGES = 5;
+/** One page of a list of models, as text: far above a real one. */
+const MAX_LIST_BYTES = 2_000_000;
 /** A list that takes longer than this is given up. */
 export const LIST_TIMEOUT_MS = 15_000;
 
@@ -83,7 +85,9 @@ async function getJson(
   if (response.status === 401 || response.status === 403) return { error: `${host} did not accept the key. Check the key.` };
   if (!response.ok) return { error: `${host} did not send a list of models (HTTP ${response.status}). ${TYPE_IT}` };
   try {
-    const json: unknown = await response.json();
+    const text = await readBodyText(response, MAX_LIST_BYTES);
+    if (text === null) throw new Error("too long");
+    const json: unknown = JSON.parse(text);
     return { json };
   } catch {
     return { error: `${host} sent a list of models cSlope could not read. ${TYPE_IT}` };

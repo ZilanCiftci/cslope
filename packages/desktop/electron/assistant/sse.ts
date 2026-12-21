@@ -10,17 +10,26 @@ export interface SseEvent {
   data: string;
 }
 
+/**
+ * The longest line, and the most data of one event, that is read: far above
+ * what a provider sends in one event, and a bound on what a host that never
+ * ends a line can make the app hold.
+ */
+export const MAX_SSE_CHARS = 4_000_000;
+
 export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<SseEvent> {
   const decoder = new TextDecoder();
   const reader = body.getReader();
   let buffer = "";
   let event = "";
   let data: string[] = [];
+  let held = 0;
   const takeLine = (line: string): SseEvent | null => {
     if (line === "") {
       const done = data.length ? { event, data: data.join("\n") } : null;
       event = "";
       data = [];
+      held = 0;
       return done;
     }
     if (line.startsWith(":")) return null;
@@ -29,7 +38,11 @@ export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator
     let value = colon < 0 ? "" : line.slice(colon + 1);
     if (value.startsWith(" ")) value = value.slice(1);
     if (field === "event") event = value;
-    else if (field === "data") data.push(value);
+    else if (field === "data") {
+      held += value.length;
+      if (held > MAX_SSE_CHARS) throw new Error("The stream's event is too long.");
+      data.push(value);
+    }
     return null;
   };
   try {
@@ -46,6 +59,7 @@ export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator
         if (out) yield out;
       }
       buffer = buffer.slice(start);
+      if (buffer.length > MAX_SSE_CHARS) throw new Error("The stream's line is too long.");
       if (done) {
         if (buffer.endsWith("\r")) buffer = buffer.slice(0, -1);
         // A last event without its blank line still counts.

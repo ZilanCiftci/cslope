@@ -40,6 +40,11 @@ export interface AssistantImage {
 }
 
 /** A tool call from the model, complete (its input parsed from the stream). */
+/** A tool's name as the providers accept it; the main process refuses a request with any other. */
+export const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
+/** The longest id of a tool call the main process accepts. */
+export const MAX_CALL_ID = 256;
+
 export interface AssistantToolCall {
   /** The provider's id of the call; the result names it. */
   id: string;

@@ -311,7 +311,12 @@ export class AssistantSettingsStore {
     if (this.keyStorage() === "encrypted") {
       fs.mkdirSync(this.dir(), { recursive: true });
       if (Object.keys(keys).length) {
-        fs.writeFileSync(this.file(KEYS_FILE), this.safeStorage().encryptString(JSON.stringify(keys)), { mode: 0o600 });
+        // Written beside the file and moved into place: a crash or a full disk
+        // mid-write leaves the keys already saved, and the file never exists
+        // with wider permissions.
+        const tmp = `${this.file(KEYS_FILE)}.tmp`;
+        fs.writeFileSync(tmp, this.safeStorage().encryptString(JSON.stringify(keys)), { mode: 0o600 });
+        fs.renameSync(tmp, this.file(KEYS_FILE));
       } else this.remove(KEYS_FILE);
       this.remove(LEGACY_KEY_FILE);
       this.sessionKeys = null;
@@ -514,7 +519,7 @@ export class AssistantSettingsStore {
       return { ok: false, error: `Enter a key for ${endpoint.host} in the AI assistant settings first.` };
     }
     const effort = model.effort && model.efforts.includes(model.effort) ? model.effort : undefined;
-    const maxTokens = model.thinking ? Math.min(model.maxTokens ?? THINKING_MAX_TOKENS, THINKING_MAX_TOKENS) : DEFAULT_MAX_TOKENS;
+    const maxTokens = model.thinking ? Math.min(model.maxTokens ?? THINKING_MAX_TOKENS, THINKING_MAX_TOKENS) : Math.min(model.maxTokens ?? DEFAULT_MAX_TOKENS, DEFAULT_MAX_TOKENS);
     return {
       ok: true,
       provider: p.kind,
