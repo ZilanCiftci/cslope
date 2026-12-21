@@ -845,7 +845,12 @@ export interface ModelsSlice {
   setProjectInfo: (info: Partial<ProjectInfo>) => void;
   updateModelProjectInfo: (id: string, info: ProjectInfo) => void;
   addModel: (name?: string) => void;
-  duplicateModel: (id: string) => void;
+  /**
+   * Copies a model as "<name> (copy)" after the others and makes the copy
+   * active; with `activate: false` the active model stays (the assistant's
+   * duplicate_model, whose turn stays on its model). Returns the copy's id.
+   */
+  duplicateModel: (id: string, options?: { activate?: boolean }) => string | undefined;
   deleteModel: (id: string) => void;
   renameModel: (id: string, name: string) => void;
   reorderModels: (

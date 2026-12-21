@@ -20,7 +20,7 @@ Not part of CI: a run sends the tasks' models and prompts to the provider you gi
 | wrong | The check failed after the assistant changed the model. |
 | refused | The check failed and nothing was changed: the assistant declined, asked back or only answered. |
 | error | The check failed and the provider or the loop reported an error (shown in the notes). |
-| skipped | The task needs a tool the app does not have yet. |
+| skipped | The task needs a tool the app does not have, or is outside the basic tool set in a `--basic-tools` run. |
 
 The table also gives per task the turns (requests to the provider, over all prompts), the tool calls, the input and output tokens as the provider reported them ("–" when it reported none) and the time.
 
@@ -51,6 +51,8 @@ Without a network, to try the runner itself (the reference solutions, all solved
 ```
 bun tools/assistant-eval/run.ts --scripted
 ```
+
+With a small local model, add `--basic-tools` to give it the app's basic tool set (File › AI assistant › Basic tool set); only the tasks marked `basic` in `tasks.ts` are played, the others are skipped.
 
 Other flags: `--only <id,id>` runs some tasks, `--repeat <n>` runs each task n times (models do not answer the same way each time), `--out <folder>` writes the table elsewhere (default `tools/assistant-eval/results`), `--no-usage` stops asking an OpenAI-compatible endpoint for token counts (the runner adds `stream_options.include_usage` to its requests, which the app does not; leave it out if a server rejects it). Each flag has an environment variable of the same name (`CSLOPE_EVAL_PROVIDER`, `CSLOPE_EVAL_BASE_URL`, `CSLOPE_EVAL_MODEL`, …; see `config.ts`).
 

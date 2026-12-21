@@ -1745,8 +1745,8 @@ async function scriptedAssistant(ctx: Ctx, ready: boolean) {
       __CSLOPE_STORE__: { getState: () => { materials: { id: string }[] } };
     };
     const settings = ready
-      ? { provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", model: "local-model", host: "localhost:11434", hasKey: false, keyStorage: "encrypted", consentHost: "localhost:11434", sendProjectInfo: false, sendSheetImage: false }
-      : { provider: null, baseUrl: "", model: "", host: null, hasKey: false, keyStorage: "encrypted", consentHost: null, sendProjectInfo: false, sendSheetImage: false };
+      ? { provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", model: "local-model", host: "localhost:11434", hasKey: false, keyStorage: "encrypted", consentHost: "localhost:11434", sendProjectInfo: false, sendSheetImage: false, basicTools: false }
+      : { provider: null, baseUrl: "", model: "", host: null, hasKey: false, keyStorage: "encrypted", consentHost: null, sendProjectInfo: false, sendSheetImage: false, basicTools: false };
     let n = 0;
     w.__CSLOPE_ASSISTANT__.setTransport({
       getSettings: () => Promise.resolve(settings),
@@ -1781,6 +1781,59 @@ async function scriptedAssistant(ctx: Ctx, ready: boolean) {
       },
     });
   }, ready);
+}
+
+/**
+ * A scripted provider that lowers the main piezometric line by 1 m (or
+ * adds one, if the model has none) and runs the analysis; the run is real.
+ * Its last answer states a wrong F on purpose: the Result box shows the
+ * app's F.
+ */
+async function scriptedAssistantRun(ctx: Ctx) {
+  await ctx.page.evaluate(() => {
+    type Ev = { type: string; [k: string]: unknown };
+    const w = window as unknown as {
+      __CSLOPE_ASSISTANT__: { setTransport: (t: unknown) => void };
+      __CSLOPE_STORE__: { getState: () => { coordinates: [number, number][]; piezometricLine: { lines: { id: string; coordinates: [number, number][] }[] } } };
+    };
+    const settings = { provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", model: "local-model", host: "localhost:11434", hasKey: false, keyStorage: "encrypted", consentHost: "localhost:11434", sendProjectInfo: false, sendSheetImage: false, basicTools: false };
+    let n = 0;
+    w.__CSLOPE_ASSISTANT__.setTransport({
+      getSettings: () => Promise.resolve(settings),
+      stream: (_req: unknown, onEvent: (e: Ev) => void, signal?: AbortSignal) => {
+        const round = n++;
+        const s = w.__CSLOPE_STORE__.getState();
+        const line = s.piezometricLine.lines[0];
+        const xs = s.coordinates.map((c) => c[0]);
+        const ys = s.coordinates.map((c) => c[1]);
+        const y = (Math.min(...ys) + Math.max(...ys)) / 2;
+        const water = line
+          ? { action: "update", id: line.id, points: line.coordinates.map(([x, py]) => [x, py - 1]) }
+          : { action: "add", points: [[Math.min(...xs), y], [Math.max(...xs), y - 1]] };
+        const script: Ev[][] = [
+          [
+            { type: "text", text: "I'll lower the water table by 1 m and run the analysis." },
+            { type: "tool_call", call: { id: "r1", name: "edit_piezometric_lines", input: water } },
+            { type: "tool_call", call: { id: "r2", name: "run_analysis", input: {} } },
+            { type: "stop", reason: "tool_calls" },
+          ],
+          [{ type: "text", text: "Done: the water table is 1 m lower, and the analysis ran. F is in the Result box." }, { type: "stop", reason: "end" }],
+        ];
+        const events = script[round] ?? [{ type: "stop", reason: "end" }];
+        return new Promise((resolve) => {
+          let i = 0;
+          const next = () => {
+            if (signal?.aborted) return resolve({ type: "stop", reason: "cancelled" });
+            const ev = events[i++];
+            onEvent(ev);
+            if (ev.type === "stop" || ev.type === "error") resolve(ev);
+            else setTimeout(next, 30);
+          };
+          setTimeout(next, 30);
+        });
+      },
+    });
+  });
 }
 
 const assistantPanel = (ctx: Ctx) => ctx.page.getByRole("log", { name: "Conversation" }).locator("xpath=..");
@@ -1833,6 +1886,20 @@ const assistantScenes: Scene[] = [
       await sendToAssistant(ctx, "Move the crest 1 m to the right");
       await ctx.page.getByRole("button", { name: "Keep locked" }).waitFor({ timeout: 5000 });
       await ctx.wait(300);
+    },
+  },
+  {
+    id: "assistant-run",
+    title: "Assistant panel: a turn that lowered the water table and ran the analysis (Result box with F from the app)",
+    area: "sidebar",
+    open: async (ctx) => {
+      await scriptedAssistantRun(ctx);
+      await ctx.page.getByRole("button", { name: "Open assistant" }).click();
+      await ctx.page.getByText("Sends to localhost:11434").waitFor({ timeout: 5000 });
+      await sendToAssistant(ctx, "Lower the water table by 1 m and run again");
+      await ctx.page.getByRole("region", { name: "Result" }).waitFor({ timeout: 60000 });
+      await ctx.page.getByRole("button", { name: "Send" }).waitFor({ timeout: 10000 });
+      await ctx.wait(500);
     },
   },
 ];

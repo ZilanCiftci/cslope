@@ -16,17 +16,26 @@ The desktop app is to get an assistant: a chat panel that edits the model, runs 
 - **The conversation** is kept in memory only, never in the project file, so the file format does not change. Turned down: a file per project next to the settings.
 - **Nothing is sent** without a configured provider and a consent that names the host, given once per host. The text shown for the consent:
 
-  > The assistant sends this model (its geometry, materials, water, loads, reinforcement, search settings and options), its results and what you write to {host}. The project information and the sheet as an image are sent only if you turn them on below. File paths, attachments and placed drawings are never sent. Nothing is sent until you write to the assistant.
+  > The assistant sends this model (its name, geometry, materials, water, loads, reinforcement, search settings and options), its results and what you write to {host}. The project information and the sheet as an image are sent only if you turn them on below. File paths, attachments and placed drawings are never sent. Nothing is sent until you write to the assistant.
 
 - **Where the requests are made.** In the app's main process, which holds the key (encrypted by the operating system); the page never sees the key, and its content security policy, which allows no network requests, stays as it is. Turned down: requests from the page (opens the policy and shows the key to the page); an agent SDK (a large dependency tied to one provider); a model shipped with the installer (several GB, and depends on the hardware).
 - **Locks.** The assistant respects locks: its tools do not change, move or remove a locked object, nor one a change would drag along, and it may unlock an object only after the user approves each unlock in the panel (decided by the maintainer 2026-12-21). Turned down: editing locked objects as the property panels do, and never unlocking.
 - **Without a key store** (decided 2026-12-21, issue #227): when the operating system has none (Electron's `safeStorage` is not available, as on some Linux desktops), the key is kept for the session only, in the main process's memory, and the settings screen says so in one sentence. Turned down: refusing to keep the key.
 - **https only, except on this computer** (decided 2026-12-21, issue #227): the base URL of a provider must use https; plain http is accepted only for this computer (localhost, 127.0.0.1, [::1]). A model server on another computer in the local network must therefore use https, so that the key and the model never cross a network unencrypted. Turned down: plain http in the local network.
+- **The model's name in the consent, and the sheet image without the project information** (decided by the maintainer 2026-12-21, issue #229): the consent text names the model's name among what is sent, since the tools send it. The sheet image is drawn with the project information empty (title, client, project number and the other fields of Model properties, and the texts that show them), so that turning on the image does not send what the project information setting keeps back. Turned down: accepting the project information in the image.
 - **Analysis settings.** The assistant changes the method, the slices, partial factors, the search or other options only when asked, and lists every such change. A factor of safety in the panel is taken from the result, never from the model's text.
 - **AI chats outside the app** use the Python library directly, with a skill that describes it (issue #225). Turned down: an MCP server over the library (a subset of the library, and one more program to keep in step).
 - **Not in scope:** the browser version.
 
 The installation page keeps saying that the program needs no internet connection; it gets a sentence on the assistant in the same pull request as the assistant itself, since the documentation describes the app as it is on main.
+
+### 2026-12-21: The analysis tools, the sheet image and the basic tool set (issue #229)
+
+Choices made while building phase 5, for the maintainer to confirm:
+
+- **The basic tool set** is chosen by the user, with a checkbox *Basic tool set* in File › AI assistant, off by default, kept with the other assistant settings in the user data folder (not in a project file). It gives six tools (describe_model, set_material, set_water_line, set_options, run_analysis, get_results) with short descriptions, and the system prompt describes the active model in a few lines of text, renewed with each request. Their inputs are written for strict mode and sent with the function's `strict: true` to OpenAI-compatible endpoints (servers without it ignore it); not to the Anthropic API. Turned down: choosing it from the model's name (no reliable rule) and choosing it by provider (a hosted OpenAI-compatible model needs the full set).
+- **The sheet image** (get_sheet_image) is offered only when *Send the sheet as an image* is on and the basic tool set is off; whether the model takes images is the user's to know (the checkbox says so), since no provider says it reliably. The main process refuses a request that carries an image while the setting is off.
+- **run_analysis** runs the model as Run does, switching to result mode. **duplicate_model** copies the active model without making the copy active (a turn stays on its model); the copy is listed with the changes, and Undo does not remove it. **export_pdf** asks first and saves through the save dialog, where the user chooses the file; no path is sent to the model.
 
 ## Engine
 

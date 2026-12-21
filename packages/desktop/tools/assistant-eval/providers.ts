@@ -110,6 +110,8 @@ export function meteredFetch(inner: FetchLike, meter: UsageMeter, askForUsage = 
 export interface EvalEndpoint {
   provider: AssistantProviderKind;
   config: ProviderConfig;
+  /** The basic tool set for small models (File › AI assistant › Basic tool set). */
+  basicTools?: boolean;
 }
 
 /** What the conversation reads as the settings: this provider, with the consent given for its host. */
@@ -124,6 +126,7 @@ export function settingsView(endpoint: EvalEndpoint): AssistantSettingsView {
     consentHost: endpoint.config.host,
     sendProjectInfo: false,
     sendSheetImage: false,
+    basicTools: !!endpoint.basicTools,
   };
 }
 

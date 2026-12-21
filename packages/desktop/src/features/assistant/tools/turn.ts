@@ -19,10 +19,15 @@
  * user declined. The other calls of the round run in their order meanwhile;
  * a call that needed the pending one (an edit of a locked object) is turned
  * down and the model makes it again after the approval.
+ *
+ * A tool that waits (`waits`: the analysis, the sheet image, the PDF) runs
+ * in `runAsync` and `resolveAsync`, awaited between the calls, outside the
+ * undo step (it does not change the model's data). The conversation uses
+ * those; `run` and `resolve` turn such a call down.
  */
 import { useAppStore } from "../../../store/app-store";
 import { asOneUndoStep } from "../../../store/undo-step";
-import { ASSISTANT_TOOLS, callTool, findTool } from "./registry";
+import { ASSISTANT_TOOLS, callTool, callToolAsync, findTool } from "./registry";
 import { validateInput } from "./schema";
 import type { AssistantTool, ConfirmationRequest, ToolCall, ToolCallResult, ToolResult } from "./types";
 
@@ -56,10 +61,14 @@ export interface TurnRound {
 
 /** The answer of a call as the provider gets it. */
 export function toToolResult(id: string, result: ToolCallResult): ToolResult {
-  const { tool: _tool, ...content } = result;
+  // (the images go beside the JSON; what the panel shows is not sent)
+  const { tool: _tool, images, display: _display, ...content } = result;
   void _tool;
-  return { id, content: JSON.stringify(content), ...(result.ok ? {} : { isError: true }) };
+  void _display;
+  return { id, content: JSON.stringify(content), ...(result.ok ? {} : { isError: true }), ...(images?.length ? { images } : {}) };
 }
+
+const STOPPED = "The user stopped the turn; this call was not run.";
 
 const OTHER_MODEL = "Another model became active since this turn began; nothing was changed. The user can ask again on this model.";
 
@@ -137,6 +146,54 @@ export class AssistantTurn {
       result = callTool(call.name, call.input, useAppStore, this.tools, true);
     });
     return this.round([[id, result!]], []);
+  }
+
+  /**
+   * Runs one round of calls, in order, as `run` does, and awaits each tool
+   * that waits. Aborting `signal` (the user stopped the turn) stops a
+   * waiting tool, and the calls after it are not run.
+   */
+  async runAsync(calls: readonly ToolCall[], signal: AbortSignal): Promise<TurnRound> {
+    const answered: [string, ToolCallResult][] = [];
+    const pending: PendingConfirmation[] = [];
+    for (const call of calls) {
+      if (signal.aborted) {
+        answered.push([call.id, { tool: call.name, ok: false, error: STOPPED, changes: [] }]);
+        continue;
+      }
+      if (!this.onTurnModel()) {
+        answered.push([call.id, { tool: call.name, ok: false, error: OTHER_MODEL, changes: [] }]);
+        continue;
+      }
+      const tool = findTool(call.name, this.tools);
+      if (tool?.confirm) {
+        const asked = this.ask(tool, call);
+        if ("question" in asked) pending.push(asked);
+        else answered.push([call.id, asked]);
+      } else if (tool?.waits) {
+        answered.push([call.id, await callToolAsync(call.name, call.input, useAppStore, { signal }, this.tools)]);
+      } else {
+        this.inTurnStep(() => answered.push([call.id, callTool(call.name, call.input, useAppStore, this.tools)]));
+      }
+    }
+    return this.round(answered, pending);
+  }
+
+  /** The user's answer to a pending call, as `resolve`, awaiting a tool that waits. */
+  async resolveAsync(id: string, approved: boolean, signal: AbortSignal): Promise<TurnRound> {
+    const entry = this.waiting.get(id);
+    const tool = entry && findTool(entry.call.name, this.tools);
+    if (!entry || !approved || !tool?.waits) return this.resolve(id, approved);
+    this.waiting.delete(id);
+    const { call } = entry;
+    if (!this.onTurnModel()) return this.round([[id, { tool: call.name, ok: false, error: OTHER_MODEL, changes: [] }]], []);
+    if (signal.aborted) return this.round([[id, { tool: call.name, ok: false, error: STOPPED, changes: [] }]], []);
+    return this.round([[id, await callToolAsync(call.name, call.input, useAppStore, { signal }, this.tools, true)]], []);
+  }
+
+  /** Whether the turn has an undo step of its own (it changed the model's data). */
+  get hasStep(): boolean {
+    return this.step !== null;
   }
 
   /** Whether Undo now takes back exactly this turn's changes (its step is the latest). */

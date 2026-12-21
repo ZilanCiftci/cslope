@@ -209,11 +209,11 @@ export const createModelsSlice: SliceCreator<ModelsSlice> = (
     get().switchModel(id);
   },
 
-  duplicateModel: (id) => {
+  duplicateModel: (id, options) => {
     const s = get();
     s.saveCurrentModel();
     const source = get().models.find((m) => m.id === id);
-    if (!source) return;
+    if (!source) return undefined;
     const newId = nextId("model");
     const bndIdMap = new Map<string, string>();
     const matIdMap = new Map<string, string>();
@@ -362,7 +362,8 @@ export const createModelsSlice: SliceCreator<ModelsSlice> = (
     else delete copy.locks;
 
     set((st) => ({ models: [...st.models, copy] }));
-    get().switchModel(newId);
+    if (options?.activate !== false) get().switchModel(newId);
+    return newId;
   },
 
   deleteModel: (id) => {

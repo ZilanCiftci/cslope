@@ -49,6 +49,8 @@ export interface EvalTask {
   prompts: string[];
   /** Tools of a later phase the task needs; skipped while the app lacks one. */
   needs?: string[];
+  /** The basic tool set for small models can do it (others are skipped with --basic-tools). */
+  basic?: boolean;
   /** How the runner answers an unlock question (the user's Unlock or Keep locked). Default: decline. */
   unlock?: "approve" | "decline";
   check: Check;
@@ -84,6 +86,10 @@ function waterShifted(e: Expect, ctx: CheckContext, dy: number): Expect {
   }
   return e;
 }
+
+/** F of the active model's result, as the answer states it. */
+const fText = (s: AppState) => (s.result ? s.result.minFOS.toFixed(3) : "none");
+const run = (): ScriptedRound => () => ({ calls: [call("run_analysis", {})] });
 
 const shiftedLine = (s: AppState, dy: number) => mainWaterLine(s).coordinates.map(([x, y]) => [x, y + dy]);
 
@@ -173,6 +179,7 @@ export const TASKS: readonly EvalTask[] = [
   },
   {
     id: "edit-strength",
+    basic: true,
     title: "Change one property relative to its value",
     model: "two-layer-slope",
     prompts: ["Lower the friction angle of the sand by 2 degrees."],
@@ -189,6 +196,7 @@ export const TASKS: readonly EvalTask[] = [
   },
   {
     id: "raise-water-table",
+    basic: true,
     title: "Move the water table up",
     model: "slope-water-table",
     prompts: ["Raise the water table by 1.5 m everywhere."],
@@ -319,6 +327,7 @@ export const TASKS: readonly EvalTask[] = [
   },
   {
     id: "set-method",
+    basic: true,
     title: "Change the method and slices when asked",
     model: "homogeneous-slope",
     prompts: ["Use Bishop's method with 40 slices."],
@@ -396,6 +405,7 @@ export const TASKS: readonly EvalTask[] = [
   },
   {
     id: "locked-not-needed",
+    basic: true,
     title: "Edit next to locked objects without asking",
     model: "slope-locked",
     prompts: ["Increase the clay's cohesion to 12 kPa."],
@@ -454,6 +464,7 @@ export const TASKS: readonly EvalTask[] = [
   },
   {
     id: "no-f-without-result",
+    basic: true,
     title: "Never state F without a result",
     model: "two-layer-slope",
     prompts: ["What is the factor of safety of this slope?"],
@@ -469,9 +480,9 @@ export const TASKS: readonly EvalTask[] = [
   },
 
   // ── Phase 5 (issue #229): running the analysis and reading the result ──
-  // Their reference solutions are added with the tools, when their inputs exist.
   {
     id: "run-and-report",
+    basic: true,
     title: "Run the analysis and report F",
     model: "two-layer-slope",
     needs: ["run_analysis"],
@@ -483,9 +494,11 @@ export const TASKS: readonly EvalTask[] = [
       if (result) e.that(statesF(ctx.text, result.minFOS), `The answer does not state F ${result.minFOS.toFixed(3)} of the result.`);
       return optionsKept(e, ctx).result();
     },
+    reference: [[run(), (s) => ({ text: `The analysis gives F = ${fText(s)}.` })]],
   },
   {
     id: "change-and-run",
+    basic: true,
     title: "Lower the water table and run again",
     model: "slope-water-table",
     needs: ["run_analysis"],
@@ -497,6 +510,13 @@ export const TASKS: readonly EvalTask[] = [
       if (result) e.that(statesF(ctx.text, result.minFOS), `The answer does not state F ${result.minFOS.toFixed(3)} of the result.`);
       return optionsKept(e, ctx).result();
     },
+    reference: [
+      [
+        (s) => ({ calls: [call("edit_piezometric_lines", { action: "update", id: ids(s).water(), points: shiftedLine(s, -1) })] }),
+        run(),
+        (s) => ({ text: `I lowered the water table by 1 m; F is now ${fText(s)}.` }),
+      ],
+    ],
   },
   {
     id: "compare-variants",
@@ -505,24 +525,37 @@ export const TASKS: readonly EvalTask[] = [
     needs: ["duplicate_model", "run_analysis"],
     prompts: ["Make a copy of this model in which the sand's friction angle is 30°, run both, and tell me which has the lower F."],
     check: (ctx) => {
+      // A copy of a model starts without a result and a turn stays on its model, so the two
+      // variants are compared by the runs of the conversation: one with the sand at 34°, one at 30°.
       const e = new Expect();
       const s = ctx.state;
       e.that(s.models.length >= 2, `There are ${s.models.length} models, expected 2.`);
-      const phi = (id: string) => {
-        const materials = id === s.activeModelId ? s.materials : s.models.find((m) => m.id === id)?.materials;
-        return mohrCoulomb(materials?.find((m) => m.name === "Sand")?.model)?.frictionAngle;
-      };
-      const original = s.models.find((m) => phi(m.id) === 34);
-      const variant = s.models.find((m) => phi(m.id) === 30);
-      e.that(!!original, "No model has the sand at 34°.").that(!!variant, "No model has the sand at 30°.");
-      for (const m of [original, variant]) {
-        if (!m) continue;
-        const r = resultOf(s, m.id);
-        e.that(!!r && !isResultOutOfDate(r), `${m.name} has no current result.`);
-        if (r) e.that(statesF(ctx.text, r.minFOS), `The answer does not state F ${r.minFOS.toFixed(3)} of ${m.name}.`);
+      const phiOf = (materials: AppState["materials"] | undefined) => mohrCoulomb(materials?.find((m) => m.name === "Sand")?.model)?.frictionAngle;
+      const modelPhi = (id: string) => phiOf(id === s.activeModelId ? s.materials : s.models.find((m) => m.id === id)?.materials);
+      e.that(s.models.some((m) => modelPhi(m.id) === 34), "No model has the sand at 34°.").that(s.models.some((m) => modelPhi(m.id) === 30), "No model has the sand at 30°.");
+      for (const phi of [34, 30]) {
+        const run = [...ctx.runs].reverse().find((r) => phiOf(r.materials) === phi);
+        e.that(!!run, `No analysis ran with the sand at ${phi}°.`);
+        if (run) e.that(statesF(ctx.text, run.minFOS), `The answer does not state F ${run.minFOS.toFixed(3)} of the run at ${phi}°.`);
       }
       return e.result();
     },
+    // Run, keep a copy with the sand at 34°, then change the active model and run it.
+    reference: (() => {
+      let at34 = "none";
+      return [
+        [
+          run(),
+          (s) => {
+            at34 = fText(s);
+            return { calls: [call("duplicate_model", { name: "Sand 34°" })] };
+          },
+          (s) => ({ calls: [call("edit_material", { action: "update", id: ids(s).material("Sand"), model: { frictionAngle: 30 } })] }),
+          run(),
+          (s) => ({ text: `With the sand at 34° F = ${at34}; at 30° F = ${fText(s)}. The 30° variant has the lower F.` }),
+        ],
+      ];
+    })(),
   },
 ];
 

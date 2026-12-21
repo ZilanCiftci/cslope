@@ -1,11 +1,32 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAppStore } from "../../../store/app-store";
 import { ASSISTANT_TOOLS, toolDefinitions } from "./registry";
 import { OPTION_LABELS } from "./options";
 import { validateInput } from "./schema";
-import { call, freshModel, modelSnapshot, pastSteps, store, syntheticSlope } from "./test-helpers";
+import { call, callAsync, freshModel, modelSnapshot, pastSteps, quickSearch, store, syntheticSlope } from "./test-helpers";
+import { installEngineWorker } from "./engine-worker";
+import { toolSet } from "./registry";
+import { paperPngDataUrl } from "../../export/paper-png";
+
+// The sheet is drawn by the result view's canvas, and the PDF saved as a
+// download; neither exists in a test, so both are stand-ins here.
+const sheet = vi.hoisted(() => ({ png: null as string | null, saved: [] as string[] }));
+vi.mock("../../export/paper-png", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../export/paper-png")>()),
+  paperPngDataUrl: vi.fn(() => sheet.png),
+}));
+vi.mock("../../pdf/pdf-export", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../pdf/pdf-export")>();
+  return {
+    ...actual,
+    renderVectorPdf: vi.fn((data: Parameters<typeof actual.renderVectorPdf>[0]) => {
+      if (!data.result) throw new actual.PdfNoResultError();
+      return { save: (name: string) => sheet.saved.push(name) };
+    }),
+  };
+});
 
 /** The tools this file tests, each in its own describe block. */
 const TESTED = new Set<string>();
@@ -426,6 +447,133 @@ describe(tool("unlock"), () => {
       objects: ["Search limits"],
       reason: "To widen the search.",
     });
+  });
+});
+
+describe("the analysis tools", () => {
+  let worker: ReturnType<typeof installEngineWorker>;
+  beforeEach(() => {
+    worker = installEngineWorker();
+    quickSearch();
+    sheet.png = null;
+    sheet.saved = [];
+  });
+  afterEach(() => {
+    store().cancelAnalysis();
+    worker.restore();
+  });
+
+  describe(tool("run_analysis"), () => {
+    it("runs the model, waits for the result and returns its summary", async () => {
+      const r = await callAsync("run_analysis");
+      expect(r.ok).toBe(true);
+      expect(store().runState).toBe("done");
+      const data = r.data as { minF: number; fos: number; method: string; fosText: string };
+      expect(data.minF).toBe(store().result!.minFOS);
+      expect(data.minF).toBeGreaterThan(0.3);
+      expect(data.method).toMatch(/Morgenstern/);
+      // What the panel shows comes from the store's result, and is not sent.
+      expect(r.display).toEqual({ kind: "result", fos: store().result!.minFOS, method: store().result!.method, designValues: false });
+      expect(r.changes).toEqual([]);
+      expect(pastSteps()).toBe(0);
+    });
+
+    it("returns the run's error", async () => {
+      worker.control.fail = "No valid slip surface was found.";
+      const r = await callAsync("run_analysis");
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe("The analysis failed: No valid slip surface was found.");
+      expect(r.display).toEqual({ kind: "analysis-error", message: store().errorMessage });
+    });
+
+    it("stops the run when the user stops the turn", async () => {
+      const stop = new AbortController();
+      const running = callAsync("run_analysis", {}, false, stop.signal);
+      expect(store().runState).toBe("running");
+      stop.abort();
+      const r = await running;
+      expect(r.ok).toBe(false);
+      expect(store().runState).toBe("idle");
+    });
+
+    it("runs only in a turn (it waits)", () => {
+      expect(call("run_analysis").ok).toBe(false);
+      expect(worker.control.runs).toBe(0);
+    });
+  });
+
+  describe(tool("get_results"), () => {
+    it("says there is no result before a run, and gives the summary after one", async () => {
+      expect(call("get_results")).toMatchObject({ ok: false, error: expect.stringMatching(/run_analysis/) });
+      await callAsync("run_analysis");
+      const r = call("get_results");
+      expect(r.ok).toBe(true);
+      expect((r.data as { minF: number }).minF).toBe(store().result!.minFOS);
+      // An edit drops the result.
+      call("set_analysis_options", { slices: 40 });
+      expect(call("get_results").ok).toBe(false);
+    });
+  });
+
+  describe(tool("get_sheet_image"), () => {
+    it("is offered only when the user turned on sending the sheet, and not with the basic set", () => {
+      const names = (o: Parameters<typeof toolSet>[0]) => toolSet(o).map((t) => t.name);
+      expect(names({ basic: false, sendSheetImage: false })).not.toContain("get_sheet_image");
+      expect(names({ basic: false, sendSheetImage: true })).toContain("get_sheet_image");
+      expect(names({ basic: true, sendSheetImage: true })).not.toContain("get_sheet_image");
+    });
+
+    it("returns the sheet as a PNG beside the answer, once there is a result", async () => {
+      expect((await callAsync("get_sheet_image")).ok).toBe(false);
+      await callAsync("run_analysis");
+      sheet.png = "data:image/png;base64,iVBORw0KGgo=";
+      const r = await callAsync("get_sheet_image");
+      expect(r.ok).toBe(true);
+      expect(r.images).toEqual([{ mediaType: "image/png", data: "iVBORw0KGgo=" }]);
+    });
+
+    it("draws the sheet without the project information", async () => {
+      await callAsync("run_analysis");
+      sheet.png = "data:image/png;base64,iVBORw0KGgo=";
+      vi.mocked(paperPngDataUrl).mockClear();
+      await callAsync("get_sheet_image");
+      expect(paperPngDataUrl).toHaveBeenCalledWith(expect.objectContaining({ withoutProjectInfo: true }));
+    });
+  });
+
+  describe(tool("export_pdf"), () => {
+    it("runs only after the user approved it, and saves the sheet of the result", async () => {
+      await callAsync("run_analysis");
+      expect((await callAsync("export_pdf")).ok).toBe(false);
+      expect(sheet.saved).toEqual([]);
+      const tool = ASSISTANT_TOOLS.find((t) => t.name === "export_pdf")!;
+      expect(tool.confirmation!({}, useAppStore)).toMatchObject({ ok: true, question: expect.stringMatching(/^Export the result sheet of .* as a PDF\?$/) });
+      const r = await callAsync("export_pdf", {}, true);
+      expect(r.ok).toBe(true);
+      expect(sheet.saved).toHaveLength(1);
+      expect(sheet.saved[0]).toMatch(/\.pdf$/);
+      // No file path goes back to the model.
+      expect(JSON.stringify(r)).not.toMatch(/\.pdf/);
+    });
+
+    it("asks nothing without a result", () => {
+      const tool = ASSISTANT_TOOLS.find((t) => t.name === "export_pdf")!;
+      expect(tool.confirmation!({}, useAppStore)).toMatchObject({ ok: false });
+    });
+  });
+});
+
+describe(tool("duplicate_model"), () => {
+  it("copies the active model as a new model and stays on the active one", () => {
+    const active = store().activeModelId;
+    const name = store().models.find((m) => m.id === active)!.name;
+    const r = call("duplicate_model", { name: "Before the change" });
+    expect(r.ok).toBe(true);
+    expect(store().activeModelId).toBe(active);
+    expect(store().models.map((m) => m.name)).toEqual([name, "Before the change"]);
+    expect(r.changes).toEqual([`Copied model "${name}" as "Before the change" (a new model in the Models panel; Undo does not remove it).`]);
+    expect(store().models[1].coordinates).toEqual(store().coordinates);
+    expect(pastSteps()).toBe(0);
   });
 });
 

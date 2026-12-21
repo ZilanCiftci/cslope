@@ -15,7 +15,13 @@ describe("the runner's settings", () => {
     const local = { CSLOPE_EVAL_PROVIDER: "openai-compatible", CSLOPE_EVAL_MODEL: "m" };
     expect(() => readConfig({ ...local, CSLOPE_EVAL_BASE_URL: "http://192.168.1.5:8080/v1" })).toThrow(/https/);
     const c = readConfig({ ...local, CSLOPE_EVAL_BASE_URL: "http://localhost:8080/v1/" });
-    expect(c.endpoint).toEqual({ provider: "openai-compatible", config: { baseUrl: "http://localhost:8080/v1", host: "localhost:8080", model: "m", key: null } });
+    expect(c.endpoint).toEqual({ provider: "openai-compatible", config: { baseUrl: "http://localhost:8080/v1", host: "localhost:8080", model: "m", key: null }, basicTools: false });
+  });
+
+  it("takes --basic-tools for the basic tool set", () => {
+    expect(flagsToEnv(["--basic-tools"])).toEqual({ CSLOPE_EVAL_BASIC_TOOLS: "1" });
+    const local = { CSLOPE_EVAL_PROVIDER: "openai-compatible", CSLOPE_EVAL_MODEL: "m", CSLOPE_EVAL_BASE_URL: "http://localhost:8080/v1" };
+    expect(readConfig({ ...local, CSLOPE_EVAL_BASIC_TOOLS: "1" }).endpoint?.basicTools).toBe(true);
   });
 
   it("reads the key from the variable --key-env names, never from a flag", () => {

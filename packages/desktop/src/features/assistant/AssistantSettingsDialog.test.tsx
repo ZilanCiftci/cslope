@@ -15,6 +15,7 @@ const EMPTY: AssistantSettingsView = {
   consentHost: null,
   sendProjectInfo: false,
   sendSheetImage: false,
+  basicTools: false,
 };
 
 let settings: AssistantSettingsView;
@@ -64,6 +65,8 @@ describe("AI assistant settings", () => {
     await user.type(screen.getByLabelText("Model"), "fixture-model");
     expect(screen.getByText(consentText("localhost:11434"))).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: /Allow sending to localhost:11434/ }));
+    expect(screen.getByRole("checkbox", { name: /Basic tool set/ })).not.toBeChecked();
+    await user.click(screen.getByRole("checkbox", { name: /Basic tool set/ }));
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(bridge.assistantSaveSettings).toHaveBeenCalledWith({
@@ -74,6 +77,7 @@ describe("AI assistant settings", () => {
       consentHost: "localhost:11434",
       sendProjectInfo: false,
       sendSheetImage: false,
+      basicTools: true,
     });
   });
 

@@ -8,7 +8,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
-import { it } from "vitest";
+import { afterAll, beforeAll, it } from "vitest";
+import { installEngineWorker } from "../../src/features/assistant/tools/engine-worker";
 import { readConfig } from "./config";
 import { referenceFetch, runTasks, scriptedEndpoint } from "./harness";
 import { reportName, summarize, toJson, toMarkdown } from "./report";
@@ -21,6 +22,13 @@ function commit(): string | undefined {
     return undefined;
   }
 }
+
+// The analysis runs in this process, one thread (jsdom has no Web Workers).
+let engine: ReturnType<typeof installEngineWorker>;
+beforeAll(() => {
+  engine = installEngineWorker();
+});
+afterAll(() => engine.restore());
 
 it("plays the assistant's evaluation tasks", async () => {
   const config = readConfig(process.env);

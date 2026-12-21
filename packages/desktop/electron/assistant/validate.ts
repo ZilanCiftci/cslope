@@ -4,6 +4,7 @@
  * limits, never whatever the page passes.
  */
 import type {
+  AssistantImage,
   AssistantMessage,
   AssistantStreamRequest,
   AssistantTool,
@@ -28,9 +29,25 @@ function toolCall(v: unknown): AssistantToolCall | null {
   return { id: v.id, name: v.name, input: v.input ?? {} };
 }
 
+/** The most images one tool result carries (get_sheet_image sends one). */
+const MAX_IMAGES = 4;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+function image(v: unknown): AssistantImage | null {
+  if (!isObject(v) || v.mediaType !== "image/png" || typeof v.data !== "string" || !v.data || !BASE64.test(v.data)) return null;
+  return { mediaType: "image/png", data: v.data };
+}
+
 function toolResult(v: unknown): AssistantToolResult | null {
   if (!isObject(v) || !isId(v.id) || typeof v.content !== "string") return null;
-  return { id: v.id, content: v.content, ...(v.isError === true ? { isError: true } : {}) };
+  let images: AssistantImage[] | undefined;
+  if (v.images !== undefined) {
+    if (!Array.isArray(v.images) || v.images.length > MAX_IMAGES) return null;
+    const parsed = v.images.map(image);
+    if (!parsed.every((i) => i)) return null;
+    if (parsed.length) images = parsed as AssistantImage[];
+  }
+  return { id: v.id, content: v.content, ...(v.isError === true ? { isError: true } : {}), ...(images ? { images } : {}) };
 }
 
 function message(v: unknown): AssistantMessage | null {
@@ -52,7 +69,12 @@ function message(v: unknown): AssistantMessage | null {
 function tool(v: unknown): AssistantTool | null {
   if (!isObject(v) || typeof v.name !== "string" || !TOOL_NAME.test(v.name) || typeof v.description !== "string") return null;
   if (!isObject(v.inputSchema) || v.inputSchema.type !== "object") return null;
-  return { name: v.name, description: v.description, inputSchema: v.inputSchema as JsonSchemaObject };
+  return {
+    name: v.name,
+    description: v.description,
+    inputSchema: v.inputSchema as JsonSchemaObject,
+    ...(v.strict === true ? { strict: true } : {}),
+  };
 }
 
 /** The request in the protocol's shape, or null when it is not one. */

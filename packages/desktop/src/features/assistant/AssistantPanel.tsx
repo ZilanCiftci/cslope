@@ -3,7 +3,9 @@
  * window, closed when the app starts, in both modes. The user writes, the
  * answer streams in, a call that needs the user's approval (an unlock) is
  * asked in the conversation, and after a turn that changed the model its
- * changes are listed with an Undo link (one undo step per turn). Nothing is
+ * changes are listed with an Undo link (one undo step per turn). After a
+ * run of the analysis, its F is shown from the app's result (never from the
+ * model's text). Nothing is
  * sent until a provider is set up and the user allowed sending to its host
  * (File › AI assistant). Desktop app only.
  */
@@ -14,6 +16,7 @@ import { PanelHeaderRow } from "../../components/SidePanelChrome";
 import { ExperimentalBadge } from "../../components/ui/ExperimentalBadge";
 import { SECTION_HEADING_TEXT } from "../../components/ui/Section";
 import { useAppStore } from "../../store/app-store";
+import { fosStatusColor } from "../../utils/fos-color";
 import { AssistantSettingsDialog } from "./AssistantSettingsDialog";
 import { readiness, useAssistantStore, type ConversationEntry } from "./conversation";
 
@@ -44,28 +47,61 @@ function ChangeList({ entry }: { entry: Extract<ConversationEntry, { kind: "chan
           <li key={i}>{c}</li>
         ))}
       </ul>
-      <div className="mt-1 text-[11px]">
-        {entry.undone ? (
-          <span role="status" style={MUTED}>
-            Undone.
-          </span>
-        ) : (
-          <button
-            type="button"
-            className={undoable ? "cursor-pointer hover:underline" : "cursor-default"}
-            style={{ color: undoable ? "var(--color-vsc-link)" : "var(--color-vsc-text-muted)" }}
-            aria-disabled={!undoable}
-            title={
-              undoable
-                ? "Undo every change of this answer (one undo step)"
-                : "Later changes come first: undo them with Edit › Undo, or undo this one there."
-            }
-            onClick={() => undoable && undoTurn(entry.id)}
-          >
-            Undo
-          </button>
-        )}
-      </div>
+      {entry.hasStep && (
+        <div className="mt-1 text-[11px]">
+          {entry.undone ? (
+            <span role="status" style={MUTED}>
+              Undone.
+            </span>
+          ) : (
+            <button
+              type="button"
+              className={undoable ? "cursor-pointer hover:underline" : "cursor-default"}
+              style={{ color: undoable ? "var(--color-vsc-link)" : "var(--color-vsc-text-muted)" }}
+              aria-disabled={!undoable}
+              title={
+                undoable
+                  ? "Undo every change of this answer (one undo step)"
+                  : "Later changes come first: undo them with Edit › Undo, or undo this one there."
+              }
+              onClick={() => undoable && undoTurn(entry.id)}
+            >
+              Undo
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** The outcome of a run, from the app's result: F as the status bar shows it, or the run's error. */
+function ResultLine({ entry }: { entry: Extract<ConversationEntry, { kind: "result" }> }) {
+  const d = entry.display;
+  if (d.kind === "analysis-error") {
+    return (
+      <p role="alert" style={{ color: "var(--color-vsc-error)" }}>
+        The analysis failed: {d.message}
+      </p>
+    );
+  }
+  return (
+    <section
+      aria-label="Result"
+      className="rounded px-2 py-1.5"
+      style={{ border: "1px solid var(--color-vsc-border)", background: "var(--color-vsc-surface-tint)" }}
+      title="From the result of the analysis in cSlope, not from the assistant's text"
+    >
+      <h4 className={`${SECTION_HEADING_TEXT} mb-1`} style={MUTED}>
+        Result
+      </h4>
+      <p>
+        {d.designValues ? "Over-design factor (design values)" : "Min F"}{" "}
+        <strong className="tabular-nums" style={{ color: fosStatusColor(d.fos, d.designValues) }}>
+          {d.fos.toFixed(3)}
+        </strong>
+        <span style={MUTED}> · {d.method}</span>
+      </p>
     </section>
   );
 }
@@ -73,8 +109,9 @@ function ChangeList({ entry }: { entry: Extract<ConversationEntry, { kind: "chan
 function Confirmation({ entry }: { entry: Extract<ConversationEntry, { kind: "confirm" }> }) {
   const answer = useAssistantStore((s) => s.answer);
   const unlock = entry.tool === "unlock";
-  const yes = unlock ? "Unlock" : "Allow";
-  const no = unlock ? "Keep locked" : "Decline";
+  const exportPdf = entry.tool === "export_pdf";
+  const yes = unlock ? "Unlock" : exportPdf ? "Export" : "Allow";
+  const no = unlock ? "Keep locked" : exportPdf ? "Cancel" : "Decline";
   return (
     <section
       aria-label={entry.question}
@@ -125,6 +162,8 @@ function Entry({ entry }: { entry: ConversationEntry }) {
       return <Confirmation entry={entry} />;
     case "changes":
       return <ChangeList entry={entry} />;
+    case "result":
+      return <ResultLine entry={entry} />;
     case "notice":
       return entry.tone === "error" ? (
         <p role="alert" style={{ color: "var(--color-vsc-error)" }}>
@@ -223,7 +262,7 @@ export function AssistantPanel({ onCollapse }: { onCollapse: () => void }) {
             )}
           </div>
         ) : entries.length === 0 ? (
-          <p style={MUTED}>Ask for a change to the active model, for example: raise the cohesion of the clay to 12 kPa.</p>
+          <p style={MUTED}>Ask for a change to the active model, for example: lower the water table by 1 m and run the analysis.</p>
         ) : null}
         {entries.map((e) => (
           <Entry key={e.id} entry={e} />
