@@ -16,3 +16,7 @@
 *.woff binary
 *.woff2 binary
 *.ttf binary
+
+# Generated (packages/render builds it): no whitespace checks; the minified
+# libraries in it carry spaces at line ends inside string literals.
+packages/engine-rs/crates/cslope-py/sheet/sheet.js -whitespace linguist-generated=true
