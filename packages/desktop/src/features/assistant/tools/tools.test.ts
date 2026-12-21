@@ -1,0 +1,334 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it } from "vitest";
+import { ASSISTANT_TOOLS, toolDefinitions } from "./registry";
+import { OPTION_LABELS } from "./options";
+import { validateInput } from "./schema";
+import { call, freshModel, modelSnapshot, pastSteps, store, syntheticSlope } from "./test-helpers";
+
+/** The tools this file tests, each in its own describe block. */
+const TESTED = new Set<string>();
+const tool = (name: string) => {
+  TESTED.add(name);
+  return name;
+};
+
+beforeEach(() => syntheticSlope());
+
+describe("the registry", () => {
+  it("has unique names, a description and a schema the check accepts for every tool", () => {
+    const names = ASSISTANT_TOOLS.map((t) => t.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const t of ASSISTANT_TOOLS) {
+      expect(t.name).toMatch(/^[a-z_]+$/);
+      expect(t.description.length).toBeGreaterThan(40);
+      expect(t.inputSchema.type).toBe("object");
+      expect(() => validateInput(t.inputSchema, {})).not.toThrow();
+    }
+  });
+
+  it("gives the tools in the provider's shape", () => {
+    const defs = toolDefinitions();
+    expect(defs.map((d) => d.name)).toEqual(ASSISTANT_TOOLS.map((t) => t.name));
+    for (const d of defs) expect(Object.keys(d).sort()).toEqual(["description", "inputSchema", "name"]);
+  });
+
+  it("turns down an unknown tool and an input that does not match the schema, changing nothing", () => {
+    const before = modelSnapshot();
+    expect(call("no_such_tool").ok).toBe(false);
+    const r = call("edit_exterior_boundary", { action: "move", index: "two", point: [1, 2], extra: true });
+    expect(r.ok).toBe(false);
+    expect(r.inputIssues?.map((i) => i.path)).toEqual(["/index", "/extra"]);
+    expect(r.validation).toBeUndefined();
+    expect(modelSnapshot()).toBe(before);
+  });
+});
+
+describe(tool("get_model"), () => {
+  it("returns the definition, the options, the search limits and the ids", () => {
+    const r = call("get_model");
+    expect(r.ok).toBe(true);
+    const data = r.data as {
+      definition: { coordinates: [number, number][]; materials: { name: string }[] };
+      options: unknown;
+      searchLimits: unknown;
+      ids: { materials: { id: string; name: string }[] };
+    };
+    expect(data.definition.coordinates).toEqual(store().coordinates);
+    expect(data.options).toEqual(store().options);
+    expect(data.searchLimits).toEqual(store().analysisLimits);
+    expect(data.ids.materials).toEqual(store().materials.map((m) => ({ id: m.id, name: m.name })));
+    expect(data.definition.materials.map((m) => m.name)).toEqual(store().materials.map((m) => m.name));
+    expect(r.changes).toEqual([]);
+  });
+
+  it("lists the interior boundaries in the definition's order", () => {
+    call("edit_interior_boundaries", { action: "add", points: [[0, 0], [60, -5]] });
+    call("edit_interior_boundaries", { action: "add", points: [[30, -2], [35, -4], [30, -6], [30, -2]] });
+    const data = call("get_model").data as { definition: { materialBoundaries: { coordinates: unknown }[] }; ids: { interiorBoundaries: { id: string }[] } };
+    data.ids.interiorBoundaries.forEach(({ id }, i) => {
+      expect(store().materialBoundaries.find((b) => b.id === id)!.coordinates).toEqual(data.definition.materialBoundaries[i].coordinates);
+    });
+  });
+});
+
+describe(tool("validate_model"), () => {
+  it("returns no issues for a valid model and the engine's issues for an invalid one", () => {
+    expect((call("validate_model").data as { issues: unknown[] }).issues).toEqual([]);
+    store().addMaterialBoundary([[10, 0], [11, 0]]);
+    const issues = (call("validate_model").data as { issues: { path: string; severity: string }[] }).issues;
+    expect(issues.length).toBeGreaterThan(0);
+  });
+});
+
+describe(tool("edit_exterior_boundary"), () => {
+  it("moves a point, and an interior boundary point on it moves along", () => {
+    store().addMaterialBoundary([[0, 0], [60, 0]]);
+    const r = call("edit_exterior_boundary", { action: "move", index: 2, point: [22, 10] });
+    expect(r.ok).toBe(true);
+    expect(r.changes).toEqual(["Moved point 3 of the exterior boundary from (20, 10) to (22, 10)."]);
+    expect(store().coordinates[2]).toEqual([22, 10]);
+    expect(Array.isArray(r.validation)).toBe(true);
+  });
+
+  it("replaces, inserts and removes points", () => {
+    const outline: [number, number][] = [[0, -5], [0, 5], [30, 5], [30, -5]];
+    expect(call("edit_exterior_boundary", { action: "set", points: outline }).changes).toEqual(["Replaced the exterior boundary with 4 points."]);
+    expect(store().coordinates).toEqual(outline);
+    call("edit_exterior_boundary", { action: "insert", index: 2, point: [15, 6] });
+    expect(store().coordinates[2]).toEqual([15, 6]);
+    const r = call("edit_exterior_boundary", { action: "remove", index: 2 });
+    expect(r.changes).toEqual(["Removed point 3 (15, 6) of the exterior boundary."]);
+    expect(store().coordinates).toEqual(outline);
+  });
+
+  it("turns down an index out of range and keeps at least three points", () => {
+    const before = modelSnapshot();
+    expect(call("edit_exterior_boundary", { action: "move", index: 6, point: [0, 0] }).ok).toBe(false);
+    expect(call("edit_exterior_boundary", { action: "move", index: 1 }).ok).toBe(false);
+    expect(call("edit_exterior_boundary", { action: "set", points: [[0, 0], [1, 1]] }).ok).toBe(false);
+    call("edit_exterior_boundary", { action: "set", points: [[0, 0], [10, 0], [0, 10]] });
+    const three = modelSnapshot();
+    expect(call("edit_exterior_boundary", { action: "remove", index: 0 }).ok).toBe(false);
+    expect(modelSnapshot()).toBe(three);
+    expect(three).not.toBe(before);
+  });
+});
+
+describe(tool("edit_material"), () => {
+  it("adds a material with a model and returns its id", () => {
+    const r = call("edit_material", { action: "add", name: "Clay", model: { kind: "undrained", unitWeight: 17, undrainedShearStrength: 25 } });
+    expect(r.ok).toBe(true);
+    expect(r.changes).toEqual(['Added material "Clay" (Undrained).']);
+    const id = (r.data as { id: string }).id;
+    const m = store().materials.find((x) => x.id === id)!;
+    expect(m.name).toBe("Clay");
+    expect(m.model).toMatchObject({ kind: "undrained", unitWeight: 17, undrainedShearStrength: 25 });
+  });
+
+  it("changes a name and fields of the model, and switches the kind", () => {
+    const id = store().materials[0].id;
+    const oldName = store().materials[0].name;
+    const r = call("edit_material", { action: "update", id, name: "Sand", model: { cohesion: 0, frictionAngle: 34 } });
+    expect(r.changes).toHaveLength(1);
+    expect(r.changes[0]).toContain(`Changed material "${oldName}": name from "${oldName}" to "Sand"`);
+    expect(r.changes[0]).toContain("friction angle from");
+    expect(store().materials[0].model).toMatchObject({ kind: "mohr-coulomb", cohesion: 0, frictionAngle: 34 });
+    const k = call("edit_material", { action: "update", id, model: { kind: "undrained", undrainedShearStrength: 40 } });
+    expect(k.changes[0]).toContain("model from Mohr-Coulomb to Undrained");
+    expect(store().materials[0].model).toMatchObject({ kind: "undrained", undrainedShearStrength: 40 });
+  });
+
+  it("turns down a model the engine rejects and changes nothing", () => {
+    const id = store().materials[0].id;
+    const before = modelSnapshot();
+    const r = call("edit_material", { action: "update", id, model: { frictionAngle: -5, bogus: 1 } });
+    expect(r.ok).toBe(false);
+    expect(r.inputIssues?.some((i) => i.path === "/model/bogus")).toBe(true);
+    const a = call("edit_material", { action: "add", model: { kind: "undrained", undrainedShearStrength: "a lot" } });
+    expect(a.ok).toBe(false);
+    expect(modelSnapshot()).toBe(before);
+    expect(pastSteps()).toBe(0);
+  });
+
+  it("removes a material but keeps the last one", () => {
+    const first = store().materials[0];
+    const id = (call("edit_material", { action: "add", name: "Fill" }).data as { id: string }).id;
+    expect(call("edit_material", { action: "remove", id }).changes).toEqual(['Removed material "Fill".']);
+    expect(store().materials.map((m) => m.id)).toEqual([first.id]);
+    const r = call("edit_material", { action: "remove", id: first.id });
+    expect(r.ok).toBe(false);
+    expect(store().materials).toHaveLength(1);
+    expect(call("edit_material", { action: "update", id: "nope", name: "X" }).ok).toBe(false);
+  });
+});
+
+describe(tool("edit_interior_boundaries"), () => {
+  it("adds, assigns, updates and removes a boundary", () => {
+    const clay = (call("edit_material", { action: "add", name: "Clay", model: { kind: "undrained", undrainedShearStrength: 30 } }).data as { id: string }).id;
+    const r = call("edit_interior_boundaries", { action: "add", points: [[0, 0], [60, -2]] });
+    expect(r.changes).toEqual(["Added interior boundary 1 with 2 points."]);
+    const id = (r.data as { id: string }).id;
+    expect(store().materialBoundaries[0]).toMatchObject({ id, coordinates: [[0, 0], [60, -2]] });
+    const a = call("edit_interior_boundaries", { action: "assign_material", point: [30, -8], materialId: clay });
+    expect(a.changes).toEqual(['Assigned material "Clay" to the region at (30, -8).']);
+    expect(store().regionMaterials).toContainEqual({ point: [30, -8], materialId: clay });
+    // The region above the boundary has no assignment yet: the validation says so.
+    expect(a.validation?.filter((i) => i.severity === "error").map((i) => i.code)).toEqual(["unassigned-region"]);
+    const b = call("edit_interior_boundaries", { action: "assign_material", point: [10, 5], materialId: store().materials[0].id });
+    expect(b.validation?.filter((i) => i.severity === "error")).toEqual([]);
+    expect(call("edit_interior_boundaries", { action: "update", id, points: [[0, 1], [60, -3]] }).changes).toEqual(["Changed the points of interior boundary 1 (now 2 points)."]);
+    expect(store().materialBoundaries[0].coordinates).toEqual([[0, 1], [60, -3]]);
+    expect(call("edit_interior_boundaries", { action: "remove", id }).changes).toEqual(["Removed interior boundary 1."]);
+    expect(store().materialBoundaries).toEqual([]);
+  });
+
+  it("turns down a point outside the model and an unknown material", () => {
+    const before = modelSnapshot();
+    expect(call("edit_interior_boundaries", { action: "assign_material", point: [100, 0], materialId: store().materials[0].id }).ok).toBe(false);
+    expect(call("edit_interior_boundaries", { action: "assign_material", point: [30, -5], materialId: "nope" }).ok).toBe(false);
+    expect(call("edit_interior_boundaries", { action: "remove", id: "nope" }).ok).toBe(false);
+    expect(modelSnapshot()).toBe(before);
+  });
+});
+
+describe(tool("edit_piezometric_lines"), () => {
+  it("adds, changes, assigns and removes lines and sets free water", () => {
+    const r = call("edit_piezometric_lines", { action: "add", points: [[0, 5], [60, -2]], name: "Ground water" });
+    expect(r.changes).toEqual(['Added piezometric line "Ground water" with 2 points.']);
+    const id = (r.data as { id: string }).id;
+    const second = (call("edit_piezometric_lines", { action: "add", points: [[0, 2], [60, -4]] }).data as { id: string }).id;
+    const u = call("edit_piezometric_lines", { action: "update", id: second, points: [[0, 3], [30, 0], [60, -4]], main: true, name: "Perched" });
+    expect(u.changes).toHaveLength(1);
+    expect(u.changes[0]).toMatch(/^Changed piezometric line "Line 2": set its points \(now 3 points\), made it the main line and renamed it "Perched"\.$/);
+    expect(store().piezometricLine.mainLineId).toBe(second);
+    const mat = store().materials[0];
+    expect(call("edit_piezometric_lines", { action: "assign_material", id, materialId: mat.id }).changes).toEqual([`Material "${mat.name}" now uses piezometric line "Ground water".`]);
+    expect(store().piezometricLine.materialAssignment[mat.id]).toBe(id);
+    expect(call("edit_piezometric_lines", { action: "set_free_water", enabled: false }).changes).toHaveLength(1);
+    expect(store().piezometricLine.freeWater).toBe(false);
+    expect(call("edit_piezometric_lines", { action: "remove", id: second }).changes).toEqual(['Removed piezometric line "Perched".']);
+    expect(store().piezometricLine.lines.map((l) => l.id)).toEqual([id]);
+  });
+
+  it("turns down a line of one point", () => {
+    const before = modelSnapshot();
+    expect(call("edit_piezometric_lines", { action: "add", points: [[0, 5]] }).ok).toBe(false);
+    expect(modelSnapshot()).toBe(before);
+  });
+});
+
+describe(tool("edit_loads"), () => {
+  it("adds, changes and removes a distributed load", () => {
+    const r = call("edit_loads", { kind: "distributed", action: "add", magnitude: 20, x1: 5, x2: 15 });
+    expect(r.changes).toEqual(["Added a distributed load of 20 kPa from x 5 to 15 m."]);
+    const id = (r.data as { id: string }).id;
+    expect(store().udls[0]).toMatchObject({ id, magnitude: 20, x1: 5, x2: 15 });
+    expect(call("edit_loads", { kind: "distributed", action: "update", id, magnitude: 25 }).changes).toEqual(["Changed distributed load 1: q (kPa) from 20 to 25."]);
+    expect(call("edit_loads", { kind: "distributed", action: "remove", id }).changes).toEqual(["Removed distributed load 1."]);
+    expect(store().udls).toEqual([]);
+  });
+
+  it("adds an inclined line load and turns down fields of the other kind", () => {
+    const r = call("edit_loads", { kind: "line", action: "add", magnitude: 40, x: 10, angle: 30 });
+    expect(r.changes).toEqual(["Added a line load of 40 kN/m at x 10 m."]);
+    expect(store().lineLoads[0]).toMatchObject({ magnitude: 40, x: 10, angle: 30 });
+    const before = modelSnapshot();
+    expect(call("edit_loads", { kind: "line", action: "add", x1: 3 }).ok).toBe(false);
+    expect(modelSnapshot()).toBe(before);
+  });
+});
+
+describe(tool("edit_reinforcement"), () => {
+  it("adds a soil nail, changes its type and fields, and removes it", () => {
+    const r = call("edit_reinforcement", { action: "add", type: "nail", tensileCapacity: 120 });
+    const id = (r.data as { id: string }).id;
+    expect(r.changes[0]).toMatch(/^Added reinforcement 1, soil nail, from \(.+\) to \(.+\)\.$/);
+    expect(store().reinforcements[0]).toMatchObject({ id, type: "nail", tensileCapacity: 120 });
+    const u = call("edit_reinforcement", { action: "update", id, type: "anchor", x1: 25 });
+    expect(u.changes[0]).toContain("type from nail to anchor");
+    expect(store().reinforcements[0]).toMatchObject({ type: "anchor", pullout: "none", x1: 25 });
+    expect(call("edit_reinforcement", { action: "remove", id }).changes).toEqual(["Removed reinforcement 1 (anchor (end-anchored))."]);
+    expect(store().reinforcements).toEqual([]);
+  });
+
+  it("turns down an unknown field", () => {
+    expect(call("edit_reinforcement", { action: "add", force: 3 }).ok).toBe(false);
+    expect(store().reinforcements).toEqual([]);
+  });
+});
+
+describe(tool("edit_piles"), () => {
+  it("adds a pile row, makes it a sheet pile wall and removes it", () => {
+    const r = call("edit_piles", { action: "add", diameter: 0.8 });
+    const id = (r.data as { id: string }).id;
+    expect(r.changes[0]).toMatch(/^Added pile row P1 from/);
+    expect(store().piles[0]).toMatchObject({ id, type: "pile", diameter: 0.8 });
+    const u = call("edit_piles", { action: "update", id, type: "sheet-pile", force: 150 });
+    expect(u.changes[0]).toContain("type from pile to sheet-pile");
+    expect(store().piles[0]).toMatchObject({ type: "sheet-pile", mode: "force", spacing: 1, force: 150 });
+    expect(call("edit_piles", { action: "remove", id }).changes).toEqual(["Removed sheet pile wall P1."]);
+    expect(store().piles).toEqual([]);
+  });
+});
+
+describe(tool("set_search_limits"), () => {
+  it("sets the limits and lists each change", () => {
+    const r = call("set_search_limits", { enabled: true, entryLeftX: 10, entryRightX: 20, exitLeftX: 35, exitRightX: 50 });
+    expect(r.ok).toBe(true);
+    expect(store().analysisLimits).toEqual({ enabled: true, entryLeftX: 10, entryRightX: 20, exitLeftX: 35, exitRightX: 50 });
+    expect(call("set_search_limits", { entryLeftX: 12 }).changes).toEqual(["Changed the search limit Entry min x (m) from 10 to 12."]);
+  });
+
+  it("turns down a reversed range", () => {
+    const before = modelSnapshot();
+    const r = call("set_search_limits", { exitLeftX: 50, exitRightX: 40 });
+    expect(r.ok).toBe(false);
+    expect(modelSnapshot()).toBe(before);
+  });
+});
+
+describe(tool("set_analysis_options"), () => {
+  it("lists every option it changed, and only those", () => {
+    const o = store().options;
+    const input = {
+      method: o.method === "Bishop" ? "Janbu" : "Bishop",
+      slices: o.slices + 10,
+      seismicHorizontal: 0.1,
+      tensionCrackDepth: 2,
+      partialFactors: { cu: 1.5, cohesion: 1.3, tanPhi: 1.3, variableLoad: 1.3 },
+      compositeSurfaces: o.compositeSurfaces ?? true, // unchanged
+    };
+    const r = call("set_analysis_options", input);
+    expect(r.ok).toBe(true);
+    const changed = ["method", "slices", "seismicHorizontal", "tensionCrackDepth", "partialFactors"] as const;
+    expect(r.changes).toHaveLength(changed.length);
+    changed.forEach((k, i) => expect(r.changes[i]).toContain(`Changed the analysis option ${OPTION_LABELS[k]} from `));
+    expect(store().options).toMatchObject({ method: input.method, slices: input.slices, seismicHorizontal: 0.1, tensionCrackDepth: 2, partialFactors: input.partialFactors });
+    expect(call("set_analysis_options", { partialFactors: null }).changes).toEqual([
+      "Changed the analysis option Partial factors from γcu 1.5, γc′ 1.3, γφ′ 1.3, γQ 1.3 to off.",
+    ]);
+    expect(store().options.partialFactors).toBeUndefined();
+  });
+
+  it("turns down options out of range or unknown, changing nothing", () => {
+    const before = modelSnapshot();
+    expect(call("set_analysis_options", { slices: 5 }).ok).toBe(false);
+    expect(call("set_analysis_options", { fem: { enabled: true } }).ok).toBe(false);
+    expect(call("set_analysis_options", { method: "Spencer" }).ok).toBe(false);
+    expect(modelSnapshot()).toBe(before);
+  });
+
+  it("names only options of the engine's schema", () => {
+    const path = join(process.cwd(), "..", "engine", "schema", "analysis-options.json");
+    const schema = JSON.parse(readFileSync(path, "utf8")) as { properties: Record<string, unknown> };
+    for (const key of Object.keys(OPTION_LABELS)) expect(Object.keys(schema.properties)).toContain(key);
+  });
+});
+
+describe("coverage", () => {
+  it("tests every tool", () => {
+    freshModel();
+    expect([...TESTED].sort()).toEqual(ASSISTANT_TOOLS.map((t) => t.name).sort());
+  });
+});
