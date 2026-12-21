@@ -1,0 +1,17 @@
+{
+  "name": "Slope with water table",
+  "description": "Synthetic: the two-layer slope with a water table at 6 m under the crest, falling to −1 m at the toe; free water on.",
+  "definition": {
+    "coordinates": [[0, -10], [0, 10], [20, 10], [40, 0], [60, 0], [60, -10]],
+    "materials": [
+      { "name": "Clay", "model": { "kind": "mohr-coulomb", "unitWeight": 18, "cohesion": 10, "frictionAngle": 24 } },
+      { "name": "Sand", "model": { "kind": "mohr-coulomb", "unitWeight": 20, "cohesion": 0, "frictionAngle": 34 } }
+    ],
+    "materialBoundaries": [{ "coordinates": [[0, 2], [60, -4]] }],
+    "regionAssignments": [
+      { "point": [10, 6], "materialName": "Clay" },
+      { "point": [30, -8], "materialName": "Sand" }
+    ],
+    "waterTable": { "mode": "custom", "value": [[0, 6], [20, 6], [40, -1], [60, -1]], "freeWater": true }
+  }
+}
