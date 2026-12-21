@@ -222,6 +222,40 @@ describe("FHWA pullout tables (FHWA-NHI-10-025, Appendix E)", () => {
   }
 });
 
+describe("FHWA GEC 7 (Lazarte et al. 2015), Appendix C: nail forces of the design example", () => {
+  // 25 ft wall, five nails 18 ft long at 15°, 5 ft apart both ways, in lb
+  // and ft. Allowable values as the example enters them: bond π·qu·DDH / 2.0
+  // (qu = 14.5 psi, 6 in. hole), tendon 0.60 in² × 75 ksi / 1.8, headed
+  // studs 47.1 kip / 2.0 (Tables C.1 and C.3, pp. 305–307, 313).
+  const bond = (Math.PI * 14.5 * 144 * 0.5) / 2.0;
+  const tendon = 45000 / 1.8;
+  const cos = Math.cos((15 * Math.PI) / 180);
+  const sin = Math.sin((15 * Math.PI) / 180);
+  const heads = [22, 17, 12, 7, 2];
+  // Table C.5, p. 309: the nail force and the distance from the head to the slip surface.
+  const table: [kip: number, lfail: number][] = [[3.2, 16.1], [7.2, 13.6], [12.5, 10.4], [19.0, 6.4], [24.7, 2.4]];
+  const slope = buildSlope({
+    ...layered([[-50, 0], [0, 0], [0, 25], [50, 25]], -15, [{ name: "Silty sand", topY: null, model: mc(100, 32, 125) }]),
+    reinforcements: heads.map((y) => ({
+      x1: 0, y1: y, x2: 18 * cos, y2: y - 18 * sin,
+      tensileCapacity: tendon, end1Capacity: 47100 / 2.0, spacing: 5,
+      pullout: { kind: "bond" as const, strength: bond },
+    })),
+  });
+  const kip = (i: number) => envelopeAt(slope.reinforcementEnvelopes[i], table[i][1]) / 1000;
+
+  it("pullout governs the four upper nails: the table's forces", () => {
+    // The table prints 0.1 kip and the distance to 0.1 ft (0.08 kip at this bond).
+    for (let i = 0; i < 4; i++) expect(Math.abs(kip(i) - table[i][0])).toBeLessThan(0.05 + 0.05 * (bond / 1000) + 1e-9);
+  });
+
+  it("the tendon governs the lowest nail", () => {
+    // The table gives 24.7 kip where the example's own tendon values give 45 / 1.8 = 25.0.
+    expect(kip(4)).toBeCloseTo(tendon / 1000, 9);
+    expect(Math.abs(kip(4) / table[4][0] - 1)).toBeLessThan(0.015);
+  });
+});
+
 describe("Vertical steps (walls) in the geometry and the water table", () => {
   it("a water table entered right to left keeps its vertical step", () => {
     const slope = buildSlope({

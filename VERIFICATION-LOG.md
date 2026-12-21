@@ -108,11 +108,44 @@ The script compares the regenerated verification table with the committed one an
 | 2026-12-15 | serde_json 1.0.157 and serde 1.0.230 (RUSTSEC-2026-0650); engine rebuilt | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.948 → 0.948 | 1.533 → 1.533 | 573 s (4 workers, load 3.9 at start) |
 | 2026-12-20 | Engine dependencies: sha2 0.11.3, ryu-js 1.0.4, zip 9.9.0 (cslope-project); the product WebAssembly is byte for byte the same | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.948 → 0.948 | 1.533 → 1.533 | 380 s (4 workers, load 0.0 at start) |
 | 2026-12-20 | Version 0.2.0: the workspace version in the engine build (no change to the analysis) | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.948 → 0.948 | 1.533 → 1.533 | 517 s (4 workers, load 3.6 at start) |
+| 2026-12-21 | Two reinforcement problems added (V106a, V106b: Duncan, Wright & Brandon fig. 8.1); comments on the pile method corrected | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.948 → 0.949 | 1.533 → 1.529 | 535 s (4 workers, load 2.3 at start) |
 <!-- summary-end -->
 
 ## Entries
 
 <!-- entries -->
+
+### 2026-12-21: Two reinforcement problems added (V106a, V106b: Duncan, Wright & Brandon fig. 8.1); comments on the pile method corrected
+
+Compared with fce01679. Errors are relative to the reference, in percent. Verification run time: 535 s (4 workers, load 2.3 at start).
+
+**Against other programs (midpoint of their range):** 0 moved (0 closer to the reference, 0 further).
+
+| Result | Reference | Before | After | Error before | Error after |
+|---|---|---|---|---|---|
+| **Mean error (n = 301)** | | | | -0.199 % | -0.199 % |
+| **Mean absolute error** | | | | 0.315 % | 0.315 % |
+| **RMS error** | | | | 0.454 % | 0.454 % |
+| **Largest error** | | | | 2.009 % | 2.009 % |
+
+**Against the papers:** 0 moved (0 closer to the reference, 0 further).
+
+| Result | Reference | Before | After | Error before | Error after |
+|---|---|---|---|---|---|
+| **Mean error (n = 125)** | | | | -0.133 % | -0.115 % |
+| **Mean absolute error** | | | | 0.948 % | 0.949 % |
+| **RMS error** | | | | 1.533 % | 1.529 % |
+| **Largest error** | | | | 6.591 % | 6.591 % |
+
+**Finite elements against their references (FE, finite differences, limit analysis, theory):** 0 moved (0 closer to the reference, 0 further).
+
+| Result | Reference | Before | After | Error before | Error after |
+|---|---|---|---|---|---|
+| **Mean error (n = 34)** | | | | -0.273 % | -0.273 % |
+| **Mean absolute error** | | | | 2.016 % | 2.016 % |
+| **RMS error** | | | | 2.734 % | 2.734 % |
+| **Largest error** | | | | 6.325 % | 6.325 % |
+
 
 ### 2026-12-20: Version 0.2.0: the workspace version in the engine build (no change to the analysis)
 

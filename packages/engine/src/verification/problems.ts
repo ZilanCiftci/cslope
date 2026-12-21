@@ -1147,6 +1147,38 @@ export const PROBLEMS: RawCase[] = [
     ],
   },
   {
+    id: "V106a",
+    title: "Duncan, Wright & Brandon fig. 8.1, reinforcement force not divided by F (method A)",
+    reference: "Duncan, Wright & Brandon (2014), Soil Strength and Slope Stability, 2nd ed., §8.2, fig. 8.1, p. 160.",
+    surface: "search",
+    units: "SI",
+    description: "The book's check problem for how a program applies a reinforcement force: a 20 ft slope at 2 vertical on 1 horizontal in clay (c = 500 psf, φ = 0, γ = 100 pcf) on a firm layer at toe level, with a horizontal force of 10 000 lb/ft at mid-height, here as an active force (the allowable force, not divided by F); circular search. Converted to SI.",
+    definition: {"materials":[{"name":"Clay","model":{"kind":"undrained","unitWeight":15.70875,"undrainedShearStrength":23.94013}},{"name":"Firm layer","model":{"kind":"undrained","unitWeight":15.70875,"undrainedShearStrength":2394.013}}],"coordinates":[[-9.144,-3.048],[-9.144,0],[0,0],[3.048,6.096],[18.288,6.096],[18.288,-3.048]],"materialBoundaries":[{"coordinates":[[-9.144,0],[18.288,0]],"materialName":""}],"regionAssignments":[{"point":[9.144,5.7912],"materialName":"Clay"},{"point":[9.144,-1.524],"materialName":"Firm layer"}],"reinforcements":[{"x1":1.524,"y1":3.048,"x2":18.288,"y2":3.048,"tensileCapacity":145.93903,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"active"}]},
+    checks: [
+      {"method":"Bishop","label":"Bishop simplified","published":2.19,"publishedBy":"Duncan, Wright & Brandon"},
+    ],
+    publicNote: "The book gives 2.19 for a force that is not divided by the factor of safety and 1.72 for one that is (V106b), with circles tangent to the firm layer, and expects slight deviations with the number of slices and the search.",
+    notes: [
+      "F = soil resisting moment / (overturning moment − reinforcement moment), the book's eq. 8.1. A moment balance by hand over circles tangent to the firm layer that reach the crest gives 2.21 (centre 2.75 ft from the toe, R = 20 ft) and 1.275 without the force; cSlope 2.231 and 1.275.",
+      "The firm layer is a material of 50 000 psf. With the model's bottom at toe level instead, the search does not reach the critical circle (2.334); on the circle itself the factor is the same (2.232).",
+    ],
+  },
+  {
+    id: "V106b",
+    title: "Duncan, Wright & Brandon fig. 8.1, reinforcement force divided by F (method B)",
+    reference: "Duncan, Wright & Brandon (2014), Soil Strength and Slope Stability, 2nd ed., §8.2, fig. 8.1, p. 160.",
+    surface: "search",
+    units: "SI",
+    description: "As V106a with the force as a passive force (the ultimate force, divided by F); circular search.",
+    definition: {"materials":[{"name":"Clay","model":{"kind":"undrained","unitWeight":15.70875,"undrainedShearStrength":23.94013}},{"name":"Firm layer","model":{"kind":"undrained","unitWeight":15.70875,"undrainedShearStrength":2394.013}}],"coordinates":[[-9.144,-3.048],[-9.144,0],[0,0],[3.048,6.096],[18.288,6.096],[18.288,-3.048]],"materialBoundaries":[{"coordinates":[[-9.144,0],[18.288,0]],"materialName":""}],"regionAssignments":[{"point":[9.144,5.7912],"materialName":"Clay"},{"point":[9.144,-1.524],"materialName":"Firm layer"}],"reinforcements":[{"x1":1.524,"y1":3.048,"x2":18.288,"y2":3.048,"tensileCapacity":145.93903,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive"}]},
+    checks: [
+      {"method":"Bishop","label":"Bishop simplified","published":1.72,"publishedBy":"Duncan, Wright & Brandon"},
+    ],
+    notes: [
+      "F = (soil resisting moment + reinforcement moment) / overturning moment, the book's eq. 8.3. The moment balance by hand gives 1.723 (centre 1.5 ft from the toe, R = 24.5 ft); cSlope 1.725.",
+    ],
+  },
+  {
     id: "V036a",
     title: "Embankment on an undrained foundation, cz = 0 (D&W fig. 15.9)",
     reference: "Duncan & Wright, Soil Strength and Slope Stability, fig. 15.9.",

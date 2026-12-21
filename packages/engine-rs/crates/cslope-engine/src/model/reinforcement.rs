@@ -707,8 +707,16 @@ pub fn pile_force_direction(p: &Pile, tx: f64, ty: f64) -> [f64; 2] {
 
 /// Ito & Matsui (1975) coefficients of the lateral pressure on a pile,
 /// p(z) = c·A1 + γ·z·A2, for clear spacing D1, diameter D and friction
-/// angle φ. The φ = 0 solution (their Eq. 23) is a lower bound for every φ:
-/// the c-φ expressions dip below it at small φ, which is unphysical.
+/// angle φ (their Eq. 13; Eq. 23 for φ = 0). The φ = 0 values are kept as
+/// a lower bound for every φ, cSlope's own choice: the cohesion term of
+/// Eq. 13 falls below that of Eq. 23 where the opening is more than about
+/// 0.9 of the centre spacing (by 0.5 % at 0.90, 5 % at 0.95), which is
+/// unphysical.
+///
+/// The solution holds over a limited range of spacings (Poulos 1995, p.
+/// 811). Against finite element limit analysis of a weightless soil it
+/// gives too small a force at wide spacings and too large a force at close
+/// spacings, more so the higher φ is (Ukritchon & Keawsawasvong 2017).
 #[allow(non_snake_case)]
 pub fn ito_matsui_coefficients(D1: f64, D: f64, phi_deg: f64) -> [f64; 2] {
     let S = D1 + D;
@@ -823,8 +831,10 @@ pub fn build_pile_profile(slope: &Slope, p: &Pile) -> Result<Option<PileProfile>
                     ito_matsui_coefficients(d1, d, (js::math::atan(ds.tan_phi) * 180.0) / PI);
                 // The overburden term is the effective vertical stress σ′v = γz − u
                 // of the soil squeezed between the piles: Ito & Matsui (1975) with
-                // effective parameters, γ′ below the water table as in Poulos
-                // (1995) and Hassiotis et al. (1997). The pore pressure itself acts
+                // effective parameters. Their paper has no water and writes γz;
+                // the effective stress is cSlope's reading of it, as the limiting
+                // pressure on a pile in sand is taken from the effective overburden
+                // (Poulos 1995, eq. 11, after Broms 1964). The pore pressure itself acts
                 // on both faces of the pile and gives it no net force. An undrained
                 // strength is a total-stress parameter, so there the overburden is
                 // the total vertical stress (Ito & Matsui's φ = 0 case).

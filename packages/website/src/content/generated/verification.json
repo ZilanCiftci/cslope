@@ -1,10 +1,10 @@
 {
  "summary": {
-  "problems": 187,
-  "results": 397,
-  "publishedValues": 243,
-  "problemsWithPublished": 148,
-  "literatureProblems": 177,
+  "problems": 189,
+  "results": 399,
+  "publishedValues": 245,
+  "problemsWithPublished": 150,
+  "literatureProblems": 179,
   "reliabilityQuantities": 26
  },
  "problems": [
@@ -2369,6 +2369,57 @@
       "min": 1.324,
       "max": 1.324
      }
+    }
+   ]
+  },
+  {
+   "id": "V106a",
+   "title": "Duncan, Wright & Brandon fig. 8.1, reinforcement force not divided by F (method A)",
+   "reference": "Duncan, Wright & Brandon (2014), Soil Strength and Slope Stability, 2nd ed., §8.2, fig. 8.1, p. 160.",
+   "literature": true,
+   "commercial": false,
+   "surface": "search",
+   "units": "SI",
+   "published": [
+    {
+     "value": 2.19,
+     "source": "Duncan, Wright & Brandon",
+     "method": "Bishop simplified",
+     "analysis": "Bishop simplified",
+     "computed": 2.2305
+    }
+   ],
+   "results": [
+    {
+     "method": "Bishop simplified",
+     "computed": 2.2305,
+     "programs": null
+    }
+   ],
+   "note": "The book gives 2.19 for a force that is not divided by the factor of safety and 1.72 for one that is (V106b), with circles tangent to the firm layer, and expects slight deviations with the number of slices and the search."
+  },
+  {
+   "id": "V106b",
+   "title": "Duncan, Wright & Brandon fig. 8.1, reinforcement force divided by F (method B)",
+   "reference": "Duncan, Wright & Brandon (2014), Soil Strength and Slope Stability, 2nd ed., §8.2, fig. 8.1, p. 160.",
+   "literature": true,
+   "commercial": false,
+   "surface": "search",
+   "units": "SI",
+   "published": [
+    {
+     "value": 1.72,
+     "source": "Duncan, Wright & Brandon",
+     "method": "Bishop simplified",
+     "analysis": "Bishop simplified",
+     "computed": 1.7236
+    }
+   ],
+   "results": [
+    {
+     "method": "Bishop simplified",
+     "computed": 1.7236,
+     "programs": null
     }
    ]
   },

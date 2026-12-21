@@ -28,7 +28,7 @@ fn errors(issues: &[Issue]) -> Vec<&Issue> {
 fn verification_definitions_have_no_errors() {
     let g = golden();
     let cases = g["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 187);
+    assert_eq!(cases.len(), 189);
     let mut warnings: BTreeMap<String, usize> = BTreeMap::new();
     let mut bad = Vec::new();
     for c in cases {
