@@ -12,7 +12,7 @@ import { pdfUnderlays } from "../../drawings/pdf-underlay";
 import { buildExportFilename, renderVectorPdf, PdfNoResultError } from "../../pdf/pdf-export";
 import { sheetHasUnderlays, sheetPdfData } from "../../pdf/sheet-pdf";
 import { defineTool, reject } from "./model-view";
-import type { ToolOutcome } from "./types";
+import type { AssistantTool, ToolOutcome } from "./types";
 
 /** The PNG's scale: 1.5 × the 800 px layout, about 1200 px wide (what a model reads well). */
 export const SHEET_IMAGE_SCALE = 1.5;
@@ -35,35 +35,43 @@ async function withResultView(ready: () => boolean, signal: AbortSignal): Promis
 
 const NO_RESULT = "There is no result to show on the sheet: call run_analysis first.";
 
-export const getSheetImageTool = defineTool<Record<string, never>>({
-  name: "get_sheet_image",
-  description:
-    "Returns the result sheet of the active model as an image (PNG), as Export PNG draws it: the model, the critical " +
-    "surface with F, and the sheet's tables and texts, with the project information and placed drawings left out. Use it to check how the result looks; read numbers from " +
-    "get_results, not from the image. Needs a result (run_analysis).",
-  inputSchema: { type: "object", properties: {}, additionalProperties: false },
-  mutates: false,
-  waits: true,
-  run: async (_input, store, { signal }): Promise<ToolOutcome> => {
-    const s = store.getState();
-    if (!s.result || s.runState === "running") return reject(NO_RESULT);
-    let png: string | null = null;
-    // Without the project information and the placed drawings: the assistant sends neither (DECISIONS.md, AI assistant).
-    const drawn = await withResultView(
-      () => (png = paperPngDataUrl({ scale: SHEET_IMAGE_SCALE, withoutProjectInfo: true, withoutDrawings: true })) !== null,
-      signal,
-    );
-    if (signal.aborted) return reject("The user stopped the turn.");
-    const prefix = "data:image/png;base64,";
-    if (!drawn || !png || !(png as string).startsWith(prefix)) return reject("The sheet could not be drawn; try again in the result view.");
-    return {
-      ok: true,
-      data: { image: "The sheet is attached as an image.", ...(isResultOutOfDate(s.result) ? { outOfDate: true } : {}) },
-      changes: [],
-      images: [{ mediaType: "image/png", data: (png as string).slice(prefix.length) }],
-    };
-  },
-});
+/**
+ * get_sheet_image. The placed drawings are never on the image; the project
+ * information only with `withProjectInfo` (the user turned on "Send the
+ * project information"; DECISIONS.md, AI assistant).
+ */
+function sheetImageTool(withProjectInfo: boolean): AssistantTool {
+  return defineTool<Record<string, never>>({
+    name: "get_sheet_image",
+    description:
+      "Returns the result sheet of the active model as an image (PNG), as Export PNG draws it: the model, the critical " +
+      `surface with F, and the sheet's tables and texts, with ${withProjectInfo ? "" : "the project information and "}placed drawings left out. Use it to check how the result looks; read numbers from ` +
+      "get_results, not from the image. Needs a result (run_analysis).",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    mutates: false,
+    waits: true,
+    run: async (_input, store, { signal }): Promise<ToolOutcome> => {
+      const s = store.getState();
+      if (!s.result || s.runState === "running") return reject(NO_RESULT);
+      let png: string | null = null;
+      const drawn = await withResultView(
+        () => (png = paperPngDataUrl({ scale: SHEET_IMAGE_SCALE, withoutProjectInfo: !withProjectInfo, withoutDrawings: true })) !== null,
+        signal,
+      );
+      if (signal.aborted) return reject("The user stopped the turn.");
+      const prefix = "data:image/png;base64,";
+      if (!drawn || !png || !(png as string).startsWith(prefix)) return reject("The sheet could not be drawn; try again in the result view.");
+      return {
+        ok: true,
+        data: { image: "The sheet is attached as an image.", ...(isResultOutOfDate(s.result) ? { outOfDate: true } : {}) },
+        changes: [],
+        images: [{ mediaType: "image/png", data: (png as string).slice(prefix.length) }],
+      };
+    },
+  });
+}
+export const getSheetImageTool = sheetImageTool(false);
+export const getSheetImageWithProjectInfoTool = sheetImageTool(true);
 
 export const exportPdfTool = defineTool<Record<string, never>>({
   name: "export_pdf",

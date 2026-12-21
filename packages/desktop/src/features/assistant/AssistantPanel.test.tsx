@@ -319,6 +319,19 @@ describe("the Assistant panel", () => {
     expect(requests[1].messages.at(-1)).toMatchObject({ role: "tool", results: [{ id: "toolu_odd", isError: true }] });
   });
 
+  it.each([
+    [false, "keeps the project information back"],
+    [true, "sends the project information with the model"],
+  ])("with Send the project information %s, %s", async (sendProjectInfo) => {
+    store().setProjectInfo({ title: "Road embankment", client: "A synthetic client" });
+    const { requests } = await openPanel([answer("", [call("get_model")]), answer("Read it.")], { ...READY_SETTINGS, sendProjectInfo });
+    await say("Read the model");
+    await turnEnded();
+    const sent = JSON.stringify(requests);
+    expect(sent.includes("Road embankment")).toBe(sendProjectInfo);
+    expect(sent.includes("A synthetic client")).toBe(sendProjectInfo);
+  });
+
   it("says when the assistant ended its answer without a word", async () => {
     await openPanel([{ events: [{ type: "stop", reason: "end" }] }]);
     await say("Hi");

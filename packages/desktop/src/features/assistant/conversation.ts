@@ -213,7 +213,7 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
     const signal = run.controller.signal;
     const settings = get().settings;
     const basic = !!settings?.basicTools;
-    const offered = toolSet({ basic, sendSheetImage: !!settings?.sendSheetImage });
+    const offered = toolSet({ basic, sendSheetImage: !!settings?.sendSheetImage, sendProjectInfo: !!settings?.sendProjectInfo });
     const turn = new AssistantTurn(offered);
     const userText = notes.length ? `${notes.join(" ")}\n\n${text}` : text;
     notes = [];
