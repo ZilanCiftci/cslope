@@ -74,6 +74,12 @@ const EXPECTED: Record<string, [Kind, string]> = {
   openAboutLink: ["send", "help:openAboutLink"],
   openDocumentation: ["send", "help:openDocumentation"],
   toggleDevTools: ["send", "dev:toggle-devtools"],
+  assistantGetSettings: ["invoke", "assistant:getSettings"],
+  assistantSaveSettings: ["invoke", "assistant:saveSettings"],
+  assistantRemoveKey: ["invoke", "assistant:removeKey"],
+  assistantStream: ["send", "assistant:stream"],
+  assistantCancel: ["send", "assistant:cancel"],
+  onAssistantEvent: ["on", "assistant:event"],
 };
 
 const DIALOG_OPENERS = [

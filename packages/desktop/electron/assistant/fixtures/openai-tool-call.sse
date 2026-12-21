@@ -1,0 +1,17 @@
+data: {"id":"chatcmpl-fixture1","object":"chat.completion.chunk","created":1766300000,"model":"fixture-model","choices":[{"index":0,"delta":{"role":"assistant","content":""},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture1","object":"chat.completion.chunk","created":1766300000,"model":"fixture-model","choices":[{"index":0,"delta":{"content":"I'll raise"},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture1","object":"chat.completion.chunk","created":1766300000,"model":"fixture-model","choices":[{"index":0,"delta":{"content":" the cohesion of Clay."},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture1","object":"chat.completion.chunk","created":1766300000,"model":"fixture-model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_fixture_01","type":"function","function":{"name":"set_material","arguments":""}}]},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture1","object":"chat.completion.chunk","created":1766300000,"model":"fixture-model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"name\": \"Cl"}}]},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture1","object":"chat.completion.chunk","created":1766300000,"model":"fixture-model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"ay\", \"cohesion\": 12.5}"}}]},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture1","object":"chat.completion.chunk","created":1766300000,"model":"fixture-model","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_fixture_02","type":"function","function":{"name":"run_analysis","arguments":"{}"}}]},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture1","object":"chat.completion.chunk","created":1766300000,"model":"fixture-model","choices":[{"index":0,"delta":{},"logprobs":null,"finish_reason":"tool_calls"}]}
+
+data: [DONE]

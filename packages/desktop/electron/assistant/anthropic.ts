@@ -1,0 +1,182 @@
+/**
+ * The Anthropic Messages API, streamed (POST {base}/messages with
+ * "stream": true). Wire format from the provider's documentation
+ * (platform.claude.com/docs: "Streaming messages", "Define tools",
+ * "Handle tool calls"), read 2026-12-21:
+ *
+ * - headers x-api-key and anthropic-version; tools as {name, description,
+ *   input_schema}; a tool call is a `tool_use` block {id, name, input} in
+ *   the assistant's content; its result a `tool_result` block {tool_use_id,
+ *   content, is_error} first in the next user message.
+ * - the stream: message_start, then per content block content_block_start,
+ *   content_block_delta (text_delta, or input_json_delta with partial JSON
+ *   of a tool_use input) and content_block_stop; message_delta carries the
+ *   stop_reason; message_stop ends it. ping and unknown events are
+ *   ignored; an `error` event ends the answer with an error.
+ */
+import type {
+  AssistantMessage,
+  AssistantStopReason,
+  AssistantTool,
+} from "../../src/features/assistant/protocol";
+import { readSse } from "./sse";
+import {
+  endedEarly,
+  parseToolInput,
+  postForStream,
+  unreadable,
+  type AssistantProvider,
+  type FetchLike,
+  type ProviderConfig,
+} from "./provider";
+
+/** The API version the requests are written for (the documentation's examples). */
+export const ANTHROPIC_VERSION = "2026-10-21";
+/** The longest answer asked for, in tokens (the API requires a limit). */
+export const ANTHROPIC_MAX_TOKENS = 8192;
+
+type Block =
+  | { type: "text"; text: string }
+  | { type: "tool_use"; id: string; name: string; input: unknown }
+  | { type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean };
+
+interface WireMessage {
+  role: "user" | "assistant";
+  content: Block[];
+}
+
+/**
+ * The conversation in the API's form. Tool results are a user message;
+ * one that follows them (the user's next text) joins it, after the
+ * results, as the API requires.
+ */
+export function toAnthropicMessages(messages: AssistantMessage[]): WireMessage[] {
+  const out: WireMessage[] = [];
+  const push = (role: WireMessage["role"], blocks: Block[]) => {
+    if (!blocks.length) return;
+    const last = out[out.length - 1];
+    if (last && last.role === role) last.content.push(...blocks);
+    else out.push({ role, content: blocks });
+  };
+  for (const m of messages) {
+    if (m.role === "user") push("user", [{ type: "text", text: m.text }]);
+    else if (m.role === "assistant") {
+      push("assistant", [
+        ...(m.text ? [{ type: "text" as const, text: m.text }] : []),
+        ...m.toolCalls.map((c) => ({ type: "tool_use" as const, id: c.id, name: c.name, input: c.input ?? {} })),
+      ]);
+    } else {
+      push(
+        "user",
+        m.results.map((r) => ({
+          type: "tool_result" as const,
+          tool_use_id: r.id,
+          content: r.content,
+          ...(r.isError ? { is_error: true } : {}),
+        })),
+      );
+    }
+  }
+  return out;
+}
+
+export function anthropicRequestBody(config: ProviderConfig, messages: AssistantMessage[], tools: AssistantTool[], system?: string) {
+  return {
+    model: config.model,
+    max_tokens: ANTHROPIC_MAX_TOKENS,
+    ...(system ? { system } : {}),
+    messages: toAnthropicMessages(messages),
+    ...(tools.length
+      ? { tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema })) }
+      : {}),
+    stream: true,
+  };
+}
+
+function stopReason(reason: unknown): AssistantStopReason {
+  if (reason === "end_turn" || reason === "stop_sequence") return "end";
+  if (reason === "tool_use") return "tool_calls";
+  if (reason === "max_tokens") return "max_tokens";
+  return "other";
+}
+
+interface StreamData {
+  type?: string;
+  index?: number;
+  content_block?: { type?: string; id?: unknown; name?: unknown };
+  delta?: { type?: string; text?: unknown; partial_json?: unknown; stop_reason?: unknown };
+  error?: { type?: unknown; message?: unknown };
+}
+
+export function anthropicProvider(config: ProviderConfig, fetchFn: FetchLike): AssistantProvider {
+  return {
+    async *stream(messages, tools, signal, system) {
+      const opened = await postForStream(
+        fetchFn,
+        `${config.baseUrl}/messages`,
+        { "x-api-key": config.key ?? "", "anthropic-version": ANTHROPIC_VERSION },
+        anthropicRequestBody(config, messages, tools, system),
+        config.host,
+        signal,
+      );
+      if ("error" in opened) {
+        yield opened.error;
+        return;
+      }
+      const toolBlocks = new Map<number, { id: string; name: string; json: string }>();
+      let reason: AssistantStopReason | null = null;
+      for await (const sse of readSse(opened.response.body!)) {
+        let data: StreamData;
+        try {
+          data = JSON.parse(sse.data) as StreamData;
+        } catch {
+          yield unreadable(config.host);
+          return;
+        }
+        const type = data.type ?? sse.event;
+        if (type === "content_block_start" && data.content_block?.type === "tool_use") {
+          const { id, name } = data.content_block;
+          if (typeof id !== "string" || typeof name !== "string" || typeof data.index !== "number") {
+            yield unreadable(config.host);
+            return;
+          }
+          toolBlocks.set(data.index, { id, name, json: "" });
+        } else if (type === "content_block_delta") {
+          if (data.delta?.type === "text_delta" && typeof data.delta.text === "string") {
+            if (data.delta.text) yield { type: "text", text: data.delta.text };
+          } else if (data.delta?.type === "input_json_delta" && typeof data.delta.partial_json === "string") {
+            const block = typeof data.index === "number" ? toolBlocks.get(data.index) : undefined;
+            if (block) block.json += data.delta.partial_json;
+          }
+        } else if (type === "content_block_stop" && typeof data.index === "number") {
+          const block = toolBlocks.get(data.index);
+          if (!block) continue;
+          toolBlocks.delete(data.index);
+          const parsed = parseToolInput(block.json);
+          if (!parsed.ok) {
+            yield unreadable(config.host);
+            return;
+          }
+          yield { type: "tool_call", call: { id: block.id, name: block.name, input: parsed.input } };
+        } else if (type === "message_delta" && data.delta && "stop_reason" in data.delta && data.delta.stop_reason != null) {
+          reason = stopReason(data.delta.stop_reason);
+        } else if (type === "message_stop") {
+          yield { type: "stop", reason: reason ?? "other" };
+          return;
+        } else if (type === "error") {
+          const kind = typeof data.error?.type === "string" ? data.error.type : "";
+          yield {
+            type: "error",
+            message:
+              kind === "overloaded_error"
+                ? `${config.host} is overloaded. Try again in a moment.`
+                : `${config.host} stopped the answer with an error${kind ? ` (${kind})` : ""}. Try again.`,
+          };
+          return;
+        }
+        // ping, message_start and events added later: nothing to do.
+      }
+      yield endedEarly(config.host);
+    },
+  };
+}

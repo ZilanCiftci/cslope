@@ -22,6 +22,13 @@ import type {
 import type { SensitivityCommand, SensitivityWindowState } from "./features/sensitivity/window-sync";
 import type { ReliabilityCommand, ReliabilityWindowState } from "./features/reliability/window-sync";
 import type { DrawingAssetPayload, DrawingCommand, DrawingWindowState } from "./features/drawings/window-sync";
+import type {
+  AssistantSettingsResult,
+  AssistantSettingsUpdate,
+  AssistantSettingsView,
+  AssistantStreamEvent,
+  AssistantStreamRequest,
+} from "./features/assistant/protocol";
 
 interface MaterialAssignmentStatePayload {
   coordinates: [number, number][];
@@ -171,6 +178,17 @@ declare global {
       /** Open the online documentation in the default browser. */
       openDocumentation: (page?: string) => void;
       toggleDevTools: () => void;
+      // The AI assistant (features/assistant/client.ts wraps these)
+      /** The assistant's settings, never the key (only whether one is set). */
+      assistantGetSettings: () => Promise<AssistantSettingsView>;
+      assistantSaveSettings: (update: AssistantSettingsUpdate) => Promise<AssistantSettingsResult>;
+      assistantRemoveKey: () => Promise<AssistantSettingsView>;
+      /** Ask for an answer; its events arrive on onAssistantEvent under `id`. */
+      assistantStream: (start: { id: string; request: AssistantStreamRequest }) => void;
+      assistantCancel: (id: string) => void;
+      onAssistantEvent: (
+        listener: (event: unknown, id: string, streamEvent: AssistantStreamEvent) => void,
+      ) => () => void;
       // Materials dialog sync
       requestMaterialsState: () => void;
       sendMaterialsState: (state: MaterialsStatePayload) => void;

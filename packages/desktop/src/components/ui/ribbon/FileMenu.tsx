@@ -30,9 +30,11 @@ import {
   SaveAnonymizedIcon,
   SaveAsIcon,
   SaveIcon,
+  SettingsIcon,
 } from "../../icons/ribbon";
 import { SummaryDialog } from "../SummaryDialog";
 import { AnonymizeDialog } from "../../../features/project/AnonymizeDialog";
+import { AssistantSettingsDialog } from "../../../features/assistant/AssistantSettingsDialog";
 import { projectSnapshot } from "../../../features/project/saveAnonymized";
 import type { ProjectFile } from "../../../store/persistence";
 
@@ -64,6 +66,8 @@ export function FileMenu({
   const [summary, setSummary] = useState<{ title: string; text: string } | null>(null);
   // File > Save as anonymized: the project it anonymizes, while its dialog is open.
   const [anonymizing, setAnonymizing] = useState<ProjectFile | null>(null);
+  // File > AI assistant (desktop app only): its settings dialog is open.
+  const [assistantSettingsOpen, setAssistantSettingsOpen] = useState(false);
   const failure = (what: string, err: unknown) =>
     // The title says what failed; the text says why.
     setSummary({ title: `${what} failed`, text: err instanceof Error ? err.message : String(err) });
@@ -259,6 +263,12 @@ export function FileMenu({
                 <RibbonGroup label="">
                   <RibbonStack>
                     <RibbonSmallButton
+                      icon={<SettingsIcon {...SMALL_ICON} />}
+                      label="AI assistant"
+                      title="Settings of the experimental AI assistant: provider, model, key and what is sent"
+                      onClick={() => setAssistantSettingsOpen(true)}
+                    />
+                    <RibbonSmallButton
                       icon={<ExitIcon {...SMALL_ICON} />}
                       label="Exit"
                       onClick={() => window.cslope.close()}
@@ -280,6 +290,7 @@ export function FileMenu({
       />
 
       {anonymizing && <AnonymizeDialog snapshot={anonymizing} fileName={fileName} onClose={() => setAnonymizing(null)} />}
+      {assistantSettingsOpen && <AssistantSettingsDialog onClose={() => setAssistantSettingsOpen(false)} />}
       {summary && <SummaryDialog title={summary.title} text={summary.text} onClose={() => setSummary(null)} />}
     </div>
   );

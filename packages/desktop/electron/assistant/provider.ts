@@ -1,0 +1,140 @@
+/**
+ * The assistant's providers: one interface, `stream(messages, tools,
+ * signal)`, over plain fetch (no SDK). The adapters (anthropic.ts,
+ * openai-compatible.ts) turn the shared protocol into a provider's wire
+ * format and its streamed answer back into AssistantStreamEvents.
+ */
+import type {
+  AssistantMessage,
+  AssistantStreamEvent,
+  AssistantTool,
+} from "../../src/features/assistant/protocol";
+
+/** fetch, or a scripted stand-in in tests. */
+export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+
+export interface ProviderConfig {
+  /** The endpoint's base URL, without a trailing "/". */
+  baseUrl: string;
+  /** Its host, the only one requests may go to. */
+  host: string;
+  model: string;
+  /** null: no key (a local server may need none). */
+  key: string | null;
+}
+
+export interface AssistantProvider {
+  /**
+   * Send the conversation and stream the answer: text, complete tool calls,
+   * and then one "stop" or "error". An abort of `signal` rejects with the
+   * AbortError of fetch (the caller reports the cancel).
+   */
+  stream(
+    messages: AssistantMessage[],
+    tools: AssistantTool[],
+    signal: AbortSignal,
+    system?: string,
+  ): AsyncGenerator<AssistantStreamEvent>;
+}
+
+/**
+ * fetch limited to one host: any other URL is refused before a request
+ * leaves. Redirects are refused too (a redirect would carry the key's
+ * header to wherever it points).
+ */
+export function hostGuardedFetch(fetchFn: FetchLike, host: string): FetchLike {
+  return (url, init) => {
+    let target: URL;
+    try {
+      target = new URL(url);
+    } catch {
+      return Promise.reject(new Error("Invalid request address."));
+    }
+    if (target.host !== host) return Promise.reject(new Error(`Requests may go only to ${host}.`));
+    return fetchFn(url, { ...init, redirect: "error" });
+  };
+}
+
+export function isAbort(err: unknown, signal: AbortSignal): boolean {
+  return signal.aborted || (err instanceof Error && err.name === "AbortError");
+}
+
+/** The provider's own message in an error body ({"error": {"message": …}}), shortened; "" if none. */
+function bodyMessage(body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: unknown } | string; message?: unknown };
+    const msg =
+      typeof parsed.error === "object" && typeof parsed.error?.message === "string"
+        ? parsed.error.message
+        : typeof parsed.error === "string"
+          ? parsed.error
+          : typeof parsed.message === "string"
+            ? parsed.message
+            : "";
+    const oneLine = msg.replace(/\s+/g, " ").trim().replace(/\.$/, "");
+    return oneLine.length > 160 ? `${oneLine.slice(0, 159)}…` : oneLine;
+  } catch {
+    return "";
+  }
+}
+
+/** One sentence for an HTTP error answer, saying what to do. */
+export async function httpErrorMessage(response: Response, host: string): Promise<string> {
+  const status = response.status;
+  if (status === 401 || status === 403) return `${host} did not accept the key. Check the key in the AI assistant settings.`;
+  if (status === 404) return `${host} has no such endpoint or model. Check the base URL and the model name.`;
+  if (status === 429) return `${host} is limiting requests. Wait a moment and try again.`;
+  if (status >= 500) return `${host} could not answer (HTTP ${status}). Try again later.`;
+  const detail = bodyMessage(await response.text().catch(() => ""));
+  return `${host} refused the request (HTTP ${status}${detail ? `: ${detail}` : ""}). Check the model name and the settings.`;
+}
+
+/**
+ * POST a JSON body and return the streaming response, or an error event
+ * when the host cannot be reached or answers with an error. An abort
+ * rethrows.
+ */
+export async function postForStream(
+  fetchFn: FetchLike,
+  url: string,
+  headers: Record<string, string>,
+  body: unknown,
+  host: string,
+  signal: AbortSignal,
+): Promise<{ response: Response } | { error: AssistantStreamEvent }> {
+  let response: Response;
+  try {
+    response = await fetchFn(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "text/event-stream", ...headers },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    if (isAbort(err, signal)) throw err;
+    return { error: { type: "error", message: `Could not reach ${host}. Check the address and the network connection.` } };
+  }
+  if (!response.ok) return { error: { type: "error", message: await httpErrorMessage(response, host) } };
+  if (!response.body) return { error: { type: "error", message: `${host} sent an empty answer. Try again.` } };
+  return { response };
+}
+
+/** The input of a tool call from its streamed JSON text ("" is no input). */
+export function parseToolInput(json: string): { ok: true; input: unknown } | { ok: false } {
+  if (json.trim() === "") return { ok: true, input: {} };
+  try {
+    return { ok: true, input: JSON.parse(json) as unknown };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export const endedEarly = (host: string): AssistantStreamEvent => ({
+  type: "error",
+  message: `The connection to ${host} ended before the answer was complete. Try again.`,
+});
+
+export const unreadable = (host: string): AssistantStreamEvent => ({
+  type: "error",
+  message: `${host} sent an answer cSlope could not read. Check that the endpoint and the model are right.`,
+});

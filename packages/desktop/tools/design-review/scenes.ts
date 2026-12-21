@@ -1663,6 +1663,33 @@ const dialogs: Scene[] = [
     },
   },
   {
+    id: "dlg-assistant-settings",
+    title: "AI assistant settings (File › AI assistant)",
+    area: "dialogs",
+    open: async (ctx) => {
+      await ctx.tab("File");
+      await ctx.click("AI assistant");
+      const dialog = ctx.page.getByRole("dialog", { name: "AI assistant" });
+      await dialog.getByRole("group", { name: "Provider" }).waitFor({ timeout: 10_000 });
+      return { focus: dialog };
+    },
+  },
+  {
+    id: "dlg-assistant-settings-local",
+    title: "AI assistant settings, an OpenAI-compatible server on this computer (not saved)",
+    area: "dialogs",
+    open: async (ctx) => {
+      await ctx.tab("File");
+      await ctx.click("AI assistant");
+      const dialog = ctx.page.getByRole("dialog", { name: "AI assistant" });
+      await dialog.getByRole("button", { name: "OpenAI-compatible" }).click();
+      await dialog.getByLabel("Base URL", { exact: true }).fill("http://localhost:11434/v1");
+      await dialog.getByLabel("Model", { exact: true }).fill("local-model");
+      await dialog.getByRole("checkbox", { name: /Allow sending to localhost:11434/ }).check();
+      return { focus: dialog };
+    },
+  },
+  {
     id: "dlg-confirm-delete-model",
     title: "Delete model confirmation (window.confirm, recorded as text)",
     area: "dialogs",

@@ -1,0 +1,9 @@
+data: {"id":"chatcmpl-fixture2","object":"chat.completion.chunk","created":1766300001,"model":"fixture-model","choices":[{"index":0,"delta":{"role":"assistant","content":""},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture2","object":"chat.completion.chunk","created":1766300001,"model":"fixture-model","choices":[{"index":0,"delta":{"content":"F is 1.32"},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture2","object":"chat.completion.chunk","created":1766300001,"model":"fixture-model","choices":[{"index":0,"delta":{"content":" by Morgenstern-Price."},"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture2","object":"chat.completion.chunk","created":1766300001,"model":"fixture-model","choices":[{"index":0,"delta":{},"logprobs":null,"finish_reason":"stop"}]}
+
+data: [DONE]

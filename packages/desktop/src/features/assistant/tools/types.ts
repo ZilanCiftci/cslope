@@ -7,6 +7,7 @@
  * writing state directly). `mutates` says whether it changes the model;
  * the turn runner (turn.ts) makes all changes of one turn one undo step.
  */
+import type { AssistantToolCall, AssistantToolResult } from "../protocol";
 import type { ValidationIssue } from "@cslope/engine";
 import type { AppState } from "../../../store/types";
 import type { InputIssue, JsonSchema } from "./schema";
@@ -92,24 +93,11 @@ export interface ToolCallResult {
   validation?: ValidationIssue[];
 }
 
-/**
- * One call a language model asked for: the same shape as the tool call in
- * ../protocol.ts (phase 3), which this local type stands in for until the
- * two are merged.
- */
-export interface ToolCall {
-  id: string;
-  name: string;
-  input: unknown;
-}
+/** One call a language model asked for (the shared protocol of the assistant). */
+export type ToolCall = AssistantToolCall;
 
 /**
  * The answer to a call as it goes back to the provider: `content` is the
- * `ToolCallResult` (without `tool`) as JSON; the same shape as the tool
- * result in ../protocol.ts.
+ * `ToolCallResult` (without `tool`) as JSON (the shared protocol of the assistant).
  */
-export interface ToolResult {
-  id: string;
-  content: string;
-  isError?: boolean;
-}
+export type ToolResult = AssistantToolResult;
