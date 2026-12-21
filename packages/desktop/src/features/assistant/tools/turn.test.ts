@@ -200,6 +200,52 @@ describe("the turn runner", () => {
       expect(store().locks.boundaries).toEqual([id]);
     });
 
+    it("runs nothing of a round whose calls share an id, so a yes cannot be taken for another call", () => {
+      const id = lockedBoundary();
+      const before = modelSnapshot();
+      const turn = new AssistantTurn();
+      const shared = "call-shared";
+      const r = turn.run([
+        { id: shared, name: "set_analysis_options", input: { slices: 45 } },
+        { id: shared, name: "unlock", input: { objects: [{ kind: "interior_boundary", id }], reason: "x" } },
+      ]);
+      expect(r.pending).toEqual([]);
+      expect(r.details.map((d) => d.ok)).toEqual([false, false]);
+      expect(r.details[0].error).toMatch(/the same id/);
+      expect(modelSnapshot()).toBe(before);
+      expect(pastSteps()).toBe(0);
+    });
+
+    it("refuses a round that uses the id of a question still waiting", () => {
+      const id = lockedBoundary();
+      const turn = new AssistantTurn();
+      const call = unlock(id);
+      expect(turn.run([call]).pending).toHaveLength(1);
+      const before = modelSnapshot();
+      const r = turn.run([{ id: call.id, name: "set_analysis_options", input: { slices: 45 } }]);
+      expect(r.details[0].ok).toBe(false);
+      expect(modelSnapshot()).toBe(before);
+      // The question still waits, and still unlocks what it named.
+      expect(turn.pending).toHaveLength(1);
+      expect(turn.resolve(call.id, true).changes).toEqual(["Unlocked Material boundary 1."]);
+    });
+
+    it("does not act on a yes when the model changed while the question waited", () => {
+      const id = lockedBoundary();
+      const turn = new AssistantTurn();
+      const call = unlock(id);
+      expect(turn.run([call]).pending[0].question).toBe("Unlock Material boundary 1?");
+      // The user removes the boundary before answering: the yes named an object that is gone.
+      store().setObjectLocked({ type: "boundary", id }, false);
+      store().removeMaterialBoundary(id);
+      const before = modelSnapshot();
+      const answer = turn.resolve(call.id, true);
+      expect(answer.results[0].isError).toBe(true);
+      expect(JSON.parse(answer.results[0].content).error).toMatch(/changed while the question waited/);
+      expect(answer.changes).toEqual([]);
+      expect(modelSnapshot()).toBe(before);
+    });
+
     it("answers at once an unlock of objects that are not locked", () => {
       const r = runTurn([c("unlock", { objects: [{ kind: "exterior_boundary" }], reason: "x" })]);
       expect(r.pending).toEqual([]);

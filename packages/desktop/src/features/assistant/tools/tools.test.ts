@@ -7,7 +7,7 @@ import { OPTION_LABELS } from "./options";
 import { validateInput } from "./schema";
 import { call, callAsync, freshModel, modelSnapshot, pastSteps, quickSearch, store, syntheticSlope } from "./test-helpers";
 import { installEngineWorker } from "./engine-worker";
-import { toolSet } from "./registry";
+import { callTool, callToolAsync, toolSet } from "./registry";
 import { paperPngDataUrl } from "../../export/paper-png";
 
 // The sheet is drawn by the result view's canvas, and the PDF saved as a
@@ -515,6 +515,43 @@ describe("the analysis tools", () => {
     });
   });
 
+  describe("the project information", () => {
+    const fill = () => store().setProjectInfo({ title: "Road embankment", client: "A synthetic client", projectNumber: "S-1" });
+    const modelOf = (o: Parameters<typeof toolSet>[0]) => callTool("get_model", {}, useAppStore, toolSet(o));
+
+    it("is not in get_model, nor named by it, unless the user turned on sending it", () => {
+      fill();
+      for (const o of [{ basic: false, sendSheetImage: false }, { basic: false, sendSheetImage: true, sendProjectInfo: false }]) {
+        const r = modelOf(o);
+        expect(r.ok).toBe(true);
+        expect(JSON.stringify(r)).not.toMatch(/Road embankment|A synthetic client|S-1|projectInformation/);
+        expect(toolSet(o).find((x) => x.name === "get_model")!.description).not.toMatch(/projectInformation/);
+      }
+    });
+
+    it("is in get_model when turned on: the texts that are filled in, not the sheet's size", () => {
+      fill();
+      const on = { basic: false, sendSheetImage: false, sendProjectInfo: true };
+      const r = modelOf(on);
+      expect((r.data as { projectInformation: Record<string, string> }).projectInformation).toEqual({
+        ...Object.fromEntries(Object.entries(store().projectInfo).filter(([, v]) => typeof v === "string" && v.trim() !== "")),
+        title: "Road embankment",
+        client: "A synthetic client",
+        projectNumber: "S-1",
+      });
+      expect(JSON.stringify(r)).not.toMatch(/canvasWidth/);
+      expect(toolSet(on).find((x) => x.name === "get_model")!.description).toMatch(/projectInformation/);
+      expect(toolSet(on).map((x) => x.name)).toEqual(toolSet({ basic: false, sendSheetImage: false }).map((x) => x.name));
+    });
+
+    it("is never sent with the basic tool set", () => {
+      fill();
+      const basic = toolSet({ basic: true, sendSheetImage: false, sendProjectInfo: true });
+      const r = callTool("describe_model", {}, useAppStore, basic);
+      expect(JSON.stringify(r)).not.toMatch(/Road embankment|A synthetic client/);
+    });
+  });
+
   describe(tool("get_sheet_image"), () => {
     it("is offered only when the user turned on sending the sheet, and not with the basic set", () => {
       const names = (o: Parameters<typeof toolSet>[0]) => toolSet(o).map((t) => t.name);
@@ -538,6 +575,24 @@ describe("the analysis tools", () => {
       vi.mocked(paperPngDataUrl).mockClear();
       await callAsync("get_sheet_image");
       expect(paperPngDataUrl).toHaveBeenCalledWith(expect.objectContaining({ withoutProjectInfo: true }));
+    });
+
+    it("shows the project information on the image only when the user turned on sending it", async () => {
+      await callAsync("run_analysis");
+      sheet.png = "data:image/png;base64,iVBORw0KGgo=";
+      vi.mocked(paperPngDataUrl).mockClear();
+      const withInfo = toolSet({ basic: false, sendSheetImage: true, sendProjectInfo: true });
+      const r = await callToolAsync("get_sheet_image", {}, useAppStore, { signal: new AbortController().signal }, withInfo);
+      expect(r.ok).toBe(true);
+      expect(paperPngDataUrl).toHaveBeenCalledWith(expect.objectContaining({ withoutProjectInfo: false, withoutDrawings: true }));
+    });
+
+    it("draws the sheet without placed drawings (they are never sent)", async () => {
+      await callAsync("run_analysis");
+      sheet.png = "data:image/png;base64,iVBORw0KGgo=";
+      vi.mocked(paperPngDataUrl).mockClear();
+      await callAsync("get_sheet_image");
+      expect(paperPngDataUrl).toHaveBeenCalledWith(expect.objectContaining({ withoutDrawings: true }));
     });
   });
 

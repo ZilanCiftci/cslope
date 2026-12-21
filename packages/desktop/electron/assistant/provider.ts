@@ -64,6 +64,35 @@ export function isAbort(err: unknown, signal: AbortSignal): boolean {
   return signal.aborted || (err instanceof Error && err.name === "AbortError");
 }
 
+/**
+ * The text of a response's body, read up to `maxBytes`; null when it is
+ * longer (the rest is not read) or cannot be read. A host cannot make the
+ * app hold more than that of an error answer or a list of models.
+ */
+export async function readBodyText(response: Response, maxBytes: number): Promise<string | null> {
+  const reader = (response.body as ReadableStream<Uint8Array> | null)?.getReader();
+  if (!reader) return response.text().then((t) => (t.length > maxBytes ? null : t), () => null);
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytes = 0;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return text + decoder.decode();
+      const value: Uint8Array = chunk.value;
+      bytes += value.byteLength;
+      if (bytes > maxBytes) return null;
+      text += decoder.decode(value, { stream: true });
+    }
+  } catch {
+    return null;
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+}
+/** An error answer is a sentence or two of JSON. */
+const MAX_ERROR_BODY_BYTES = 64_000;
+
 /** The provider's own message in an error body ({"error": {"message": …}}), shortened; "" if none. */
 function bodyMessage(body: string): string {
   try {
@@ -90,7 +119,7 @@ export async function httpErrorMessage(response: Response, host: string): Promis
   if (status === 404) return `${host} has no such endpoint or model. Check the base URL and the model name.`;
   if (status === 429) return `${host} is limiting requests. Wait a moment and try again.`;
   if (status >= 500) return `${host} could not answer (HTTP ${status}). Try again later.`;
-  const detail = bodyMessage(await response.text().catch(() => ""));
+  const detail = bodyMessage((await readBodyText(response, MAX_ERROR_BODY_BYTES)) ?? "");
   return `${host} refused the request (HTTP ${status}${detail ? `: ${detail}` : ""}). Check the model name and the settings.`;
 }
 

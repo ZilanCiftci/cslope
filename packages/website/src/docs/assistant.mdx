@@ -50,8 +50,8 @@ The assistant sends to the host of the model chosen in the selector, once you al
 - the active model: its name, geometry, materials, water, loads, reinforcement, search settings and analysis options;
 - its results, when the assistant runs the analysis or reads the result;
 - what you write in the panel, and the conversation so far;
-- the project information (title, client, project number and the other names in *Model properties*) only if you check **Send the project information**;
-- the result sheet as an image only if you check **Send the sheet as an image**, which is meant for a model that takes images. It is never sent with the basic tool set.
+- the project information (title, client, project number and the other names in *Model properties*) only if you check **Send the project information**: the assistant then reads the fields that are filled in together with the model (it cannot change them). They are never sent with the basic tool set;
+- the result sheet as an image only if you check **Send the sheet as an image**, which is meant for a model that takes images. The image is drawn without placed drawings, and without the project information unless you also checked **Send the project information**. It is never sent with the basic tool set.
 
 File paths, attachments and placed drawings are never sent. Nothing is sent until you write to the assistant. The conversation is kept in memory while cSlope runs and is never saved in the project file.
 
@@ -71,7 +71,7 @@ Sending needs your consent for the host shown: check **Allow sending to** *host*
 
 - After an answer that changed the model, a **Changes** box lists each change. All changes of one answer are one undo step: **Undo** in the box, or *Undo* on the toolbar, takes them back together.
 - **Stop** ends an answer at once; the changes made so far stay, as one undo step.
-- The assistant leaves [locked](/docs/interface#editing-on-the-canvas) objects alone. When your request needs one changed, it asks in the conversation, with its reason: **Unlock** lets it go on, **Keep locked** leaves the object as it is. It asks for each unlock.
+- The assistant leaves [locked](/docs/interface#editing-on-the-canvas) objects alone. When your request needs one changed, it asks in the conversation, with its reason: **Unlock** lets it go on, **Keep locked** leaves the object as it is. It asks for each unlock, and a yes covers only the objects the question names.
 - It changes the analysis options, the method, the slices, partial factors or the search only when you ask for it, and lists every such change.
 
 ## What it can and cannot do
@@ -92,7 +92,7 @@ It can also:
 - copy the active model as a new model, to keep a variant before a change. Undo does not remove the copy;
 - export the result sheet as a PDF. It asks first, and you choose the file in the save dialog.
 
-It cannot open, save or delete projects and models, or switch to another model: it works on the active model only, and a copy starts without a result. The conversation starts over when another model becomes active. It is not in the [browser version](/docs/browser).
+It cannot open, save or delete projects and models, or switch to another model: it works on the active model only, and a copy starts without a result. The conversation starts over when another model becomes active or another project is opened. It is not in the [browser version](/docs/browser).
 
 ## The basic tool set for small models
 

@@ -18,11 +18,11 @@ import { SECTION_HEADING_TEXT } from "../../components/ui/Section";
 import { useAppStore } from "../../store/app-store";
 import { fosStatusColor } from "../../utils/fos-color";
 import { AssistantSettingsDialog } from "./AssistantSettingsDialog";
+import { EXPERIMENTAL_NOTE } from "./consent";
 import { ModelSelector } from "./ModelSelector";
 import { readiness, useAssistantStore, type ConversationEntry } from "./conversation";
 
-export const ASSISTANT_EXPERIMENTAL_NOTE =
-  "The assistant is experimental: check every change it makes to the model, and its answers, before you rely on them.";
+export const ASSISTANT_EXPERIMENTAL_NOTE = EXPERIMENTAL_NOTE;
 
 const MUTED = { color: "var(--color-vsc-text-muted)" } as const;
 const ICON_BUTTON =
@@ -30,7 +30,7 @@ const ICON_BUTTON =
 
 function ChangeList({ entry }: { entry: Extract<ConversationEntry, { kind: "changes" }> }) {
   // Undo is possible while this turn's step is the latest one.
-  useStore(useAppStore.temporal, (s) => s.pastStates.length);
+  useStore(useAppStore.temporal, (s) => s.pastStates[s.pastStates.length - 1]);
   const canUndo = useAssistantStore((s) => s.canUndo);
   const undoTurn = useAssistantStore((s) => s.undoTurn);
   const undoable = canUndo(entry.id);
@@ -76,13 +76,17 @@ function ChangeList({ entry }: { entry: Extract<ConversationEntry, { kind: "chan
   );
 }
 
-/** The outcome of a run, from the app's result: F as the status bar shows it, or the run's error. */
+/**
+ * The outcome of a run, from the app's result: F as the status bar shows
+ * it, or that the run failed (the banner over the canvas has the whole
+ * sentence, docs/design-rules.md).
+ */
 function ResultLine({ entry }: { entry: Extract<ConversationEntry, { kind: "result" }> }) {
   const d = entry.display;
   if (d.kind === "analysis-error") {
     return (
       <p role="alert" style={{ color: "var(--color-vsc-error)" }}>
-        The analysis failed: {d.message}
+        Analysis failed.
       </p>
     );
   }
@@ -122,7 +126,7 @@ function Confirmation({ entry }: { entry: Extract<ConversationEntry, { kind: "co
       <p>{entry.question}</p>
       {entry.reason && (
         <p className="text-[11px] mt-0.5" style={MUTED}>
-          {entry.reason}
+          The assistant says: {entry.reason}
         </p>
       )}
       {entry.answer === null ? (

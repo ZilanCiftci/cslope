@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AssistantSettingsDialog, SESSION_KEY_NOTE } from "./AssistantSettingsDialog";
 import { consentText } from "./consent";
+import { useAssistantStore } from "./conversation";
 import type { AssistantProviderView, AssistantSettingsUpdate, AssistantSettingsView } from "./protocol";
 
 const EMPTY: AssistantSettingsView = {
@@ -211,9 +212,10 @@ describe("AI assistant settings", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "+ Add OpenAI-compatible" }));
     await user.type(screen.getByLabelText("Base URL"), "http://llm.example.com/v1");
-    expect(
-      screen.getByText("Use an https:// address; plain http:// is allowed only for a server on this computer (localhost)."),
-    ).toBeInTheDocument();
+    // An error, not a hint: red and announced.
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Use an https:// address; plain http:// is allowed only for a server on this computer (localhost).",
+    );
     expect(screen.getByRole("checkbox", { name: /Allow sending to the host above/ })).toBeDisabled();
   });
 
@@ -253,5 +255,18 @@ describe("AI assistant settings", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Provider 1: choose a provider.");
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing while an answer runs: a turn keeps the model and tool set it began with", async () => {
+    const onClose = await open();
+    useAssistantStore.setState({ running: true });
+    try {
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Wait until the assistant's answer is complete, then save.");
+      expect(bridge.assistantSaveSettings).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      useAssistantStore.setState({ running: false });
+    }
   });
 });

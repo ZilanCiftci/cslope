@@ -14,11 +14,11 @@ import type {
   JsonSchemaObject,
 } from "../../src/features/assistant/protocol";
 
-/** Both providers accept tool names like this (the chat format allows 64 characters). */
-export const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
+import { MAX_CALL_ID, TOOL_NAME } from "../../src/features/assistant/protocol";
+
 const MAX_MESSAGES = 1000;
 const MAX_TOOLS = 128;
-const MAX_ID = 256;
+const MAX_ID = MAX_CALL_ID;
 /** The whole request as JSON: far above a model and its results, far below what would stall the app. */
 export const MAX_REQUEST_CHARS = 8_000_000;
 

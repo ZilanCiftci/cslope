@@ -44,6 +44,12 @@ class FakeSender {
   once(_event: "destroyed", fn: () => void) {
     this.onDestroyed.push(fn);
   }
+  removeListener(_event: "destroyed", fn: () => void) {
+    this.onDestroyed = this.onDestroyed.filter((f) => f !== fn);
+  }
+  get destroyedListeners() {
+    return this.onDestroyed.length;
+  }
   destroy() {
     this.destroyed = true;
     this.onDestroyed.forEach((fn) => fn());
@@ -257,6 +263,16 @@ describe("streaming to the page", () => {
     expect(script.requests[0].init.redirect).toBe("error");
   });
 
+  it("leaves no listener on the window after an answer ended", async () => {
+    setup([{ body: recording("anthropic-text.sse") }, { body: recording("anthropic-text.sse") }]);
+    await saveOne(anthropic());
+    for (const id of ["l1", "l2"]) {
+      send("assistant:stream", { id, request: REQUEST });
+      await ended(id);
+    }
+    await vi.waitFor(() => expect(page.destroyedListeners).toBe(0));
+  });
+
   it("streams from an OpenAI-compatible server on this computer, without a key", async () => {
     const { script } = setup([{ body: recording("openai-tool-call.sse") }]);
     await saveOne(
@@ -317,6 +333,9 @@ describe("the key", () => {
     const stored = fs.readFileSync(path.join(dir, KEY_FILE));
     expect(stored.toString()).not.toContain(KEY);
     expect(JSON.parse(safe.decryptString(stored))).toEqual({ [lastId!]: { host: "api.anthropic.com", key: KEY } });
+    // Written beside the file and moved into place: nothing else is left, and only the user reads it.
+    expect(fs.readdirSync(dir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    if (process.platform !== "win32") expect(fs.statSync(path.join(dir, KEY_FILE)).mode & 0o777).toBe(0o600);
     expect(fs.readFileSync(path.join(dir, SETTINGS_FILE), "utf8")).not.toContain(KEY);
     // A new session (a restart) finds it.
     setup([], safe);
@@ -608,7 +627,8 @@ describe("several providers (issue #240)", () => {
     await invoke("assistant:select", { providerId: lastId, model: "fixture-plain" });
     send("assistant:stream", { id: "e2", request: REQUEST });
     await ended("e2");
-    expect(script.requests[2].body).toMatchObject({ model: "fixture-plain", max_tokens: DEFAULT_MAX_TOKENS });
+    // The listed limit of the model (4096) is below the app's default: more would be refused.
+    expect(script.requests[2].body).toMatchObject({ model: "fixture-plain", max_tokens: 4096 });
     expect(script.requests[2].body).not.toHaveProperty("output_config");
     // The effort is remembered per model.
     await invoke("assistant:select", { providerId: lastId, model: "fixture-thinker" });

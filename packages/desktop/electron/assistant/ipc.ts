@@ -30,6 +30,7 @@ interface Sender {
   send(channel: string, ...args: unknown[]): void;
   isDestroyed(): boolean;
   once?(event: "destroyed", listener: () => void): unknown;
+  removeListener?(event: "destroyed", listener: () => void): unknown;
 }
 type Handler = (event: { sender: Sender }, ...args: unknown[]) => unknown;
 interface IpcMainLike {
@@ -104,7 +105,8 @@ export function registerAssistantIpc(deps: AssistantIpcDeps) {
     }
     const controller = new AbortController();
     running.set(id, controller);
-    sender.once?.("destroyed", () => controller.abort());
+    const onDestroyed = () => controller.abort();
+    sender.once?.("destroyed", onDestroyed);
     const guarded = hostGuardedFetch(fetchFn, ready.config.host);
     const provider =
       ready.provider === "anthropic" ? anthropicProvider(ready.config, guarded) : openAiCompatibleProvider(ready.config, guarded);
@@ -126,6 +128,7 @@ export function registerAssistantIpc(deps: AssistantIpcDeps) {
         else emit({ type: "error", message: "The assistant stopped unexpectedly. Try again." });
       } finally {
         running.delete(id);
+        if (!sender.isDestroyed()) sender.removeListener?.("destroyed", onDestroyed);
       }
     })();
   });
