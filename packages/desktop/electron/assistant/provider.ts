@@ -5,6 +5,7 @@
  * format and its streamed answer back into AssistantStreamEvents.
  */
 import type {
+  AssistantEffort,
   AssistantMessage,
   AssistantStreamEvent,
   AssistantTool,
@@ -21,6 +22,10 @@ export interface ProviderConfig {
   model: string;
   /** null: no key (a local server may need none). */
   key: string | null;
+  /** The effort level to ask for; only set for a model whose list entry says it takes it. */
+  effort?: AssistantEffort;
+  /** The Anthropic API's max_tokens (DEFAULT_MAX_TOKENS when not given). */
+  maxTokens?: number;
 }
 
 export interface AssistantProvider {

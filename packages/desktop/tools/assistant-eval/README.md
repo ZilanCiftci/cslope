@@ -52,6 +52,8 @@ Without a network, to try the runner itself (the reference solutions, all solved
 bun tools/assistant-eval/run.ts --scripted
 ```
 
+To set the model's effort as the panel's selector does, add `--effort low`, `--effort medium` or `--effort high`: it is sent as `output_config.effort` to the Anthropic API (with a larger `max_tokens`, as thinking counts toward it) and as `reasoning_effort` to an OpenAI-compatible endpoint. Give it only for a model that takes it; the provider refuses the request otherwise. The table's header names the level.
+
 With a small local model, add `--basic-tools` to give it the app's basic tool set (File › AI assistant › Basic tool set); only the tasks marked `basic` in `tasks.ts` are played, the others are skipped.
 
 Other flags: `--only <id,id>` runs some tasks, `--repeat <n>` runs each task n times (models do not answer the same way each time), `--out <folder>` writes the table elsewhere (default `tools/assistant-eval/results`), `--no-usage` stops asking an OpenAI-compatible endpoint for token counts (the runner adds `stream_options.include_usage` to its requests, which the app does not; leave it out if a server rejects it). Each flag has an environment variable of the same name (`CSLOPE_EVAL_PROVIDER`, `CSLOPE_EVAL_BASE_URL`, `CSLOPE_EVAL_MODEL`, …; see `config.ts`).

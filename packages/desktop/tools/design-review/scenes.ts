@@ -1670,7 +1670,7 @@ const dialogs: Scene[] = [
       await ctx.tab("File");
       await ctx.click("AI assistant");
       const dialog = ctx.page.getByRole("dialog", { name: "AI assistant" });
-      await dialog.getByRole("group", { name: "Provider" }).waitFor({ timeout: 10_000 });
+      await dialog.getByRole("grid", { name: "Providers" }).waitFor({ timeout: 10_000 });
       return { focus: dialog };
     },
   },
@@ -1682,10 +1682,27 @@ const dialogs: Scene[] = [
       await ctx.tab("File");
       await ctx.click("AI assistant");
       const dialog = ctx.page.getByRole("dialog", { name: "AI assistant" });
-      await dialog.getByRole("button", { name: "OpenAI-compatible" }).click();
+      await dialog.getByRole("button", { name: "+ Add OpenAI-compatible" }).click();
       await dialog.getByLabel("Base URL", { exact: true }).fill("http://localhost:11434/v1");
-      await dialog.getByLabel("Model", { exact: true }).fill("local-model");
+      await dialog.getByRole("textbox", { name: "Model name" }).fill("local-model");
+      await dialog.getByRole("button", { name: "Add model" }).click();
       await dialog.getByRole("checkbox", { name: /Allow sending to localhost:11434/ }).check();
+      return { focus: dialog };
+    },
+  },
+  {
+    id: "dlg-assistant-settings-two",
+    title: "AI assistant settings with two providers, the model server's fetched list ticked in part (scripted, nothing sent)",
+    area: "dialogs",
+    open: async (ctx) => {
+      await scriptedAssistant(ctx, true);
+      await ctx.tab("File");
+      await ctx.click("AI assistant");
+      const dialog = ctx.page.getByRole("dialog", { name: "AI assistant" });
+      await dialog.getByRole("grid", { name: "Providers" }).getByText("Model server").click();
+      await dialog.getByRole("button", { name: "Refresh" }).or(dialog.getByRole("button", { name: "Fetch models" })).click();
+      await dialog.getByRole("checkbox", { name: "local-coder" }).waitFor({ timeout: 5000 });
+      await dialog.getByRole("checkbox", { name: "local-coder" }).check();
       return { focus: dialog };
     },
   },
@@ -1732,12 +1749,95 @@ const dialogs: Scene[] = [
 // ── The Assistant panel ────────────────────────────────────────────────
 
 /**
+ * In the page: the scripted settings (two providers, an Anthropic one with
+ * models that take effort and a model server on this computer, the active
+ * model on the server) and the settings parts of a scripted transport
+ * (save, the model list, the selection), so that the settings screen and
+ * the selector can be shown without a provider. Nothing is sent anywhere.
+ */
+async function defineScriptedSettings(ctx: Ctx) {
+  await ctx.page.evaluate(() => {
+    type Model = { id: string; name: string; efforts: string[]; effort: string | null };
+    type Provider = { id: string; kind: string; name: string; baseUrl: string; host: string; hasKey: boolean; consentHost: string | null; models: Model[] };
+    type View = Record<string, unknown> & { providers: Provider[]; activeProviderId: string | null; model: string };
+    const w = window as unknown as Record<string, unknown>;
+    const view = (providers: Provider[], activeProviderId: string, model: string): View => {
+      const p = providers.find((q) => q.id === activeProviderId)!;
+      return {
+        providers,
+        activeProviderId,
+        provider: p.kind,
+        baseUrl: p.baseUrl,
+        model,
+        host: p.host,
+        hasKey: p.hasKey,
+        keyStorage: "encrypted",
+        consentHost: p.consentHost,
+        sendProjectInfo: false,
+        sendSheetImage: false,
+        basicTools: false,
+      };
+    };
+    w.__CSLOPE_ASSISTANT_SETTINGS__ = () =>
+      view(
+        [
+          {
+            id: "pa",
+            kind: "anthropic",
+            name: "Anthropic",
+            baseUrl: "",
+            host: "api.anthropic.com",
+            hasKey: true,
+            consentHost: "api.anthropic.com",
+            models: [
+              { id: "fixture-large", name: "Fixture large", efforts: ["low", "medium", "high"], effort: "medium" },
+              { id: "fixture-small", name: "Fixture small", efforts: ["low", "medium", "high"], effort: null },
+            ],
+          },
+          {
+            id: "pl",
+            kind: "openai-compatible",
+            name: "Model server",
+            baseUrl: "http://localhost:11434/v1",
+            host: "localhost:11434",
+            hasKey: false,
+            consentHost: "localhost:11434",
+            models: [{ id: "local-model", name: "local-model", efforts: [], effort: null }],
+          },
+        ],
+        "pl",
+        "local-model",
+      );
+    w.__CSLOPE_ASSISTANT_PARTS__ = (settings: View) => ({
+      saveSettings: () => Promise.resolve({ ok: true, settings }),
+      removeKey: () => Promise.resolve(settings),
+      fetchModels: () =>
+        Promise.resolve({
+          ok: true,
+          models: ["local-model", "local-coder", "local-small", "local-vision"].map((id) => ({ id, name: id, efforts: [] })),
+        }),
+      select: (sel: { providerId: string; model: string; effort?: string | null }) => {
+        const providers = settings.providers.map((p) =>
+          p.id === sel.providerId
+            ? { ...p, models: p.models.map((m) => (m.id === sel.model && sel.effort !== undefined ? { ...m, effort: sel.effort } : m)) }
+            : p,
+        );
+        Object.assign(settings, view(providers, sel.providerId, sel.model));
+        // A new object, as IPC gives one: the panel sees the change.
+        return Promise.resolve({ ok: true, settings: { ...settings } });
+      },
+    });
+  });
+}
+
+/**
  * A scripted provider in the page (main.tsx, __CSLOPE_ASSISTANT__): the
  * settings of a model server on this computer, and answers that raise the
  * cohesion of the first material and then ask to unlock the exterior
  * boundary (left waiting). Nothing is sent anywhere.
  */
 async function scriptedAssistant(ctx: Ctx, ready: boolean) {
+  await defineScriptedSettings(ctx);
   await ctx.page.evaluate((ready) => {
     type Ev = { type: string; [k: string]: unknown };
     const w = window as unknown as {
@@ -1745,10 +1845,11 @@ async function scriptedAssistant(ctx: Ctx, ready: boolean) {
       __CSLOPE_STORE__: { getState: () => { materials: { id: string }[] } };
     };
     const settings = ready
-      ? { provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", model: "local-model", host: "localhost:11434", hasKey: false, keyStorage: "encrypted", consentHost: "localhost:11434", sendProjectInfo: false, sendSheetImage: false, basicTools: false }
-      : { provider: null, baseUrl: "", model: "", host: null, hasKey: false, keyStorage: "encrypted", consentHost: null, sendProjectInfo: false, sendSheetImage: false, basicTools: false };
+      ? (window as unknown as { __CSLOPE_ASSISTANT_SETTINGS__: () => unknown }).__CSLOPE_ASSISTANT_SETTINGS__()
+      : { providers: [], activeProviderId: null, provider: null, baseUrl: "", model: "", host: null, hasKey: false, keyStorage: "encrypted", consentHost: null, sendProjectInfo: false, sendSheetImage: false, basicTools: false };
     let n = 0;
     w.__CSLOPE_ASSISTANT__.setTransport({
+      ...(window as unknown as { __CSLOPE_ASSISTANT_PARTS__: (s: unknown) => object }).__CSLOPE_ASSISTANT_PARTS__(settings),
       getSettings: () => Promise.resolve(settings),
       stream: (_req: unknown, onEvent: (e: Ev) => void, signal?: AbortSignal) => {
         const round = n++;
@@ -1790,13 +1891,14 @@ async function scriptedAssistant(ctx: Ctx, ready: boolean) {
  * app's F.
  */
 async function scriptedAssistantRun(ctx: Ctx) {
+  await defineScriptedSettings(ctx);
   await ctx.page.evaluate(() => {
     type Ev = { type: string; [k: string]: unknown };
     const w = window as unknown as {
       __CSLOPE_ASSISTANT__: { setTransport: (t: unknown) => void };
       __CSLOPE_STORE__: { getState: () => { coordinates: [number, number][]; piezometricLine: { lines: { id: string; coordinates: [number, number][] }[] } } };
     };
-    const settings = { provider: "openai-compatible", baseUrl: "http://localhost:11434/v1", model: "local-model", host: "localhost:11434", hasKey: false, keyStorage: "encrypted", consentHost: "localhost:11434", sendProjectInfo: false, sendSheetImage: false, basicTools: false };
+    const settings = (window as unknown as { __CSLOPE_ASSISTANT_SETTINGS__: () => unknown }).__CSLOPE_ASSISTANT_SETTINGS__();
     let n = 0;
     w.__CSLOPE_ASSISTANT__.setTransport({
       getSettings: () => Promise.resolve(settings),
@@ -1886,6 +1988,22 @@ const assistantScenes: Scene[] = [
       await sendToAssistant(ctx, "Move the crest 1 m to the right");
       await ctx.page.getByRole("button", { name: "Keep locked" }).waitFor({ timeout: 5000 });
       await ctx.wait(300);
+    },
+  },
+  {
+    id: "assistant-model-menu",
+    title: "Assistant panel: the model selector open (two providers, the active model's effort levels, Manage models)",
+    area: "sidebar",
+    open: async (ctx) => {
+      await scriptedAssistant(ctx, true);
+      await ctx.page.getByRole("button", { name: "Open assistant" }).click();
+      await ctx.page.getByText("Sends to localhost:11434").waitFor({ timeout: 5000 });
+      await ctx.page.getByRole("button", { name: "Assistant model", exact: true }).click();
+      await ctx.page.getByRole("menuitemradio", { name: "Fixture large" }).click();
+      await ctx.page.getByText("Sends to api.anthropic.com").waitFor({ timeout: 5000 });
+      await ctx.page.getByRole("button", { name: "Assistant model", exact: true }).click();
+      await ctx.page.getByRole("menu", { name: "Assistant model" }).waitFor({ timeout: 5000 });
+      await ctx.wait(200);
     },
   },
   {

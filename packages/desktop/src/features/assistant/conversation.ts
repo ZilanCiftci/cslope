@@ -14,26 +14,55 @@
  */
 import { create } from "zustand";
 import { performUndo, useAppStore } from "../../store/app-store";
-import { getAssistantSettings, streamAnswer } from "./client";
-import type { AssistantMessage, AssistantSettingsView, AssistantToolCall, AssistantToolResult } from "./protocol";
+import {
+  fetchAssistantModels,
+  getAssistantSettings,
+  removeAssistantKey,
+  saveAssistantSettings,
+  selectAssistantModel,
+  streamAnswer,
+} from "./client";
+import type {
+  AssistantEffort,
+  AssistantMessage,
+  AssistantSettingsView,
+  AssistantThinking,
+  AssistantToolCall,
+  AssistantToolResult,
+} from "./protocol";
 import { systemPrompt } from "./system-prompt";
 import { AssistantTurn, toolDefinitions, toolSet, type PendingConfirmation, type ToolCallResult, type ToolDisplay } from "./tools";
 
 /**
- * How the conversation reads the settings and streams an answer: through
- * the main process (client.ts). The design-review captures put a scripted
- * one in its place (main.tsx exposes `setAssistantTransport`), so that the
- * panel can be shown working without a provider.
+ * How the conversation and the settings screen reach the main process
+ * (client.ts): the settings, a provider's model list, the model picked in
+ * the panel, and the stream of an answer. The design-review captures and
+ * the evaluation put a scripted one in its place (main.tsx exposes
+ * `setAssistantTransport`), so that the panel can be shown working without
+ * a provider; the parts a stand-in leaves out go to the main process.
  */
 export interface AssistantTransport {
   getSettings: typeof getAssistantSettings;
   stream: typeof streamAnswer;
+  saveSettings?: typeof saveAssistantSettings;
+  removeKey?: typeof removeAssistantKey;
+  fetchModels?: typeof fetchAssistantModels;
+  select?: typeof selectAssistantModel;
 }
-const MAIN_PROCESS: AssistantTransport = { getSettings: getAssistantSettings, stream: streamAnswer };
+const MAIN_PROCESS: Required<AssistantTransport> = {
+  getSettings: getAssistantSettings,
+  stream: streamAnswer,
+  saveSettings: saveAssistantSettings,
+  removeKey: removeAssistantKey,
+  fetchModels: fetchAssistantModels,
+  select: selectAssistantModel,
+};
 let transport: AssistantTransport = MAIN_PROCESS;
 export function setAssistantTransport(next: AssistantTransport | null): void {
   transport = next ?? MAIN_PROCESS;
 }
+/** The transport in use, every part filled in. */
+export const assistantTransport = (): Required<AssistantTransport> => ({ ...MAIN_PROCESS, ...transport });
 
 /** The most rounds of tool calls in one turn; a model that keeps calling tools is stopped there. */
 export const MAX_ROUNDS = 20;
@@ -63,6 +92,7 @@ export type Readiness = { ok: true; host: string } | { ok: false; reason: string
 export function readiness(s: AssistantSettingsView | null): Readiness {
   if (!s) return { ok: false, reason: "Reading the settings." };
   if (!s.provider || !s.host) return { ok: false, reason: "Set up a provider in File › AI assistant to use the assistant." };
+  if (!s.model) return { ok: false, reason: "Tick a model in File › AI assistant to use the assistant." };
   if (s.consentHost !== s.host) return { ok: false, reason: `Allow sending to ${s.host} in File › AI assistant first.` };
   if (s.provider === "anthropic" && !s.hasKey) return { ok: false, reason: `Enter a key for ${s.host} in File › AI assistant.` };
   return { ok: true, host: s.host };
@@ -79,6 +109,12 @@ interface AssistantState {
   setOpen: (open: boolean) => void;
   /** Read the settings again (after the settings dialog closed). */
   refreshSettings: () => Promise<AssistantSettingsView | null>;
+  /**
+   * Pick the model for the next request, and its effort (undefined: the
+   * one remembered for it). The conversation stays: its messages are kept
+   * in the app's own form and sent in the new provider's format.
+   */
+  selectModel: (providerId: string, model: string, effort?: AssistantEffort | null) => Promise<string | null>;
   /** Send a message and run the turn that answers it; resolves when the turn has ended. */
   send: (text: string) => Promise<void>;
   /** Stop the running turn: the stream is cancelled and waiting confirmations are declined. */
@@ -137,6 +173,10 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
     const turn = new AssistantTurn(offered);
     const userText = notes.length ? `${notes.join(" ")}\n\n${text}` : text;
     notes = [];
+    // Thinking blocks are sent back only within the turn that made them
+    // (required with its tool results): an earlier turn's blocks are tied
+    // to the system prompt and tools of that turn (DECISIONS.md, #240).
+    messages = messages.map((m) => (m.role === "assistant" && m.thinking ? { role: m.role, text: m.text, toolCalls: m.toolCalls } : m));
     messages.push({ role: "user", text: userText });
     const tools = toolDefinitions(offered);
     const showDisplays = (details: ToolCallResult[]) => {
@@ -151,8 +191,14 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
         let answerText = "";
         let entryId: string | null = null;
         const calls: AssistantToolCall[] = [];
+        const thinking: AssistantThinking[] = [];
+        // The basic set's system prompt changes with the model on every
+        // request, which would leave the blocks tied to an old one: none sent.
+        const sent = basic
+          ? messages.map((m) => (m.role === "assistant" && m.thinking ? { role: m.role, text: m.text, toolCalls: m.toolCalls } : m))
+          : [...messages];
         const end = await transport.stream(
-          { system: systemPrompt(basic, useAppStore.getState()), messages: [...messages], tools },
+          { system: systemPrompt(basic, useAppStore.getState()), messages: sent, tools },
           (ev) => {
             if (!live()) return;
             if (ev.type === "text") {
@@ -162,13 +208,21 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
                 add({ id: entryId, kind: "assistant", text: answerText });
               } else patch(entryId, { text: answerText });
             } else if (ev.type === "tool_call") calls.push(ev.call);
+            else if (ev.type === "thinking") thinking.push(ev.block);
           },
           signal,
         );
         if (!live()) return;
         const cancelled = signal.aborted || (end.type === "stop" && end.reason === "cancelled");
         const runCalls = !cancelled && end.type === "stop" && end.reason !== "max_tokens" && calls.length > 0;
-        if (answerText || runCalls) messages.push({ role: "assistant", text: answerText, toolCalls: runCalls ? calls : [] });
+        if (answerText || runCalls) {
+          messages.push({
+            role: "assistant",
+            text: answerText,
+            toolCalls: runCalls ? calls : [],
+            ...(thinking.length && !cancelled && end.type === "stop" ? { thinking } : {}),
+          });
+        }
         if (cancelled) {
           add({ id: newId(), kind: "notice", tone: "muted", text: "Stopped." });
           break;
@@ -243,6 +297,16 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
         return settings;
       } catch {
         return get().settings;
+      }
+    },
+    selectModel: async (providerId, model, effort) => {
+      if (get().running) return "Wait until the answer is complete, then choose another model.";
+      try {
+        const result = await assistantTransport().select({ providerId, model, ...(effort !== undefined ? { effort } : {}) });
+        set({ settings: result.settings });
+        return result.ok ? null : result.error;
+      } catch (err) {
+        return `Unable to choose the model: ${err instanceof Error ? err.message : String(err)}`;
       }
     },
     send: async (text) => {

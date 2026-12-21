@@ -24,6 +24,15 @@
  * image_url: {url: "data:image/png;base64,…"}} ("Images and vision"). A
  * tool marked `strict` gets the function's `strict: true` (structured
  * outputs: the arguments held to the schema); servers without it ignore it.
+ *
+ * Effort (issue #240): the chat completions format's `reasoning_effort`
+ * (developers.openai.com/api/reference, "Create chat completion", and the
+ * "Reasoning" guide, read 2026-12-21: values none … max, which ones a model
+ * takes depends on the model). It is sent only when the configuration has
+ * an effort, which the settings give only for a model whose list entry
+ * says it takes one; an OpenAI-compatible list says nothing of the kind,
+ * so today it is never set from the app. Thinking blocks of another
+ * provider have no place in this format and are left out.
  */
 import type {
   AssistantMessage,
@@ -94,6 +103,7 @@ export function toChatMessages(messages: AssistantMessage[], system?: string): W
 export function chatRequestBody(config: ProviderConfig, messages: AssistantMessage[], tools: AssistantTool[], system?: string) {
   return {
     model: config.model,
+    ...(config.effort ? { reasoning_effort: config.effort } : {}),
     messages: toChatMessages(messages, system),
     ...(tools.length
       ? {

@@ -77,6 +77,8 @@ const EXPECTED: Record<string, [Kind, string]> = {
   assistantGetSettings: ["invoke", "assistant:getSettings"],
   assistantSaveSettings: ["invoke", "assistant:saveSettings"],
   assistantRemoveKey: ["invoke", "assistant:removeKey"],
+  assistantFetchModels: ["invoke", "assistant:fetchModels"],
+  assistantSelect: ["invoke", "assistant:select"],
   assistantStream: ["send", "assistant:stream"],
   assistantCancel: ["send", "assistant:cancel"],
   onAssistantEvent: ["on", "assistant:event"],

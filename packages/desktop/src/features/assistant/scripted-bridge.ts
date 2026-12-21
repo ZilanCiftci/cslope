@@ -26,6 +26,19 @@ export function answer(text: string, calls: AssistantToolCall[] = []): ScriptedA
 }
 
 export const READY_SETTINGS: AssistantSettingsView = {
+  providers: [
+    {
+      id: "p1",
+      kind: "anthropic",
+      name: "Anthropic",
+      baseUrl: "",
+      host: "api.anthropic.com",
+      hasKey: true,
+      consentHost: "api.anthropic.com",
+      models: [{ id: "fixture-model", name: "Fixture model", efforts: [], effort: null }],
+    },
+  ],
+  activeProviderId: "p1",
   provider: "anthropic",
   baseUrl: "",
   model: "fixture-model",
@@ -73,6 +86,8 @@ export function installScriptedBridge(script: ScriptedAnswer[], settings: Assist
     assistantGetSettings: vi.fn(() => Promise.resolve(bridge.settings)),
     assistantSaveSettings: vi.fn(),
     assistantRemoveKey: vi.fn(),
+    assistantFetchModels: vi.fn(),
+    assistantSelect: vi.fn(),
     assistantStream: vi.fn(({ id, request }: { id: string; request: AssistantStreamRequest }) => {
       // A copy, as IPC sends one.
       requests.push(JSON.parse(JSON.stringify(request)) as AssistantStreamRequest);

@@ -15,12 +15,31 @@
  *   of a tool_use input) and content_block_stop; message_delta carries the
  *   stop_reason; message_stop ends it. ping and unknown events are
  *   ignored; an `error` event ends the answer with an error.
+ *
+ * Effort and thinking (issue #240), read 2026-12-21 (platform.claude.com/docs:
+ * "Effort", "Thinking", "Thinking blocks", "Thinking with tool use",
+ * "Prefix checks on thinking blocks"):
+ *
+ * - effort is `output_config: {effort}` (low, medium, high; also xhigh and
+ *   max, not offered), sent only for a model whose list entry has
+ *   capabilities.effort with that level; without it the model's default
+ *   applies. Thinking counts toward max_tokens, so a model whose entry says
+ *   it thinks gets THINKING_MAX_TOKENS (capped by its own max_tokens).
+ * - a thinking block streams as content_block_start {type: "thinking",
+ *   thinking: "", signature: ""}, thinking_delta pieces, one
+ *   signature_delta and content_block_stop; a redacted_thinking block comes
+ *   whole in content_block_start {type, data}. Both are passed on as
+ *   "thinking" events and sent back first in the assistant's content,
+ *   unchanged and in order: required when returning tool results. The page
+ *   keeps only the turn in progress's blocks (conversation.ts).
  */
 import type {
   AssistantMessage,
   AssistantStopReason,
+  AssistantThinking,
   AssistantTool,
 } from "../../src/features/assistant/protocol";
+import { DEFAULT_MAX_TOKENS } from "./settings";
 import { readSse } from "./sse";
 import {
   endedEarly,
@@ -34,10 +53,11 @@ import {
 
 /** The API version the requests are written for (the documentation's examples). */
 export const ANTHROPIC_VERSION = "2026-10-21";
-/** The longest answer asked for, in tokens (the API requires a limit). */
-export const ANTHROPIC_MAX_TOKENS = 8192;
+/** The longest answer asked for, in tokens, without thinking (the API requires a limit). */
+export const ANTHROPIC_MAX_TOKENS = DEFAULT_MAX_TOKENS;
 
 type Block =
+  | AssistantThinking
   | { type: "text"; text: string }
   | { type: "tool_use"; id: string; name: string; input: unknown }
   | { type: "tool_result"; tool_use_id: string; content: string | ResultBlock[]; is_error?: boolean };
@@ -67,7 +87,9 @@ export function toAnthropicMessages(messages: AssistantMessage[]): WireMessage[]
   for (const m of messages) {
     if (m.role === "user") push("user", [{ type: "text", text: m.text }]);
     else if (m.role === "assistant") {
+      // Thinking first, unchanged, as the API returned it; text and calls after it.
       push("assistant", [
+        ...(m.thinking ?? []).map((t): AssistantThinking => (t.type === "thinking" ? { type: "thinking", thinking: t.thinking, signature: t.signature } : { type: "redacted_thinking", data: t.data })),
         ...(m.text ? [{ type: "text" as const, text: m.text }] : []),
         ...m.toolCalls.map((c) => ({ type: "tool_use" as const, id: c.id, name: c.name, input: c.input ?? {} })),
       ]);
@@ -94,7 +116,8 @@ export function toAnthropicMessages(messages: AssistantMessage[]): WireMessage[]
 export function anthropicRequestBody(config: ProviderConfig, messages: AssistantMessage[], tools: AssistantTool[], system?: string) {
   return {
     model: config.model,
-    max_tokens: ANTHROPIC_MAX_TOKENS,
+    max_tokens: config.maxTokens ?? ANTHROPIC_MAX_TOKENS,
+    ...(config.effort ? { output_config: { effort: config.effort } } : {}),
     ...(system ? { system } : {}),
     messages: toAnthropicMessages(messages),
     ...(tools.length
@@ -114,8 +137,8 @@ function stopReason(reason: unknown): AssistantStopReason {
 interface StreamData {
   type?: string;
   index?: number;
-  content_block?: { type?: string; id?: unknown; name?: unknown };
-  delta?: { type?: string; text?: unknown; partial_json?: unknown; stop_reason?: unknown };
+  content_block?: { type?: string; id?: unknown; name?: unknown; data?: unknown };
+  delta?: { type?: string; text?: unknown; partial_json?: unknown; thinking?: unknown; signature?: unknown; stop_reason?: unknown };
   error?: { type?: unknown; message?: unknown };
 }
 
@@ -135,6 +158,7 @@ export function anthropicProvider(config: ProviderConfig, fetchFn: FetchLike): A
         return;
       }
       const toolBlocks = new Map<number, { id: string; name: string; json: string }>();
+      const thinkingBlocks = new Map<number, AssistantThinking>();
       let reason: AssistantStopReason | null = null;
       for await (const sse of readSse(opened.response.body!)) {
         let data: StreamData;
@@ -152,13 +176,30 @@ export function anthropicProvider(config: ProviderConfig, fetchFn: FetchLike): A
             return;
           }
           toolBlocks.set(data.index, { id, name, json: "" });
+        } else if (type === "content_block_start" && typeof data.index === "number" && data.content_block?.type === "thinking") {
+          thinkingBlocks.set(data.index, { type: "thinking", thinking: "", signature: "" });
+        } else if (type === "content_block_start" && typeof data.index === "number" && data.content_block?.type === "redacted_thinking") {
+          if (typeof data.content_block.data !== "string") {
+            yield unreadable(config.host);
+            return;
+          }
+          thinkingBlocks.set(data.index, { type: "redacted_thinking", data: data.content_block.data });
         } else if (type === "content_block_delta") {
-          if (data.delta?.type === "text_delta" && typeof data.delta.text === "string") {
+          const thinking = typeof data.index === "number" ? thinkingBlocks.get(data.index) : undefined;
+          if (thinking?.type === "thinking" && data.delta?.type === "thinking_delta" && typeof data.delta.thinking === "string") {
+            thinking.thinking += data.delta.thinking;
+          } else if (thinking?.type === "thinking" && data.delta?.type === "signature_delta" && typeof data.delta.signature === "string") {
+            thinking.signature += data.delta.signature;
+          } else if (data.delta?.type === "text_delta" && typeof data.delta.text === "string") {
             if (data.delta.text) yield { type: "text", text: data.delta.text };
           } else if (data.delta?.type === "input_json_delta" && typeof data.delta.partial_json === "string") {
             const block = typeof data.index === "number" ? toolBlocks.get(data.index) : undefined;
             if (block) block.json += data.delta.partial_json;
           }
+        } else if (type === "content_block_stop" && typeof data.index === "number" && thinkingBlocks.has(data.index)) {
+          const block = thinkingBlocks.get(data.index)!;
+          thinkingBlocks.delete(data.index);
+          yield { type: "thinking", block };
         } else if (type === "content_block_stop" && typeof data.index === "number") {
           const block = toolBlocks.get(data.index);
           if (!block) continue;

@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { AssistantMessage, AssistantStreamEvent, AssistantTool } from "../../src/features/assistant/protocol";
-import { ANTHROPIC_VERSION, anthropicProvider, toAnthropicMessages } from "./anthropic";
+import { ANTHROPIC_MAX_TOKENS, ANTHROPIC_VERSION, anthropicProvider, toAnthropicMessages } from "./anthropic";
+import { fetchModelList } from "./models";
 import { openAiCompatibleProvider, toChatMessages } from "./openai-compatible";
 import { hostGuardedFetch, type AssistantProvider, type ProviderConfig } from "./provider";
 import { recording, scriptedFetch, type ScriptedAnswer } from "./scripted-provider";
@@ -298,5 +299,118 @@ describe("errors and cancel", () => {
     expect(script.requests).toEqual([]);
     await guarded("https://api.anthropic.com/v1/messages", { method: "POST" });
     expect(script.requests[0].init.redirect).toBe("error");
+  });
+});
+
+describe("effort and thinking (issue #240)", () => {
+  const THOUGHT = [
+    { type: "thinking" as const, thinking: "", signature: "fixture-signature-0001" },
+    { type: "redacted_thinking" as const, data: "fixture-redacted-0001" },
+  ];
+
+  it("passes thinking blocks on, whole and in order, before the tool call", async () => {
+    const script = scriptedFetch([{ body: recording("anthropic-thinking-tool-use.sse"), chunk: 9 }]);
+    expect(await collect(anthropicProvider(ANTHROPIC, script.fetch))).toEqual([
+      { type: "thinking", block: THOUGHT[0] },
+      { type: "thinking", block: THOUGHT[1] },
+      { type: "tool_call", call: { id: "toolu_fixture_09", name: "run_analysis", input: {} } },
+      { type: "stop", reason: "tool_calls" },
+    ]);
+  });
+
+  it("sends thinking blocks back first in the assistant's content, unchanged; the chat format leaves them out", () => {
+    const messages: AssistantMessage[] = [
+      ...ASK,
+      { role: "assistant", text: "Running it.", toolCalls: [{ id: "t1", name: "run_analysis", input: {} }], thinking: THOUGHT },
+      { role: "tool", results: [{ id: "t1", content: "F = 1.32" }] },
+    ];
+    expect(toAnthropicMessages(messages)[1]).toEqual({
+      role: "assistant",
+      content: [...THOUGHT, { type: "text", text: "Running it." }, { type: "tool_use", id: "t1", name: "run_analysis", input: {} }],
+    });
+    expect(JSON.stringify(toChatMessages(messages))).not.toContain("fixture-signature");
+  });
+
+  it("asks the Anthropic API for an effort and room for thinking only when the configuration has them", async () => {
+    const script = scriptedFetch([{ body: recording("anthropic-text.sse") }, { body: recording("anthropic-text.sse") }]);
+    await collect(anthropicProvider({ ...ANTHROPIC, effort: "high", maxTokens: 32000 }, script.fetch));
+    await collect(anthropicProvider(ANTHROPIC, script.fetch));
+    expect(script.requests[0].body).toMatchObject({ output_config: { effort: "high" }, max_tokens: 32000 });
+    expect(script.requests[1].body).not.toHaveProperty("output_config");
+    expect(script.requests[1].body).toMatchObject({ max_tokens: ANTHROPIC_MAX_TOKENS });
+  });
+
+  it("sends reasoning_effort to an OpenAI-compatible endpoint only when the configuration has an effort", async () => {
+    const script = scriptedFetch([{ body: recording("openai-text.sse") }, { body: recording("openai-text.sse") }]);
+    await collect(openAiCompatibleProvider({ ...LOCAL, effort: "low" }, script.fetch));
+    await collect(openAiCompatibleProvider(LOCAL, script.fetch));
+    expect(script.requests[0].body).toMatchObject({ reasoning_effort: "low" });
+    expect(script.requests[1].body).not.toHaveProperty("reasoning_effort");
+  });
+});
+
+describe("model lists (issue #240)", () => {
+  it("reads the Anthropic list: names, effort levels from the capabilities, thinking and the model's max_tokens, over pages", async () => {
+    const page1 = {
+      data: [
+        {
+          type: "model",
+          id: "fixture-large",
+          display_name: "Fixture large",
+          max_tokens: 64000,
+          capabilities: {
+            effort: { supported: true, low: { supported: true }, medium: { supported: true }, high: { supported: true }, max: { supported: true }, xhigh: null },
+            thinking: { supported: true, types: { adaptive: { supported: true } } },
+          },
+        },
+        { type: "model", id: "fixture-small", display_name: "Fixture small", max_tokens: 8192, capabilities: { effort: { supported: false }, thinking: { supported: false } } },
+      ],
+      has_more: true,
+      last_id: "fixture-small",
+    };
+    const page2 = { data: [{ type: "model", id: "fixture-old", display_name: "Fixture old", capabilities: null }, { id: 7 }], has_more: false, last_id: "fixture-old" };
+    const script = scriptedFetch([{ body: JSON.stringify(page1) }, { body: JSON.stringify(page2) }]);
+    const listed = await fetchModelList("anthropic", ANTHROPIC, hostGuardedFetch(script.fetch, ANTHROPIC.host));
+    expect(listed).toEqual({
+      ok: true,
+      models: [
+        { id: "fixture-large", name: "Fixture large", efforts: ["low", "medium", "high"], thinking: true, maxTokens: 64000 },
+        { id: "fixture-small", name: "Fixture small", efforts: [], thinking: false, maxTokens: 8192 },
+        { id: "fixture-old", name: "Fixture old", efforts: [], thinking: false, maxTokens: null },
+      ],
+    });
+    expect(script.requests.map((r) => r.url)).toEqual([
+      "https://api.anthropic.com/v1/models?limit=1000",
+      "https://api.anthropic.com/v1/models?limit=1000&after_id=fixture-small",
+    ]);
+    expect(script.requests[0].init.method).toBe("GET");
+    expect(script.requests[0].headers["x-api-key"]).toBe("test-key-not-real");
+    expect(script.requests[0].headers["anthropic-version"]).toBe(ANTHROPIC_VERSION);
+    expect(script.requests[0].init.redirect).toBe("error");
+  });
+
+  it("reads an OpenAI-compatible list (ids only, no effort), without a key when none is set", async () => {
+    const body = { object: "list", data: [{ id: "local-model", object: "model", created: 0, owned_by: "me" }, { id: "local-coder", object: "model" }] };
+    const script = scriptedFetch([{ body: JSON.stringify(body) }]);
+    expect(await fetchModelList("openai-compatible", LOCAL, script.fetch)).toEqual({
+      ok: true,
+      models: [
+        { id: "local-model", name: "local-model", efforts: [], thinking: false, maxTokens: null },
+        { id: "local-coder", name: "local-coder", efforts: [], thinking: false, maxTokens: null },
+      ],
+    });
+    expect(script.requests[0].url).toBe("http://localhost:11434/v1/models");
+    expect(script.requests[0].headers.authorization).toBeUndefined();
+  });
+
+  it.each<[string, ScriptedAnswer | Error, string]>([
+    ["no list", { status: 404, body: "not found" }, "localhost:11434 did not send a list of models (HTTP 404). Type the model's name instead."],
+    ["a refused key", { status: 401, body: "{}" }, "localhost:11434 did not accept the key. Check the key."],
+    ["an unreadable list", { body: "<html>" }, "localhost:11434 sent a list of models cSlope could not read. Type the model's name instead."],
+    ["an empty list", { body: '{"data":[]}' }, "localhost:11434 lists no models. Type the model's name instead."],
+    ["no server", new TypeError("fetch failed"), "Could not reach localhost:11434. Check the address and the network connection, or type the model's name."],
+  ])("says what to do after %s: type the model's name", async (_name, answer, error) => {
+    const script = scriptedFetch([answer]);
+    expect(await fetchModelList("openai-compatible", LOCAL, script.fetch)).toEqual({ ok: false, error });
   });
 });

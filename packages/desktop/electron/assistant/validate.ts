@@ -5,6 +5,7 @@
  */
 import type {
   AssistantImage,
+  AssistantThinking,
   AssistantMessage,
   AssistantStreamRequest,
   AssistantTool,
@@ -50,13 +51,33 @@ function toolResult(v: unknown): AssistantToolResult | null {
   return { id: v.id, content: v.content, ...(v.isError === true ? { isError: true } : {}), ...(images ? { images } : {}) };
 }
 
+/** The most thinking blocks one assistant message carries back. */
+const MAX_THINKING = 64;
+
+function thinkingBlock(v: unknown): AssistantThinking | null {
+  if (!isObject(v)) return null;
+  if (v.type === "thinking" && typeof v.thinking === "string" && typeof v.signature === "string" && v.signature) {
+    return { type: "thinking", thinking: v.thinking, signature: v.signature };
+  }
+  if (v.type === "redacted_thinking" && typeof v.data === "string" && v.data) return { type: "redacted_thinking", data: v.data };
+  return null;
+}
+
 function message(v: unknown): AssistantMessage | null {
   if (!isObject(v)) return null;
   if (v.role === "user") return typeof v.text === "string" ? { role: "user", text: v.text } : null;
   if (v.role === "assistant") {
     if (typeof v.text !== "string" || !Array.isArray(v.toolCalls)) return null;
     const calls = v.toolCalls.map(toolCall);
-    return calls.every((c) => c) ? { role: "assistant", text: v.text, toolCalls: calls as AssistantToolCall[] } : null;
+    if (!calls.every((c) => c)) return null;
+    let thinking: AssistantThinking[] | undefined;
+    if (v.thinking !== undefined) {
+      if (!Array.isArray(v.thinking) || v.thinking.length > MAX_THINKING) return null;
+      const blocks = v.thinking.map(thinkingBlock);
+      if (!blocks.every((b) => b)) return null;
+      if (blocks.length) thinking = blocks as AssistantThinking[];
+    }
+    return { role: "assistant", text: v.text, toolCalls: calls as AssistantToolCall[], ...(thinking ? { thinking } : {}) };
   }
   if (v.role === "tool") {
     if (!Array.isArray(v.results) || !v.results.length) return null;

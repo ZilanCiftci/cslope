@@ -24,6 +24,22 @@ describe("the runner's settings", () => {
     expect(readConfig({ ...local, CSLOPE_EVAL_BASIC_TOOLS: "1" }).endpoint?.basicTools).toBe(true);
   });
 
+  it("takes --effort and sends it as the app does, with room for thinking on the Anthropic API", () => {
+    expect(flagsToEnv(["--effort", "high"])).toEqual({ CSLOPE_EVAL_EFFORT: "high" });
+    const anthropic = readConfig({ CSLOPE_EVAL_PROVIDER: "anthropic", CSLOPE_EVAL_MODEL: "m", CSLOPE_EVAL_KEY: "k", CSLOPE_EVAL_EFFORT: "high" });
+    expect(anthropic.endpoint?.config).toMatchObject({ effort: "high", maxTokens: 32000 });
+    const local = { CSLOPE_EVAL_PROVIDER: "openai-compatible", CSLOPE_EVAL_MODEL: "m", CSLOPE_EVAL_BASE_URL: "http://localhost:8080/v1" };
+    expect(readConfig({ ...local, CSLOPE_EVAL_EFFORT: "low" }).endpoint?.config).toEqual({
+      baseUrl: "http://localhost:8080/v1",
+      host: "localhost:8080",
+      model: "m",
+      key: null,
+      effort: "low",
+    });
+    expect(readConfig(local).endpoint?.config).not.toHaveProperty("effort");
+    expect(() => readConfig({ ...local, CSLOPE_EVAL_EFFORT: "max" })).toThrow(/--effort must be/);
+  });
+
   it("reads the key from the variable --key-env names, never from a flag", () => {
     const c = readConfig({ CSLOPE_EVAL_PROVIDER: "anthropic", CSLOPE_EVAL_MODEL: "m", CSLOPE_EVAL_KEY_ENV: "MY_KEY", MY_KEY: "k" });
     expect(c.endpoint?.config).toMatchObject({ host: "api.anthropic.com", key: "k" });

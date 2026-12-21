@@ -23,6 +23,8 @@ import type { SensitivityCommand, SensitivityWindowState } from "./features/sens
 import type { ReliabilityCommand, ReliabilityWindowState } from "./features/reliability/window-sync";
 import type { DrawingAssetPayload, DrawingCommand, DrawingWindowState } from "./features/drawings/window-sync";
 import type {
+  AssistantModelListResult,
+  AssistantSelection,
   AssistantSettingsResult,
   AssistantSettingsUpdate,
   AssistantSettingsView,
@@ -182,7 +184,12 @@ declare global {
       /** The assistant's settings, never the key (only whether one is set). */
       assistantGetSettings: () => Promise<AssistantSettingsView>;
       assistantSaveSettings: (update: AssistantSettingsUpdate) => Promise<AssistantSettingsResult>;
-      assistantRemoveKey: () => Promise<AssistantSettingsView>;
+      /** Remove one provider's key. */
+      assistantRemoveKey: (providerId: string) => Promise<AssistantSettingsView>;
+      /** Fetch a saved provider's model list (from its own host, with the consent given). */
+      assistantFetchModels: (providerId: string) => Promise<AssistantModelListResult>;
+      /** Pick the active model and, optionally, its effort. */
+      assistantSelect: (selection: AssistantSelection) => Promise<AssistantSettingsResult>;
       /** Ask for an answer; its events arrive on onAssistantEvent under `id`. */
       assistantStream: (start: { id: string; request: AssistantStreamRequest }) => void;
       assistantCancel: (id: string) => void;

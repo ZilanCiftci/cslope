@@ -1,19 +1,23 @@
 /**
  * The assistant's IPC in the main process. The page (main window only)
- * can read the settings without the key, save them, remove the key, and
- * ask for an answer to be streamed, which it can cancel. Every request
- * goes to the configured host only, and only with a provider and a
- * consent that names that host (settings.ts, requestConfig).
+ * can read the settings without the keys, save them, remove a provider's
+ * key, fetch a provider's model list, pick the active model and its
+ * effort, and ask for an answer to be streamed, which it can cancel.
+ * Every request goes to the provider's own host only, and only with a
+ * consent that names that host (settings.ts, requestConfig and listConfig).
  *
  *   assistant:getSettings   invoke  → AssistantSettingsView
  *   assistant:saveSettings  invoke  (AssistantSettingsUpdate) → AssistantSettingsResult
- *   assistant:removeKey     invoke  → AssistantSettingsView
+ *   assistant:removeKey     invoke  (providerId) → AssistantSettingsView
+ *   assistant:fetchModels   invoke  (providerId) → AssistantModelListResult
+ *   assistant:select        invoke  (AssistantSelection) → AssistantSettingsResult
  *   assistant:stream        send    ({ id, request: AssistantStreamRequest })
  *   assistant:cancel        send    (id)
  *   assistant:event         to the page (id, AssistantStreamEvent); the last one of an id is "stop" or "error"
  */
-import type { AssistantStreamEvent } from "../../src/features/assistant/protocol";
+import type { AssistantModelListResult, AssistantStreamEvent } from "../../src/features/assistant/protocol";
 import { anthropicProvider } from "./anthropic";
+import { fetchModelList } from "./models";
 import { openAiCompatibleProvider } from "./openai-compatible";
 import { hostGuardedFetch, isAbort, type FetchLike } from "./provider";
 import { AssistantSettingsStore, type SafeStorageLike } from "./settings";
@@ -55,7 +59,21 @@ export function registerAssistantIpc(deps: AssistantIpcDeps) {
   deps.ipcMain.handle("assistant:saveSettings", (event, update) =>
     deps.isAllowedSender(event.sender) ? store.save(update) : null,
   );
-  deps.ipcMain.handle("assistant:removeKey", (event) => (deps.isAllowedSender(event.sender) ? store.removeKey() : null));
+  deps.ipcMain.handle("assistant:removeKey", (event, providerId) =>
+    deps.isAllowedSender(event.sender) ? store.removeKey(providerId) : null,
+  );
+  deps.ipcMain.handle("assistant:select", (event, selection) =>
+    deps.isAllowedSender(event.sender) ? store.select(selection) : null,
+  );
+  deps.ipcMain.handle("assistant:fetchModels", async (event, providerId): Promise<AssistantModelListResult | null> => {
+    if (!deps.isAllowedSender(event.sender)) return null;
+    const ready = store.listConfig(providerId);
+    if (!ready.ok) return ready;
+    const listed = await fetchModelList(ready.kind, ready.config, hostGuardedFetch(fetchFn, ready.config.host));
+    if (!listed.ok) return listed;
+    store.rememberModels(providerId as string, ready.config.host, listed.models);
+    return { ok: true, models: listed.models.map((m) => ({ id: m.id, name: m.name, efforts: m.efforts })) };
+  });
 
   deps.ipcMain.on("assistant:cancel", (event, id) => {
     if (!deps.isAllowedSender(event.sender) || !isRequestId(id)) return;

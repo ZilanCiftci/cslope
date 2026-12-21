@@ -62,10 +62,21 @@ export interface AssistantToolResult {
   images?: AssistantImage[];
 }
 
+/**
+ * A block of the model's thinking, as the Anthropic API returns it: its
+ * text (often empty: the API leaves it out by default) and its signature,
+ * or a redacted block. Opaque to the app: it is shown nowhere and is sent
+ * back unchanged with the tool results of the same turn, as the API
+ * requires; the chat completions format has no place for it.
+ */
+export type AssistantThinking =
+  | { type: "thinking"; thinking: string; signature: string }
+  | { type: "redacted_thinking"; data: string };
+
 /** One message of the conversation. */
 export type AssistantMessage =
   | { role: "user"; text: string }
-  | { role: "assistant"; text: string; toolCalls: AssistantToolCall[] }
+  | { role: "assistant"; text: string; toolCalls: AssistantToolCall[]; thinking?: AssistantThinking[] }
   | { role: "tool"; results: AssistantToolResult[] };
 
 /** What the page asks the main process to send. */
@@ -91,6 +102,8 @@ export type AssistantStopReason = "end" | "tool_calls" | "max_tokens" | "cancell
 export type AssistantStreamEvent =
   | { type: "text"; text: string }
   | { type: "tool_call"; call: AssistantToolCall }
+  /** A complete thinking block (Anthropic only), to be sent back with the turn's tool results. */
+  | { type: "thinking"; block: AssistantThinking }
   | { type: "stop"; reason: AssistantStopReason }
   /** One sentence for the user saying what went wrong and what to do. */
   | { type: "error"; message: string };
@@ -98,21 +111,63 @@ export type AssistantStreamEvent =
 /** The providers: the Anthropic Messages API, or an OpenAI-compatible chat completions endpoint. */
 export type AssistantProviderKind = "anthropic" | "openai-compatible";
 
+/** The effort levels offered in the panel (the API's own names). */
+export type AssistantEffort = "low" | "medium" | "high";
+
+/** A model the user ticked, as the page sees it. */
+export interface AssistantModelView {
+  /** The model's name as the provider gives it (what requests name). */
+  id: string;
+  /** The provider's display name for it, or the id. */
+  name: string;
+  /**
+   * The effort levels the model takes, from the provider's model list
+   * ([]: none known, so no effort is sent and the selector shows none).
+   */
+  efforts: AssistantEffort[];
+  /** The level chosen for this model (null: the model's own default, nothing sent). */
+  effort: AssistantEffort | null;
+}
+
+/** A provider set up in File › AI assistant, as the page sees it (never its key). */
+export interface AssistantProviderView {
+  /** Given by the main process; stable while the provider exists. */
+  id: string;
+  kind: AssistantProviderKind;
+  /** The name shown in the selector and the settings. */
+  name: string;
+  /** The OpenAI-compatible endpoint's base URL ("" for Anthropic). */
+  baseUrl: string;
+  /** The host its requests go to (null: the base URL is not valid). */
+  host: string | null;
+  hasKey: boolean;
+  /** Its host when the user consented to sending there, else null. */
+  consentHost: string | null;
+  /** The ticked models, in the order shown in the selector. */
+  models: AssistantModelView[];
+}
+
 /**
- * The settings as the page sees them. Never the key: only whether one is
- * set, and where it is kept.
+ * The settings as the page sees them. Never a key: only whether one is
+ * set, and where keys are kept. The fields from `provider` to
+ * `consentHost` describe the active choice (the model picked in the
+ * panel's selector), so that the panel can say where requests go.
  */
 export interface AssistantSettingsView {
+  providers: AssistantProviderView[];
+  /** The provider of the active model (null: none chosen). */
+  activeProviderId: string | null;
   /** null: no provider set up yet. */
   provider: AssistantProviderKind | null;
   /** The OpenAI-compatible endpoint's base URL ("" for Anthropic or none). */
   baseUrl: string;
+  /** The active model's id ("" when none is ticked). */
   model: string;
   /** The host requests go to (with its port when it has one); null without a provider. */
   host: string | null;
   hasKey: boolean;
   /**
-   * Where a key is kept: "encrypted" (by the operating system's key store,
+   * Where keys are kept: "encrypted" (by the operating system's key store,
    * in a file in the user data folder) or "session" (no key store: in
    * memory until the app closes).
    */
@@ -131,22 +186,47 @@ export interface AssistantSettingsView {
   basicTools: boolean;
 }
 
-/** What the settings screen saves. */
-export interface AssistantSettingsUpdate {
-  provider: AssistantProviderKind;
+/** One provider as the settings screen saves it. */
+export interface AssistantProviderUpdate {
+  /** The provider's id, or null for one added in this edit (the main process gives it one). */
+  id: string | null;
+  kind: AssistantProviderKind;
+  name: string;
   baseUrl: string;
-  model: string;
   /** A new key to keep (replacing any); undefined or "": keep the key as it is. */
   key?: string;
+  /** The ticked models' ids, in order. */
+  models: string[];
+}
+
+/**
+ * What the settings screen saves: the whole list of providers (one left
+ * out is removed, with its key), the hosts the user consented to, and the
+ * switches.
+ */
+export interface AssistantSettingsUpdate {
+  providers: AssistantProviderUpdate[];
   /**
-   * The host named in the consent the user gave, or null to withdraw it.
-   * Recorded only when it is the host these settings send to.
+   * The hosts named in a consent the user gave (one per host, whichever
+   * provider it was given for). Only hosts of the saved providers are kept.
    */
-  consentHost: string | null;
+  consentHosts: string[];
   sendProjectInfo: boolean;
   sendSheetImage: boolean;
   basicTools: boolean;
 }
+
+/** The model picked in the panel, and its effort (undefined: keep the effort remembered for it). */
+export interface AssistantSelection {
+  providerId: string;
+  model: string;
+  effort?: AssistantEffort | null;
+}
+
+/** The models a provider offers, fetched by the main process from its own host. */
+export type AssistantModelListResult =
+  | { ok: true; models: { id: string; name: string; efforts: AssistantEffort[] }[] }
+  | { ok: false; error: string };
 
 /** The main process's answer to a save: the settings now, or why they were not saved. */
 export type AssistantSettingsResult =

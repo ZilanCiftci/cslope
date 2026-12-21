@@ -11,31 +11,41 @@ The assistant is an optional chat panel in the desktop app that changes the acti
 
 ## Set up a provider
 
-Open *File › AI assistant* (or the gear in the panel's header):
+Open *File › AI assistant* (or the gear in the panel's header). You can set up several providers, each with its own key:
 
-1. Under **Provider**, choose **Anthropic** for the Anthropic API, or **OpenAI-compatible** for any endpoint that speaks the OpenAI chat completions format.
+1. Under **Providers**, click **+ Add Anthropic** for the Anthropic API, or **+ Add OpenAI-compatible** for any endpoint that speaks the OpenAI chat completions format. Give it a **Name** if you like; the selector in the panel shows it.
 2. For an OpenAI-compatible endpoint, enter its **Base URL**, the address before `/chat/completions`, for example `https://<host>/v1`. The Anthropic API's address is fixed.
-3. Enter the **Model**, its name as the provider gives it. It must be a model that can call tools.
-4. Paste the **Key** the provider gave you.
-5. Under **What is sent**, read what the assistant sends and check **Allow sending to** *host*.
+3. Paste the **Key** the provider gave you.
+4. Under **What is sent**, read what the assistant sends and check **Allow sending to** *host*.
+5. Under the provider's models, click **Fetch models**. cSlope saves the settings and asks the provider for its list of models, from its own host. Tick the models you want in the panel's selector; the others stay out of it. **Refresh** asks again. If the list cannot be fetched (some servers have none), type a model's name as the provider gives it and click **Add model**. Choose models that can call tools.
 6. Click **Save**.
 
+To remove a provider, click the × at the end of its row and save: its key is removed with it.
+
 The base URL must start with `https://`. Plain `http://` is accepted only for a server on this computer (`localhost`, `127.0.0.1` or `[::1]`), so that the key and the model never cross a network unencrypted; a model server elsewhere in your network needs https.
+
+## Choose the model and the effort
+
+The selector at the bottom of the panel, beside **Send**, shows the model the next answer comes from, with its provider. Click it to choose another of the models you ticked, grouped by provider; **Manage models** opens *File › AI assistant*. The choice is kept for the next time cSlope starts.
+
+For a model that takes it, the selector also has an **Effort** row: **Low**, **Medium** or **High**, or **Default** for the model's own level. Higher effort lets the model think longer before it answers and costs more; lower effort is faster and cheaper. The level is kept for each model. cSlope offers it where the provider's list of models says the model takes it: for the Anthropic API, the models whose list entry has effort levels. An OpenAI-compatible list does not say which models take an effort, so the selector shows none for them.
+
+You can switch the model in the middle of a conversation: the conversation stays, and the next request goes to the new model in its provider's format. The model's private reasoning between tool calls (the Anthropic API's thinking) is sent back only within the answer it belongs to; a new answer, or another provider, starts without it. While an answer runs, the selector waits until it is complete.
 
 ## Use a model on this computer
 
 The assistant also works with a language model that runs on this computer, so that nothing leaves it:
 
 1. Install a model server that offers an OpenAI-compatible chat completions endpoint with tool calls, and start it with a model that supports tool calls.
-2. In *File › AI assistant*, choose **OpenAI-compatible** and enter the server's address as the base URL, for example `http://localhost:<port>/v1` with the port the server uses.
-3. Enter the model's name as the server lists it. A server on this computer usually needs no key; leave the key empty.
-4. Allow sending to `localhost:<port>` and save.
+2. In *File › AI assistant*, click **+ Add OpenAI-compatible** and enter the server's address as the base URL, for example `http://localhost:<port>/v1` with the port the server uses. A server on this computer usually needs no key; leave the key empty.
+3. Allow sending to `localhost:<port>`, then fetch the server's models and tick the ones to use, or type a model's name as the server lists it.
+4. Save.
 
 Small models follow the instructions less reliably than large hosted ones: they may call a tool with the wrong values or stop halfway. Check the changes even more carefully.
 
 ## What is sent
 
-The assistant sends to the host you allowed, and to no other:
+The assistant sends to the host of the model chosen in the selector, once you allowed that host, and to no other:
 
 - the active model: its name, geometry, materials, water, loads, reinforcement, search settings and analysis options;
 - its results, when the assistant runs the analysis or reads the result;
@@ -47,14 +57,15 @@ File paths, attachments and placed drawings are never sent. Nothing is sent unti
 
 ## The key
 
-- The key is encrypted by the operating system's key store and kept in a file on this computer. cSlope never shows it again; the settings say only whether a key is set.
-- When the operating system has no key store (some Linux desktops), the key is kept only until cSlope closes, and the settings say so. Enter it again after the next start.
-- A key belongs to the host it was given for. Saving another host removes it; **Remove key** removes it at once.
-- The requests are made by the app's main process, which alone holds the key. They go only to the configured host; a redirect to another address is refused.
+- Each provider has its own key. The keys are encrypted by the operating system's key store and kept in a file on this computer. cSlope never shows a key again; the settings say only whether one is set.
+- When the operating system has no key store (some Linux desktops), the keys are kept only until cSlope closes, and the settings say so. Enter them again after the next start.
+- A key belongs to its provider and the host it was given for, and is sent only there. Saving another host for the provider removes it; **Remove key** removes it at once, and removing the provider removes its key.
+- The requests, the lists of models included, are made by the app's main process, which alone holds the keys. They go only to the provider's own host; a redirect to another address is refused.
+- Settings from an earlier version, with one provider, open as the first provider in the list, with its key.
 
 ## Consent per host
 
-Sending needs your consent for the host shown: check **Allow sending to** *host* in the settings. The consent names the host, so changing the provider or the base URL to another host asks again. Until there is a provider, a key where one is needed and a consent for its host, the panel says what is missing and nothing is sent.
+Sending needs your consent for the host shown: check **Allow sending to** *host* in the settings. The consent names the host and is asked once for each host: a second provider on the same host shares it, a provider on a new host asks again, and so does changing a provider's base URL to another host. The list of models is fetched only from a host you allowed. Until there is a provider, a ticked model, a key where one is needed and a consent for its host, the panel says what is missing and nothing is sent.
 
 ## Changes, undo and locks
 

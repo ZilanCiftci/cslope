@@ -116,7 +116,21 @@ export interface EvalEndpoint {
 
 /** What the conversation reads as the settings: this provider, with the consent given for its host. */
 export function settingsView(endpoint: EvalEndpoint): AssistantSettingsView {
+  const effort = endpoint.config.effort ?? null;
   return {
+    providers: [
+      {
+        id: "eval",
+        kind: endpoint.provider,
+        name: endpoint.provider === "anthropic" ? "Anthropic" : "OpenAI-compatible",
+        baseUrl: endpoint.provider === "anthropic" ? "" : endpoint.config.baseUrl,
+        host: endpoint.config.host,
+        hasKey: !!endpoint.config.key,
+        consentHost: endpoint.config.host,
+        models: [{ id: endpoint.config.model, name: endpoint.config.model, efforts: effort ? [effort] : [], effort }],
+      },
+    ],
+    activeProviderId: "eval",
     provider: endpoint.provider,
     baseUrl: endpoint.provider === "anthropic" ? "" : endpoint.config.baseUrl,
     model: endpoint.config.model,

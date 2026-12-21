@@ -103,7 +103,9 @@ contextBridge.exposeInMainWorld("cslope", {
   // and answers streamed from the main process, which alone holds the key.
   assistantGetSettings: () => ipcRenderer.invoke("assistant:getSettings"),
   assistantSaveSettings: (update: unknown) => ipcRenderer.invoke("assistant:saveSettings", update),
-  assistantRemoveKey: () => ipcRenderer.invoke("assistant:removeKey"),
+  assistantRemoveKey: (providerId: string) => ipcRenderer.invoke("assistant:removeKey", providerId),
+  assistantFetchModels: (providerId: string) => ipcRenderer.invoke("assistant:fetchModels", providerId),
+  assistantSelect: (selection: unknown) => ipcRenderer.invoke("assistant:select", selection),
   // { id, request }: the id names the answer in its events and in a cancel.
   assistantStream: (start: unknown) => ipcRenderer.send("assistant:stream", start),
   assistantCancel: (id: string) => ipcRenderer.send("assistant:cancel", id),
