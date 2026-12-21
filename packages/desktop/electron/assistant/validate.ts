@@ -1,0 +1,77 @@
+/**
+ * A stream request from the page, checked before anything is sent: the
+ * main process forwards only the shapes of the shared protocol, within
+ * limits, never whatever the page passes.
+ */
+import type {
+  AssistantMessage,
+  AssistantStreamRequest,
+  AssistantTool,
+  AssistantToolCall,
+  AssistantToolResult,
+  JsonSchemaObject,
+} from "../../src/features/assistant/protocol";
+
+/** Both providers accept tool names like this (the chat format allows 64 characters). */
+export const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
+const MAX_MESSAGES = 1000;
+const MAX_TOOLS = 128;
+const MAX_ID = 256;
+/** The whole request as JSON: far above a model and its results, far below what would stall the app. */
+export const MAX_REQUEST_CHARS = 8_000_000;
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= MAX_ID;
+
+function toolCall(v: unknown): AssistantToolCall | null {
+  if (!isObject(v) || !isId(v.id) || typeof v.name !== "string" || !TOOL_NAME.test(v.name)) return null;
+  return { id: v.id, name: v.name, input: v.input ?? {} };
+}
+
+function toolResult(v: unknown): AssistantToolResult | null {
+  if (!isObject(v) || !isId(v.id) || typeof v.content !== "string") return null;
+  return { id: v.id, content: v.content, ...(v.isError === true ? { isError: true } : {}) };
+}
+
+function message(v: unknown): AssistantMessage | null {
+  if (!isObject(v)) return null;
+  if (v.role === "user") return typeof v.text === "string" ? { role: "user", text: v.text } : null;
+  if (v.role === "assistant") {
+    if (typeof v.text !== "string" || !Array.isArray(v.toolCalls)) return null;
+    const calls = v.toolCalls.map(toolCall);
+    return calls.every((c) => c) ? { role: "assistant", text: v.text, toolCalls: calls as AssistantToolCall[] } : null;
+  }
+  if (v.role === "tool") {
+    if (!Array.isArray(v.results) || !v.results.length) return null;
+    const results = v.results.map(toolResult);
+    return results.every((r) => r) ? { role: "tool", results: results as AssistantToolResult[] } : null;
+  }
+  return null;
+}
+
+function tool(v: unknown): AssistantTool | null {
+  if (!isObject(v) || typeof v.name !== "string" || !TOOL_NAME.test(v.name) || typeof v.description !== "string") return null;
+  if (!isObject(v.inputSchema) || v.inputSchema.type !== "object") return null;
+  return { name: v.name, description: v.description, inputSchema: v.inputSchema as JsonSchemaObject };
+}
+
+/** The request in the protocol's shape, or null when it is not one. */
+export function parseStreamRequest(raw: unknown): AssistantStreamRequest | null {
+  if (!isObject(raw) || !Array.isArray(raw.messages) || !Array.isArray(raw.tools)) return null;
+  if (!raw.messages.length || raw.messages.length > MAX_MESSAGES || raw.tools.length > MAX_TOOLS) return null;
+  if (raw.system !== undefined && typeof raw.system !== "string") return null;
+  try {
+    if (JSON.stringify(raw).length > MAX_REQUEST_CHARS) return null;
+  } catch {
+    return null;
+  }
+  const messages = raw.messages.map(message);
+  const tools = raw.tools.map(tool);
+  if (!messages.every((m) => m) || !tools.every((t) => t)) return null;
+  if (new Set(tools.map((t) => t!.name)).size !== tools.length) return null;
+  return {
+    ...(typeof raw.system === "string" && raw.system ? { system: raw.system } : {}),
+    messages: messages as AssistantMessage[],
+    tools: tools as AssistantTool[],
+  };
+}

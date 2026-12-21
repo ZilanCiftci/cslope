@@ -99,6 +99,16 @@ contextBridge.exposeInMainWorld("cslope", {
   // The documentation, or one of its pages at a heading ("analysis#method").
   openDocumentation: (page?: string) => ipcRenderer.send("help:openDocumentation", page),
   toggleDevTools: () => ipcRenderer.send("dev:toggle-devtools"),
+  // The AI assistant (electron/assistant): the settings without the key,
+  // and answers streamed from the main process, which alone holds the key.
+  assistantGetSettings: () => ipcRenderer.invoke("assistant:getSettings"),
+  assistantSaveSettings: (update: unknown) => ipcRenderer.invoke("assistant:saveSettings", update),
+  assistantRemoveKey: () => ipcRenderer.invoke("assistant:removeKey"),
+  // { id, request }: the id names the answer in its events and in a cancel.
+  assistantStream: (start: unknown) => ipcRenderer.send("assistant:stream", start),
+  assistantCancel: (id: string) => ipcRenderer.send("assistant:cancel", id),
+  onAssistantEvent: (listener: (event: unknown, id: unknown, streamEvent: unknown) => void) =>
+    subscribe("assistant:event", listener),
   // Canvas selection sync (the main window and every dialog window)
   requestSelectionState: () => ipcRenderer.send("selection:requestState"),
   sendSelectionChanged: (selection: unknown) =>

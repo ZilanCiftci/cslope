@@ -1,9 +1,10 @@
-import { app, BrowserWindow, Menu, dialog, ipcMain, screen, session, shell, type BrowserWindowConstructorOptions } from "electron";
+import { app, BrowserWindow, Menu, dialog, ipcMain, safeStorage, screen, session, shell, type BrowserWindowConstructorOptions } from "electron";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import fs from "node:fs";
 import { randomBytes } from "node:crypto";
 import { DEV_CSP, PRODUCTION_CSP } from "./csp";
+import { registerAssistantIpc } from "./assistant/ipc";
 import { fitWindowToWorkArea, maxContentHeight, withTaskbar, type Rect, type WindowSizeRequest } from "./window-size";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1498,6 +1499,16 @@ ipcMain.on("menu:new", (event) => {
   pendingOpenPath = null;
   win?.setTitle("cSlope");
   sendFileName(null);
+});
+
+// The AI assistant (experimental): its settings and key stay here, in the
+// main process, which alone sends requests, to the configured host only
+// (electron/assistant). Only the main window may use it.
+registerAssistantIpc({
+  ipcMain,
+  isAllowedSender: (sender) => !!win && !win.isDestroyed() && sender === win.webContents,
+  userDataDir: () => app.getPath("userData"),
+  safeStorage: () => safeStorage,
 });
 
 // Help › About is a dialog in the main window (AboutDialog.tsx); its links

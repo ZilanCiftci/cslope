@@ -1,0 +1,175 @@
+/**
+ * An OpenAI-compatible chat completions endpoint, streamed (POST
+ * {base}/chat/completions with "stream": true), at a base URL the user
+ * gives: a hosted service or a model server on this computer. Wire format
+ * from the provider's API reference (developers.openai.com/api/reference:
+ * "Chat", "Chat completions streaming events"), read 2026-12-21:
+ *
+ * - header Authorization: Bearer <key> (left out without a key, as a local
+ *   server needs none); tools as {type: "function", function: {name,
+ *   description, parameters}}; an assistant message carries `tool_calls`
+ *   [{id, type: "function", function: {name, arguments}}] (arguments a
+ *   JSON string); each result is a message {role: "tool", tool_call_id,
+ *   content}.
+ * - the stream: `data:` lines of chat.completion.chunk objects, ended by
+ *   `data: [DONE]`; choices[0].delta has `content` text and `tool_calls`
+ *   pieces {index, id?, type?, function: {name?, arguments?}}, joined by
+ *   index (the id and name come first, the arguments in parts); the last
+ *   chunk's finish_reason is stop, length, tool_calls or content_filter.
+ *
+ * The chat format has no error flag on a tool result: a failed call's
+ * result is sent with "Error: " before its text.
+ */
+import type {
+  AssistantMessage,
+  AssistantStopReason,
+  AssistantStreamEvent,
+  AssistantTool,
+} from "../../src/features/assistant/protocol";
+import { readSse } from "./sse";
+import {
+  endedEarly,
+  parseToolInput,
+  postForStream,
+  unreadable,
+  type AssistantProvider,
+  type FetchLike,
+  type ProviderConfig,
+} from "./provider";
+
+type WireMessage =
+  | { role: "system" | "user"; content: string }
+  | {
+      role: "assistant";
+      content: string | null;
+      tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[];
+    }
+  | { role: "tool"; tool_call_id: string; content: string };
+
+export function toChatMessages(messages: AssistantMessage[], system?: string): WireMessage[] {
+  const out: WireMessage[] = system ? [{ role: "system", content: system }] : [];
+  for (const m of messages) {
+    if (m.role === "user") out.push({ role: "user", content: m.text });
+    else if (m.role === "assistant") {
+      out.push({
+        role: "assistant",
+        content: m.text || null,
+        ...(m.toolCalls.length
+          ? {
+              tool_calls: m.toolCalls.map((c) => ({
+                id: c.id,
+                type: "function" as const,
+                function: { name: c.name, arguments: JSON.stringify(c.input ?? {}) },
+              })),
+            }
+          : {}),
+      });
+    } else {
+      for (const r of m.results) {
+        out.push({ role: "tool", tool_call_id: r.id, content: r.isError ? `Error: ${r.content}` : r.content });
+      }
+    }
+  }
+  return out;
+}
+
+export function chatRequestBody(config: ProviderConfig, messages: AssistantMessage[], tools: AssistantTool[], system?: string) {
+  return {
+    model: config.model,
+    messages: toChatMessages(messages, system),
+    ...(tools.length
+      ? {
+          tools: tools.map((t) => ({
+            type: "function",
+            function: { name: t.name, description: t.description, parameters: t.inputSchema },
+          })),
+        }
+      : {}),
+    stream: true,
+  };
+}
+
+function stopReason(reason: unknown): AssistantStopReason {
+  if (reason === "stop") return "end";
+  if (reason === "tool_calls" || reason === "function_call") return "tool_calls";
+  if (reason === "length") return "max_tokens";
+  return "other";
+}
+
+interface ToolCallPiece {
+  index?: unknown;
+  id?: unknown;
+  function?: { name?: unknown; arguments?: unknown };
+}
+
+interface Chunk {
+  choices?: { delta?: { content?: unknown; tool_calls?: ToolCallPiece[] }; finish_reason?: unknown }[];
+  error?: { message?: unknown };
+}
+
+export function openAiCompatibleProvider(config: ProviderConfig, fetchFn: FetchLike): AssistantProvider {
+  return {
+    async *stream(messages, tools, signal, system) {
+      const opened = await postForStream(
+        fetchFn,
+        `${config.baseUrl}/chat/completions`,
+        config.key ? { authorization: `Bearer ${config.key}` } : {},
+        chatRequestBody(config, messages, tools, system),
+        config.host,
+        signal,
+      );
+      if ("error" in opened) {
+        yield opened.error;
+        return;
+      }
+      const calls = new Map<number, { id: string; name: string; args: string }>();
+      let reason: AssistantStopReason | null = null;
+      const finish = function* (): Generator<AssistantStreamEvent> {
+        for (const index of [...calls.keys()].sort((a, b) => a - b)) {
+          const c = calls.get(index)!;
+          const parsed = parseToolInput(c.args);
+          if (!parsed.ok || !c.id || !c.name) {
+            yield unreadable(config.host);
+            return;
+          }
+          yield { type: "tool_call", call: { id: c.id, name: c.name, input: parsed.input } };
+        }
+        yield { type: "stop", reason: reason ?? "other" };
+      };
+      for await (const sse of readSse(opened.response.body!)) {
+        if (sse.data.trim() === "[DONE]") {
+          yield* finish();
+          return;
+        }
+        let chunk: Chunk;
+        try {
+          chunk = JSON.parse(sse.data) as Chunk;
+        } catch {
+          yield unreadable(config.host);
+          return;
+        }
+        if (chunk.error) {
+          const msg = typeof chunk.error.message === "string" ? chunk.error.message.replace(/\s+/g, " ").trim().replace(/\.$/, "") : "";
+          yield { type: "error", message: `${config.host} stopped the answer with an error${msg ? ` (${msg.slice(0, 160)})` : ""}. Try again.` };
+          return;
+        }
+        const choice = chunk.choices?.[0];
+        if (!choice) continue;
+        const delta = choice.delta;
+        if (typeof delta?.content === "string" && delta.content) yield { type: "text", text: delta.content };
+        for (const piece of delta?.tool_calls ?? []) {
+          const index = typeof piece.index === "number" ? piece.index : 0;
+          const call = calls.get(index) ?? { id: "", name: "", args: "" };
+          if (typeof piece.id === "string" && piece.id) call.id = piece.id;
+          if (typeof piece.function?.name === "string" && piece.function.name) call.name = piece.function.name;
+          if (typeof piece.function?.arguments === "string") call.args += piece.function.arguments;
+          calls.set(index, call);
+        }
+        if (choice.finish_reason != null) reason = stopReason(choice.finish_reason);
+      }
+      // Some servers close the stream after the last chunk without [DONE].
+      if (reason) yield* finish();
+      else yield endedEarly(config.host);
+    },
+  };
+}

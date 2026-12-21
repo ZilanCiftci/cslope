@@ -1,0 +1,5 @@
+event: message_start
+data: {"type":"message_start","message":{"id":"msg_fixture_03","type":"message","role":"assistant","model":"fixture-model","stop_sequence":null,"usage":{"input_tokens":40,"output_tokens":1},"content":[],"stop_reason":null}}
+
+event: error
+data: {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}
