@@ -1,6 +1,6 @@
 ---
 name: cslope
-description: Check the stability of a slope with cSlope's engine from Python or the command line - describe the slope (outline, soil layers, water, loads, search limits), validate it, run a limit equilibrium analysis (Morgenstern-Price, Bishop, Janbu) and report F with what it means; or open a cSlope project file (.cslp), read its results, change a model, run it again and save. Use when someone asks for the factor of safety of a slope, embankment, cut or excavation, or for a check with partial factors (Swedish safety classes), and gives or can give the geometry and soil parameters, or gives a .cslp file.
+description: Check the stability of a slope with cSlope's engine from Python or the command line - describe the slope (outline, soil layers, water, loads, search limits), validate it, run a limit equilibrium analysis (Morgenstern-Price, Bishop, Janbu) and report F with what it means; draw the result sheet as the app exports it (PDF or PNG); or open a cSlope project file (.cslp), read its results, change a model, run it again and save. Use when someone asks for the factor of safety of a slope, embankment, cut or excavation, or for a check with partial factors (Swedish safety classes), and gives or can give the geometry and soil parameters, or gives a .cslp file.
 ---
 
 # cslope: check a slope
@@ -118,6 +118,28 @@ p.save("site-su45.cslp")                     # a new file; the app opens it with
 - `r.slices` is the app's slice table and `r.to_csv("slices.csv")` exports it; `r.summary` is the same summary as `cslope.summarize`.
 - `cslope.Project()` and `p.add_model("Section A")` start a project from nothing, with the same methods as the builder (`exterior`, `add_material`, `assign`, ...).
 - Runnable examples, in the package's repository folder `packages/engine-rs/crates/cslope-py/examples`: `new_project.py`, `read_results.py`, `change_and_rerun.py`, `parameter_study.py`.
+
+## Draw the result sheet
+
+The sheet is drawn by the cSlope app's own PDF code, so it looks exactly like the app's export: the model, the critical surface with F, the slices, water, loads, the material table and the title line. Show it to the person with the result.
+
+```python
+from cslope.model import Model
+
+m = Model.from_definition("slope.json")      # an analysis document; or p.model("Section A") from a project
+m.analyze()
+m.plot("sheet.pdf")                          # the drawing and the summary pages, as the app exports them
+m.plot("drawing.pdf", summary_pages=False)   # the drawing alone
+png = m.plot(format="png", dpi=150)          # page 1 as PNG bytes; needs pip install "cslope[plot]"
+```
+
+- From the command line: `cslope plot slope.json -o sheet.png` (or a `.cslp` with `--model NAME`); it runs the model first if it has no result. `--no-summary` leaves out the summary pages.
+- PNG needs the extra: `pip install "cslope[plot]"` (or `uv run --with "cslope[plot]" ...`). Without it, a PNG raises an ImportError that says so; PDF needs nothing extra.
+- A model from a project is drawn with the sheet the person set up in the app (paper, view, labels); a model built in Python is fitted to the paper.
+- A result that is out of date is drawn with the app's out-of-date note: run the model again first.
+- Placed drawings (attachments) are not drawn.
+- `plot` is in the versions of the package after 0.2.0. With 0.2.0, `Model` has no `plot`: say that the drawing needs a newer version, rather than drawing the slope another way.
+- In a notebook, a model or a result shows itself as the sheet's image.
 
 ## Partial factors (Swedish practice)
 
