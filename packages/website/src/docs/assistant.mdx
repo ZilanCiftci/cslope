@@ -1,0 +1,86 @@
+---
+title: The assistant
+description: Set up the optional AI assistant with a provider of your own or a model on this computer, what it sends, how the key is kept, and what the assistant can and cannot do.
+section: Getting started
+order: 2.5
+---
+
+The assistant is an optional chat panel in the desktop app that changes the active model on your request, in your own words: *Raise the water table by 1.5 m*, *Add a 15 kPa load on the crest from x = 2 to 12*. It works through a language model of a provider you set up yourself, or a model server on this computer. cSlope ships no model and sends nothing until you have set one up and allowed it.
+
+**The assistant is experimental.** A language model can misread a request or make a change you did not mean. Check every change it makes, and its answers, before you rely on them. How to use the panel is described under [The cSlope window › The assistant](/docs/interface#the-assistant-experimental).
+
+## Set up a provider
+
+Open *File › AI assistant* (or the gear in the panel's header):
+
+1. Under **Provider**, choose **Anthropic** for the Anthropic API, or **OpenAI-compatible** for any endpoint that speaks the OpenAI chat completions format.
+2. For an OpenAI-compatible endpoint, enter its **Base URL**, the address before `/chat/completions`, for example `https://<host>/v1`. The Anthropic API's address is fixed.
+3. Enter the **Model**, its name as the provider gives it. It must be a model that can call tools.
+4. Paste the **Key** the provider gave you.
+5. Under **What is sent**, read what the assistant sends and check **Allow sending to** *host*.
+6. Click **Save**.
+
+The base URL must start with `https://`. Plain `http://` is accepted only for a server on this computer (`localhost`, `127.0.0.1` or `[::1]`), so that the key and the model never cross a network unencrypted; a model server elsewhere in your network needs https.
+
+## Use a model on this computer
+
+The assistant also works with a language model that runs on this computer, so that nothing leaves it:
+
+1. Install a model server that offers an OpenAI-compatible chat completions endpoint with tool calls, and start it with a model that supports tool calls.
+2. In *File › AI assistant*, choose **OpenAI-compatible** and enter the server's address as the base URL, for example `http://localhost:<port>/v1` with the port the server uses.
+3. Enter the model's name as the server lists it. A server on this computer usually needs no key; leave the key empty.
+4. Allow sending to `localhost:<port>` and save.
+
+Small models follow the instructions less reliably than large hosted ones: they may call a tool with the wrong values or stop halfway. Check the changes even more carefully.
+
+## What is sent
+
+The assistant sends to the host you allowed, and to no other:
+
+- the active model: its name, geometry, materials, water, loads, reinforcement, search settings and analysis options;
+- what you write in the panel, and the conversation so far;
+- the project information (title, client, project number and the other names in *Model properties*) only if you check **Send the project information**;
+- the sheet as an image only if you check **Send the sheet as an image**.
+
+File paths, attachments and placed drawings are never sent. Nothing is sent until you write to the assistant. The conversation is kept in memory while cSlope runs and is never saved in the project file.
+
+{/* Phase 5 (issue #229): when the assistant runs the analysis and looks at the sheet, add here that the results are sent, and when the sheet image is sent (only with the setting on and a model that takes images). */}
+
+## The key
+
+- The key is encrypted by the operating system's key store and kept in a file on this computer. cSlope never shows it again; the settings say only whether a key is set.
+- When the operating system has no key store (some Linux desktops), the key is kept only until cSlope closes, and the settings say so. Enter it again after the next start.
+- A key belongs to the host it was given for. Saving another host removes it; **Remove key** removes it at once.
+- The requests are made by the app's main process, which alone holds the key. They go only to the configured host; a redirect to another address is refused.
+
+## Consent per host
+
+Sending needs your consent for the host shown: check **Allow sending to** *host* in the settings. The consent names the host, so changing the provider or the base URL to another host asks again. Until there is a provider, a key where one is needed and a consent for its host, the panel says what is missing and nothing is sent.
+
+## Changes, undo and locks
+
+- After an answer that changed the model, a **Changes** box lists each change. All changes of one answer are one undo step: **Undo** in the box, or *Undo* on the toolbar, takes them back together.
+- **Stop** ends an answer at once; the changes made so far stay, as one undo step.
+- The assistant leaves [locked](/docs/interface#editing-on-the-canvas) objects alone. When your request needs one changed, it asks in the conversation, with its reason: **Unlock** lets it go on, **Keep locked** leaves the object as it is. It asks for each unlock.
+- It changes the analysis options, the method, the slices, partial factors or the search only when you ask for it, and lists every such change.
+
+## What it can and cannot do
+
+It can read the active model, check it with the engine's validation and change it:
+
+- the exterior boundary, the interior boundaries and which material fills each region;
+- materials: add, change, remove;
+- piezometric lines, which material uses which line, and free water;
+- distributed and line loads;
+- reinforcement and piles;
+- the search limits and the analysis options, when you ask.
+
+It cannot run the analysis or read its result, so it gives no factor of safety: F comes from the result in cSlope, never from the assistant's text. It cannot look at the sheet, export, open, save or delete projects and models, or switch to another model; the conversation starts over when another model becomes active. It is not in the [browser version](/docs/browser).
+
+{/* Phase 5 (issue #229): running the analysis, reading the result (F only from the result), the sheet image, copying a model and the PDF export (asks first) go here, with the smaller tool set for local models. */}
+
+An answer that keeps calling tools is stopped after 20 rounds; ask again in smaller steps.
+
+## How it is checked
+
+The repository has a set of tasks on synthetic models (build a section, add a layer, move the water table, add a load, set the search limits, respect a lock) that are played against a provider to measure how often the assistant does them right: [packages/desktop/tools/assistant-eval](https://github.com/ZilanCiftci/cslope/tree/main/packages/desktop/tools/assistant-eval). The assistant stays experimental until those results are good enough.

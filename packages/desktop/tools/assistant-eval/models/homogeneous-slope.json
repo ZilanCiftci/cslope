@@ -1,0 +1,8 @@
+{
+  "name": "Homogeneous slope",
+  "description": "Synthetic: a 60 m section, the ground at 10 m from x 0 to 20, falling to 0 m at x 40 and level to x 60, base at −10 m; one material, no water, no loads.",
+  "definition": {
+    "coordinates": [[0, -10], [0, 10], [20, 10], [40, 0], [60, 0], [60, -10]],
+    "materials": [{ "name": "Fill", "model": { "kind": "mohr-coulomb", "unitWeight": 19, "cohesion": 5, "frictionAngle": 30 } }]
+  }
+}
