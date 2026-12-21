@@ -272,7 +272,7 @@ jobs:
         with:
           workspaces: packages/engine-rs
       - name: Install wasm-bindgen
-        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: wasm-bindgen-cli@0.2.130
       - name: Build the testing engine
@@ -336,7 +336,7 @@ jobs:
             cargo install wasm-bindgen-cli --version 0.2.130 --locked --force
           fi
       - name: Install cargo-audit
-        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-audit
       - name: Format
