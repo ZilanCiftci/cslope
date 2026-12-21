@@ -24,10 +24,13 @@ classifiers = [
 [project.optional-dependencies]
 # Finite element arrays as numpy arrays (arrays="numpy").
 numpy = ["numpy>=1.21"]
+# The result sheet as PNG (Model.plot(format="png")): page 1 of the PDF
+# rasterized by PDFium; the PDF itself needs nothing.
+plot = ["pypdfium2>=4.30", "pillow>=9"]
 test = ["pytest>=7"]
 
 [project.scripts]
-# The command: cslope analyse | validate | export | schema | info.
+# The command: cslope analyse | validate | export | plot | schema | info.
 cslope = "cslope.cli:main"
 
 [project.urls]

@@ -50,7 +50,7 @@ import type { AppState } from "../../../store/types";
 import { pdfUnderlays, type PdfUnderlay } from "../../../features/drawings/pdf-underlay";
 import { isResultOutOfDate } from "../../../store/out-of-date";
 import { buildSliceTable, toCsv } from "../../../features/export/sliceTable";
-import { buildAnalysisSummary } from "../../../features/export/analysisSummary";
+import { pdfExportDataOf, viewLockBounds } from "../../../features/pdf/pdf-data";
 import { APP_VERSION } from "../../../utils/app-version";
 import { paperPngDataUrl } from "../../../features/export/paper-png";
 import { buildXlsx } from "../../../utils/xlsx";
@@ -135,72 +135,15 @@ export function ResultsMenu({ isOpen, onActivate, panelHost }: Props) {
   };
 
   const exportPdfOf = (state: AppState, underlays: PdfUnderlay[]) => {
-    if (!state.result) return;
-
-    const vl = state.resultViewSettings.viewLock;
-    let viewBounds:
-      | { xMin: number; xMax: number; yMin: number; yMax: number }
-      | undefined;
-
-    if (vl) {
-      viewBounds = {
-        xMin: vl.bottomLeft[0],
-        xMax: vl.topRight[0],
-        yMin: vl.bottomLeft[1],
-        yMax: vl.topRight[1],
-      };
-    } else {
-      viewBounds = getInnerFrameWorldBounds(state);
-    }
-
-    exportVectorPdf({
-      coordinates: state.coordinates,
-      materials: state.materials,
-      materialBoundaries: state.materialBoundaries,
-      regionMaterials: state.regionMaterials,
-      result: state.result,
-      resultViewSettings: state.resultViewSettings,
-      piezometricLine: state.piezometricLine,
-      waternet: state.waternet,
-      udls: state.udls,
-      lineLoads: state.lineLoads,
-      reinforcements: state.reinforcements,
-      piles: state.piles,
-      analysisLimits: state.analysisLimits,
-      options: state.options,
-      customPlanesOnly: state.customPlanesOnly && state.customSearchPlanes.length > 0,
-      orientation: state.orientation,
-      projectInfo: state.projectInfo,
-      parameters: state.parameters,
-      viewBounds,
-      summary: {
-        sections: buildAnalysisSummary({
-          result: state.result,
-          options: state.options,
-          analysisLimits: state.analysisLimits,
-          orientation: state.orientation,
-          piezometricLine: state.piezometricLine,
-          materials: state.materials,
-          udls: state.udls,
-          lineLoads: state.lineLoads,
-          reinforcements: state.reinforcements,
-          piles: state.piles,
-          // Only with surfaces to analyse (as buildSlopeDTOFromModel).
-          customPlanesOnly: state.customPlanesOnly && state.customSearchPlanes.length > 0,
-          customSurfaceCount: state.customSearchPlanes.length,
-          waternet: state.waternet,
-          earlierStage: state.earlierStage,
-        }),
-        header: {
-          projectInfo: state.projectInfo,
-          modelName: state.models.find((m) => m.id === state.activeModelId)?.name,
-          version: APP_VERSION,
-          date: new Date().toISOString().slice(0, 10),
-          outOfDate: isResultOutOfDate(state.result),
-        },
-      },
+    const data = pdfExportDataOf(state, {
+      viewBounds: viewLockBounds(state.resultViewSettings) ?? getInnerFrameWorldBounds(state),
       underlays,
+      modelName: state.models.find((m) => m.id === state.activeModelId)?.name,
+      version: APP_VERSION,
+      date: new Date().toISOString().slice(0, 10),
+      outOfDate: isResultOutOfDate(state.result),
     });
+    if (data) exportVectorPdf(data);
   };
 
   // The menus close with the tab (they are not open when it is shown again).

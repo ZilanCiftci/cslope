@@ -258,3 +258,4 @@ class Slope(_native.Slope):
 from .model import Model  # noqa: E402
 from .project import Project  # noqa: E402
 from .result import Result  # noqa: E402
+from . import plot  # noqa: E402

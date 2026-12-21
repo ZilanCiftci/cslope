@@ -135,7 +135,9 @@ types, data and docs and calls the engine), and the steps below apply to
    FE limit analysis (pure Rust, compiles to WebAssembly; HiGHS is not
    ported); `rayon` as an optional feature; wasm-bindgen (exact pin),
    js-sys, serde-wasm-bindgen in cslope-wasm only; pyo3, pythonize, numpy
-   (optional) in cslope-py only. Ask before adding others.
+   (optional) in cslope-py only; rquickjs (exact pin, no default features)
+   in cslope-py only, to run the app's sheet drawing (#223). Ask before
+   adding others.
 5b. **Architecture.** ARCHITECTURE.md is binding for data ownership
    (materials by `MaterialId` index in the slope's table, models as
    `Arc<MaterialModel>`, no `Rc`/`RefCell` in the model, lazy caches as

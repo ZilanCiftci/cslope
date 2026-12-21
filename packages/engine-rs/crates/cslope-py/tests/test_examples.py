@@ -29,6 +29,7 @@ CRATE_EXAMPLES = [
     ("new_project.py", []),
     ("change_and_rerun.py", ["site.cslp"]),
     ("read_results.py", ["site.cslp"]),
+    ("plot_sheet.py", ["site.cslp"]),
     ("parameter_study.py", []),
 ]
 
@@ -78,6 +79,17 @@ def test_the_examples_in_order(tmp_path, monkeypatch, capsys):
     with open(tmp_path / "slices.csv", encoding="utf-8", newline="") as f:
         rows = list(csv.reader(f))
     assert len(rows) > 30 and rows[0] == ["Model", "Section A"]
+
+    # plot_sheet.py: the sheet with its summary pages, the drawing alone, and page 1 as PNG (with the plot extra)
+    assert out["plot_sheet.py"].rstrip().endswith("wrote sheet.pdf, drawing.pdf")
+    sheet, drawing = (tmp_path / "sheet.pdf").read_bytes(), (tmp_path / "drawing.pdf").read_bytes()
+    assert sheet.startswith(b"%PDF-") and drawing.startswith(b"%PDF-") and len(sheet) > len(drawing)
+    try:
+        import pypdfium2  # noqa: F401
+
+        assert (tmp_path / "sheet.png").read_bytes().startswith(b"\x89PNG")
+    except ImportError:
+        assert 'pip install "cslope[plot]"' in out["plot_sheet.py"]
 
     # parameter_study.py: a table of F against phi'
     assert "Morgenstern-Price" in out["parameter_study.py"]

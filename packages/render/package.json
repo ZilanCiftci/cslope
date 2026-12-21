@@ -1,0 +1,23 @@
+{
+  "name": "@cslope/render",
+  "private": true,
+  "version": "0.2.0",
+  "description": "The app's result sheet as a library: the PDF drawing of packages/desktop bundled for the Python package (crates/cslope-py/sheet).",
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "check": "bun scripts/check-fresh.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.10.1",
+    "@typescript/native": "npm:typescript@~7.0.2",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "typescript": "npm:@typescript/typescript6@~6.0.2",
+    "typescript-eslint": "^8.75.0",
+    "vite": "^8.4.2"
+  }
+}

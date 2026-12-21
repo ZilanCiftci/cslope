@@ -19,6 +19,7 @@ CPython 3.10 and later, with no dependencies.
 
 ```
 pip install cslope                         # or "cslope[numpy]" for the finite element arrays as numpy arrays
+pip install "cslope[plot]"                 # to draw the sheet as PNG too
 cslope info                                # versions of the package, the engine and the schemas
 ```
 
@@ -52,6 +53,7 @@ m.material("Clay").su = 35
 r = m.analyze()                                 # as the app runs it
 print(r.fos, r.fos_label, r.critical_surface["text"])
 r.to_csv("slices.csv")                          # the app's slice table
+r.plot("sheet.pdf")                             # the app's PDF sheet (PNG with cslope[plot])
 p.save()
 
 p = cslope.Project()
@@ -223,6 +225,7 @@ cslope analyze slope.json [--json] [--threads N]           # (or analyse)
 cslope analyze site.cslp [--model NAME | --all] [--write] [--json] [--threads N]
 cslope validate slope.json
 cslope export site.cslp [--model NAME | --all] [-o PATH]
+cslope plot site.cslp [--model NAME] [-o PATH] [--format pdf|png] [--no-summary] [--dpi N]
 cslope schema [name]
 cslope info
 ```
@@ -230,7 +233,7 @@ cslope info
 `cslope analyze site.cslp` analyzes models of a project file as the app
 runs them (the active model by default); with `--write` it saves the results
 to the project, each with the hash of its model's input, so the app shows
-them as current. `cslope export` writes a model of a project file saved by
+them as current. `cslope plot` draws a model's sheet as the app exports it (running the model first if it has no result). `cslope export` writes a model of a project file saved by
 the cSlope app as an analysis document, as the app runs it. A project saved
 by an earlier version of the app is refused: open it in the app and save it.
 
