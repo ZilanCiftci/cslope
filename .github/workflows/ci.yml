@@ -70,9 +70,11 @@ jobs:
               - '.github/workflows/ci.yml'
             # The Python package is in packages/engine-rs (crates/cslope-py);
             # its tests also run the skill's examples, the app's project
-            # fixtures and the web templates' fixture documents.
+            # fixtures and the web templates' fixture documents, and draw
+            # the sheet with the bundle that packages/render builds.
             python:
               - 'packages/engine-rs/**'
+              - 'packages/render/**'
               - 'skills/**'
               - 'packages/desktop/src/features/project/fixtures/**'
               - 'packages/web/src/templates/fixtures/**'
@@ -82,7 +84,8 @@ jobs:
       # matches every line, so a new folder or workflow runs everything
       # until it is listed here.
       # - desktop: the app's tests (they also read the engine, the browser
-      #   version's fixtures and CHANGELOG.md).
+      #   version's fixtures, CHANGELOG.md and the sheet's bundle and
+      #   packages/render, which are not excluded).
       # - sites: the tests, builds and smoke tests of the website and the
       #   browser version (they read the app, the engine, the skill's
       #   examples and CHANGELOG.md).
@@ -422,12 +425,13 @@ jobs:
           workspaces: packages/engine-rs
           key: python
       # maturin as pinned in pyproject.toml and the wheels workflow; numpy
-      # for the tests of the arrays as numpy arrays.
+      # for the tests of the arrays as numpy arrays; pypdfium2 and pillow
+      # (the extra cslope[plot]) for the sheet as PNG.
       - name: Install
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install maturin==1.15.0 pytest numpy
+          .venv/bin/python -m pip install maturin==1.15.0 pytest numpy pypdfium2 pillow
         timeout-minutes: 5
       - name: Build
         working-directory: ${{ env.CRATE }}

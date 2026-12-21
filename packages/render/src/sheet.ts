@@ -10,8 +10,8 @@
  * canvas) and the finite element layers (not in the app's PDF either).
  */
 import "./stand-ins";
-// (relative: this folder has no node_modules of its own; the bundle maps the
-// engine to this checkout's sources the same way)
+// (by path, as the drawing's files are imported: the bundle maps the engine
+// to this checkout's sources the same way)
 import type { AnalysisResult } from "../../engine/src/index";
 import type { ModelEntry } from "../../desktop/src/store/types";
 import { renderVectorPdf } from "../../desktop/src/features/pdf/pdf-export";
