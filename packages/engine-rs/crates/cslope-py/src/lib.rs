@@ -10,6 +10,7 @@
 mod errors;
 mod project;
 mod run;
+mod sheet;
 mod slope;
 
 use crate::errors::IntoPyResult;
@@ -428,6 +429,7 @@ fn native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(assign_unassigned_regions, m)?)?;
     m.add_function(wrap_pyfunction!(definition_to_model, m)?)?;
     m.add_function(wrap_pyfunction!(region_indices, m)?)?;
+    m.add_function(wrap_pyfunction!(sheet::sheet_pdf, m)?)?;
     m.add_function(wrap_pyfunction!(project::project_read, m)?)?;
     m.add_function(wrap_pyfunction!(project::project_write, m)?)?;
     m.add_function(wrap_pyfunction!(project::input_hash_of, m)?)?;

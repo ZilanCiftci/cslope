@@ -305,6 +305,30 @@
    800
   ]
  },
+ "/media/python/sheet-dark.png": {
+  "size": [
+   1754,
+   1241
+  ],
+  "hash": "4d229b475d38370f",
+  "webp": [
+   800,
+   1200,
+   1600
+  ]
+ },
+ "/media/python/sheet.png": {
+  "size": [
+   1754,
+   1241
+  ],
+  "hash": "4d229b475d38370f",
+  "webp": [
+   800,
+   1200,
+   1600
+  ]
+ },
  "/media/tutorials/block-search/01-options-dark.png": {
   "size": [
    1040,

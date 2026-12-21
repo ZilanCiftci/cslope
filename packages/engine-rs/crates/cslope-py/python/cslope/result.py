@@ -64,6 +64,7 @@ class Result:
     - ``saved``: the ``result.json`` dict (``runState``, ``inputHash``,
       ``engine``, ...) when the result is kept on a model
     - ``is_current``: whether it was computed for the model as it is now
+    - ``plot()``: the result sheet as PDF or PNG (``Model.plot``)
     """
 
     def __init__(
@@ -74,8 +75,11 @@ class Result:
         model_name: str = "",
         saved: Optional[Dict[str, Any]] = None,
         current: Optional[Callable[[], bool]] = None,
+        model: Any = None,
     ):
         self.data = data
+        # the model it belongs to (Model.analyse, Model.result): what plot() draws
+        self._model = model
         self.saved = saved
         self._options = options
         self._model_name = model_name
@@ -150,6 +154,42 @@ class Result:
                 }
             )
         return rows
+
+    def plot(
+        self,
+        path: Union[str, "os.PathLike[str]", None] = None,
+        *,
+        format: Optional[str] = None,  # noqa: A002 - the API's word
+        summary_pages: Optional[bool] = None,
+        title_line: Optional[bool] = None,
+        fit: Optional[bool] = None,
+        dpi: int = 150,
+        date: Optional[str] = None,
+    ) -> bytes:
+        """The result sheet of this result and its model, as the app's PDF
+        export draws it; the arguments as ``Model.plot``. Only a result of a
+        model (``Model.analyse``, ``Model.result``) can be drawn."""
+        from .plot import plot
+
+        if self._model is None:
+            raise ValueError("This result has no model to draw it on: use Model.analyse() and its result")
+        return plot(
+            self._model,
+            self,
+            path,
+            format=format,
+            summary_pages=summary_pages,
+            title_line=title_line,
+            fit=fit,
+            dpi=dpi,
+            date=date,
+        )
+
+    def _repr_png_(self) -> Optional[bytes]:
+        """The sheet in a notebook (with the ``plot`` extra)."""
+        from .plot import repr_png
+
+        return repr_png(self._model, self) if self._model is not None else None
 
     def to_csv(self, path: Union[str, "os.PathLike[str]", None] = None, *, decimal_comma: bool = False) -> str:
         """The app's slice table as CSV text (a header block, a blank row,

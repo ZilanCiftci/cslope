@@ -787,6 +787,8 @@ class Model:
         self.backgrounds: List[Dict[str, Any]] = []
         self._result: Optional[Result] = None
         self._project: Optional[Any] = None
+        # built here: its sheet is the app's for a new model, fitted to the model when drawn
+        self._fits_sheet = True
 
     @classmethod
     def _of(cls, data: Dict[str, Any], saved: Optional[Dict[str, Any]], backgrounds: List[Dict[str, Any]]) -> "Model":
@@ -797,6 +799,8 @@ class Model:
         m.backgrounds = backgrounds
         m._result = None
         m._project = None
+        # read from a file or a document: drawn with its own sheet
+        m._fits_sheet = False
         return m
 
     def __repr__(self) -> str:
@@ -1389,7 +1393,7 @@ class Model:
                 "result is not kept on the model.".format(self.name),
                 stacklevel=2,
             )
-            return Result(data, doc["options"], model_name=self.name, current=lambda: False)
+            return Result(data, doc["options"], model_name=self.name, current=lambda: False, model=self)
         self._keep(snapshot, _native.saved_result(snapshot, result=data))
         result = self.result
         assert result is not None
@@ -1412,8 +1416,55 @@ class Model:
                 model_name=self.name,
                 saved=saved,
                 current=lambda: self._saved is saved and self.result_is_current,
+                model=self,
             )
         return self._result
+
+    def plot(
+        self,
+        path: Optional[PathLike] = None,
+        *,
+        format: Optional[str] = None,  # noqa: A002 - the API's word
+        summary_pages: Optional[bool] = None,
+        title_line: Optional[bool] = None,
+        fit: Optional[bool] = None,
+        dpi: int = 150,
+        date: Optional[str] = None,
+    ) -> bytes:
+        """The result sheet, as the app's PDF export draws it (Results ›
+        Export › PDF): the model, its result and the sheet's annotations.
+        Returns the file's bytes and writes them to ``path`` when given.
+
+        ``format``: "pdf" or "png" (default: from ``path``'s extension, else
+        "pdf"); a PNG is the drawing (page 1) at ``dpi`` and needs ``pip
+        install "cslope[plot]"``. ``summary_pages`` and ``title_line``: the
+        analysis summary after the drawing and the line above it (default:
+        the sheet's choice, on unless turned off in the app). ``fit``: fit
+        the model to the paper instead of the sheet's view lock (default:
+        True for a model built in Python, and for a model of a project whose
+        sheet still has the app's view of a new model while the model
+        reaches outside it; False otherwise). ``date`` (ISO, default today): on the summary pages.
+        A result that is not current is drawn with the app's out-of-date
+        note. Raises ``ValueError`` without a result (run ``analyse()``)."""
+        from .plot import plot
+
+        return plot(
+            self,
+            None,
+            path,
+            format=format,
+            summary_pages=summary_pages,
+            title_line=title_line,
+            fit=fit,
+            dpi=dpi,
+            date=date,
+        )
+
+    def _repr_png_(self) -> Optional[bytes]:
+        """The sheet in a notebook (with the ``plot`` extra and a result)."""
+        from .plot import repr_png
+
+        return repr_png(self)
 
     @property
     def error(self) -> Optional[str]:
