@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { AnalysisResult } from "@cslope/engine";
 
 vi.mock("../utils/is-electron", () => ({ isElectron: true }));
@@ -62,6 +62,18 @@ describe("main window IPC", () => {
   afterEach(() => {
     cleanup();
     delete (window as unknown as { cslope?: unknown }).cslope;
+  });
+
+  it("starts with the Assistant panel closed and sends nothing to the assistant", () => {
+    expect(screen.getByRole("button", { name: "Open assistant" })).toBeInTheDocument();
+    expect(screen.queryByRole("log", { name: "Conversation" })).toBeNull();
+    expect(calls.filter((c) => c.startsWith("assistant"))).toEqual([]);
+    expect(sentCount("assistantStream")).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Open assistant" }));
+    expect(screen.getByRole("log", { name: "Conversation" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message to the assistant" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse assistant" }));
+    expect(screen.queryByRole("log", { name: "Conversation" })).toBeNull();
   });
 
   it("tells the main process the window is ready", () => {

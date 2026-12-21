@@ -35,6 +35,7 @@ import {
 import { SummaryDialog } from "../SummaryDialog";
 import { AnonymizeDialog } from "../../../features/project/AnonymizeDialog";
 import { AssistantSettingsDialog } from "../../../features/assistant/AssistantSettingsDialog";
+import { useAssistantStore } from "../../../features/assistant/conversation";
 import { projectSnapshot } from "../../../features/project/saveAnonymized";
 import type { ProjectFile } from "../../../store/persistence";
 
@@ -290,7 +291,15 @@ export function FileMenu({
       />
 
       {anonymizing && <AnonymizeDialog snapshot={anonymizing} fileName={fileName} onClose={() => setAnonymizing(null)} />}
-      {assistantSettingsOpen && <AssistantSettingsDialog onClose={() => setAssistantSettingsOpen(false)} />}
+      {assistantSettingsOpen && (
+        <AssistantSettingsDialog
+          onClose={() => {
+            setAssistantSettingsOpen(false);
+            // The Assistant panel shows whether it can send with these settings.
+            void useAssistantStore.getState().refreshSettings();
+          }}
+        />
+      )}
       {summary && <SummaryDialog title={summary.title} text={summary.text} onClose={() => setSummary(null)} />}
     </div>
   );
