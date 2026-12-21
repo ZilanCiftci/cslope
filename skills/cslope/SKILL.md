@@ -124,9 +124,9 @@ p.save("site-su45.cslp")                     # a new file; the app opens it with
 The sheet is drawn by the cSlope app's own PDF code, so it looks exactly like the app's export: the model, the critical surface with F, the slices, water, loads, the material table and the title line. Show it to the person with the result.
 
 ```python
-from cslope.model import Model
+import cslope
 
-m = Model.from_definition("slope.json")      # an analysis document; or p.model("Section A") from a project
+m = cslope.Model.from_definition("slope.json")  # an analysis document; or p.model("Section A") from a project
 m.analyze()
 m.plot("sheet.pdf")                          # the drawing and the summary pages, as the app exports them
 m.plot("drawing.pdf", summary_pages=False)   # the drawing alone
@@ -135,10 +135,10 @@ png = m.plot(format="png", dpi=150)          # page 1 as PNG bytes; needs pip in
 
 - From the command line: `cslope plot slope.json -o sheet.png` (or a `.cslp` with `--model NAME`); it runs the model first if it has no result. `--no-summary` leaves out the summary pages.
 - PNG needs the extra: `pip install "cslope[plot]"` (or `uv run --with "cslope[plot]" ...`). Without it, a PNG raises an ImportError that says so; PDF needs nothing extra.
-- A model from a project is drawn with the sheet the person set up in the app (paper, view, labels); a model built in Python is fitted to the paper.
+- A model from a project is drawn with the sheet the person set up in the app (paper, view, labels); a model built in Python or read from an analysis document has no sheet of its own and is fitted to the paper.
 - A result that is out of date is drawn with the app's out-of-date note: run the model again first.
 - Placed drawings (attachments) are not drawn.
-- `plot` is in the versions of the package after 0.2.0. With 0.2.0, `Model` has no `plot`: say that the drawing needs a newer version, rather than drawing the slope another way.
+- `plot` is in the versions of the package after 0.2.0. Test `hasattr(cslope.Model, "plot")` rather than reading the version; where it is False, say that the drawing needs a newer version of the package, rather than drawing the slope another way.
 - In a notebook, a model or a result shows itself as the sheet's image.
 
 ## Partial factors (Swedish practice)

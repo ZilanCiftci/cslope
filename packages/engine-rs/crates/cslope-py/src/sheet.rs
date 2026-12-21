@@ -6,44 +6,166 @@
 //! The drawing calls the engine for a few geometry functions; in the app
 //! they are the WebAssembly exports, here the same Rust functions,
 //! registered as `cslopeGeometry` (packages/render/src/geometry.ts names
-//! them). JavaScript's transcendental functions (`Math.sin`, ...) are the
-//! engine's too (`cslope_engine::js::math`, the libm crate, as in
-//! WebAssembly), not the platform's C library, so that a sheet prints the
-//! same numbers on every platform.
+//! them). The functions of `Math` that `register_math` lists (`Math.sin`,
+//! ...) are the engine's too (`cslope_engine::js::math`, the libm crate, as
+//! in WebAssembly), not the platform's C library, so that a sheet prints
+//! the same numbers on the platforms for those; the rest of `Math` and the
+//! `**` operator are QuickJS's own (see `register_math`).
 //!
-//! One JavaScript runtime per thread, made on the first call and kept.
+//! One JavaScript runtime per thread, made on the first call and kept. The
+//! drawing runs with the interpreter lock held and is bounded four ways:
+//! the nesting of its input (`MAX_DEPTH`), its memory (`MEMORY_LIMIT`), its
+//! stack (`STACK_LIMIT`) and its time (`DEADLINE_S`); Ctrl-C stops it
+//! (`interrupted`). A runtime that was stopped or ran out of memory is
+//! dropped, and the next call makes a new one.
 
 use cslope_engine::js::math;
 use cslope_engine::math::{calculate_polygon_area, get_y_at_x_strict, is_point_in_polygon};
 use cslope_engine::model::geometry_ops::{polygonize_regions, Pt};
 use cslope_engine::types::{suction_angle, MaterialModel};
-use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
+use pyo3::exceptions::{PyMemoryError, PyRuntimeError, PyTimeoutError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
+use rquickjs::object::Property;
 use rquickjs::prelude::{Coerced, Rest};
-use rquickjs::{Array, CatchResultExt, Context, Ctx, Exception, Function, Object, Runtime, Value};
-use std::cell::RefCell;
+use rquickjs::{
+    Array, CatchResultExt, CaughtError, Context, Ctx, Exception, Function, Object, Runtime, Value,
+};
+use std::cell::{Cell, RefCell};
+use std::time::{Duration, Instant};
 
 /// The bundle of the drawing (committed; packages/render/scripts/build.ts).
 const SHEET_JS: &str = include_str!("../sheet/sheet.js");
 
-/// Memory the drawing may use (a sheet takes a few tens of MB).
-const MEMORY_LIMIT: usize = 1 << 30;
+/// Memory the JavaScript runtime may use, 256 MB: loading the drawing and
+/// drawing the test sheets takes between 12 and 16 MB (measured 2026-12-21
+/// by lowering this limit until they failed), so a sheet has more than
+/// ten times that; past it the drawing ends with MemoryError.
+const MEMORY_LIMIT: usize = 256 << 20;
 
-/// A JavaScript runtime with the drawing loaded.
-type Sheet = (Runtime, Context);
+/// The JavaScript stack, 512 KB (loading the drawing and drawing the test
+/// sheets takes between 32 and 48 KB). rquickjs is built without its
+/// `parallel` feature, so QuickJS measures the stack from where the thread's
+/// runtime was made, not from each call: a later call from a deeper native
+/// frame has that much less of it, and would fail with "Maximum call stack
+/// size exceeded" although the stack is not exhausted (measured in Python
+/// 3.13: 300 nested calls through a C function were drawn, 600 not). So a call from
+/// more than `STACK_SLACK` deeper than where the runtime was made makes a
+/// new runtime there (`draw`; about 0.1 s). The limitation that is left: the
+/// limit guards the native stack only where the thread has this much free
+/// below the frame of the call.
+const STACK_LIMIT: usize = 512 << 10;
+
+/// How much deeper in the native stack than where its runtime was made a
+/// drawing may start (the stack it is then short of; a drawing has
+/// `STACK_LIMIT` less this, eight times what it takes).
+const STACK_SLACK: usize = 128 << 10;
+
+/// How deep the sheet's input may nest (a model's dict nests about ten
+/// levels): a dict that holds itself, or a list nested without end, is
+/// refused instead of overflowing the stack.
+const MAX_DEPTH: usize = 200;
+
+/// The seconds one drawing may take when the caller gives none, loading
+/// the drawing included; past it the drawing ends with TimeoutError. The
+/// test sheets take 0.1 to 0.2 s each, a view locked on one meter of a
+/// model about 3 s, and narrower views grow without a practical end: five
+/// minutes is never reached by a sheet one would print, and it bounds a
+/// drawing where Ctrl-C does not reach (a thread other than the main one, a
+/// server).
+const DEADLINE_S: f64 = 300.0;
+
+/// A JavaScript runtime with the drawing loaded, and where in the native
+/// stack it was made (the address of a local of `draw`).
+type Sheet = (Runtime, Context, usize);
+
+/// Why the runtime's interrupt handler stopped the drawing.
+enum Stop {
+    /// A Python signal handler raised (Ctrl-C: KeyboardInterrupt).
+    Signal(PyErr),
+    /// The drawing's time was up.
+    Deadline,
+}
 
 thread_local! {
     static SHEET: RefCell<Option<Sheet>> = const { RefCell::new(None) };
+    /// When the running drawing must have ended.
+    static DEADLINE: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// Set by `interrupted` when it stops the drawing.
+    static STOP: RefCell<Option<Stop>> = const { RefCell::new(None) };
 }
 
 fn js_error(what: &str, e: impl std::fmt::Display) -> PyErr {
     PyRuntimeError::new_err(format!("{what}: {e}"))
 }
 
-/// A Python value (the JSON types) as a JavaScript value.
-fn to_js<'js>(ctx: &Ctx<'js>, v: &Bound<'_, PyAny>) -> PyResult<Value<'js>> {
-    let err = |e: rquickjs::Error| js_error("Passing the model to the drawing failed", e);
+/// The runtime's interrupt handler (QuickJS calls it every few thousand
+/// operations; true stops the script with an exception it cannot catch):
+/// runs Python's pending signal handlers, so that Ctrl-C raises
+/// KeyboardInterrupt in the middle of a drawing (on the main thread; Python
+/// handles signals nowhere else), and checks the deadline.
+fn interrupted() -> bool {
+    let stop = match Python::attach(|py| py.check_signals()) {
+        Err(e) => Stop::Signal(e),
+        Ok(()) if DEADLINE.get().is_some_and(|d| Instant::now() >= d) => Stop::Deadline,
+        Ok(()) => return false,
+    };
+    STOP.set(Some(stop));
+    true
+}
+
+/// A failure in the runtime as a Python exception, and whether the runtime
+/// must be dropped (it was stopped, or ran out of memory: its state is not
+/// to be trusted). `plain` makes the exception of any other failure.
+fn failure(what: &str, e: &CaughtError<'_>, plain: fn(String) -> PyErr) -> (PyErr, bool) {
+    match STOP.take() {
+        Some(Stop::Signal(e)) => return (e, true),
+        Some(Stop::Deadline) => {
+            return (
+                PyTimeoutError::new_err(format!(
+                    "{what}: the drawing did not finish in its time and was stopped"
+                )),
+                true,
+            )
+        }
+        None => {}
+    }
+    // (QuickJS throws `null` when it cannot allocate the error itself)
+    let out_of_memory = match e {
+        CaughtError::Error(e) => matches!(e, rquickjs::Error::Allocation),
+        CaughtError::Value(v) => v.is_null(),
+        CaughtError::Exception(e) => e.message().is_some_and(|m| m == "out of memory"),
+    };
+    if out_of_memory {
+        return (
+            PyMemoryError::new_err(format!(
+                "{what}: the drawing ran out of memory (it may use {} MB)",
+                MEMORY_LIMIT >> 20
+            )),
+            true,
+        );
+    }
+    (plain(format!("{what}: {e}")), false)
+}
+
+/// An exception with whether to drop the runtime.
+type Failure = (PyErr, bool);
+
+fn kept(e: PyErr) -> Failure {
+    (e, false)
+}
+
+/// A Python value (the JSON types) as a JavaScript value. `depth`: how many
+/// containers hold it.
+fn to_js<'js>(ctx: &Ctx<'js>, v: &Bound<'_, PyAny>, depth: usize) -> Result<Value<'js>, Failure> {
+    let err = |e: rquickjs::Error| {
+        let caught = Err::<(), _>(e).catch(ctx).expect_err("an error");
+        failure(
+            "Passing the model to the drawing failed",
+            &caught,
+            PyRuntimeError::new_err,
+        )
+    };
     if v.is_none() {
         return Ok(Value::new_null(ctx.clone()));
     }
@@ -54,37 +176,54 @@ fn to_js<'js>(ctx: &Ctx<'js>, v: &Bound<'_, PyAny>) -> PyResult<Value<'js>> {
         if let Ok(i) = v.extract::<i32>() {
             return Ok(Value::new_int(ctx.clone(), i));
         }
-        let f: f64 = v.extract()?;
+        let f: f64 = v.extract().map_err(kept)?;
         return Ok(Value::new_float(ctx.clone(), f));
     }
     if let Ok(f) = v.cast::<PyFloat>() {
         return Ok(Value::new_float(ctx.clone(), f.value()));
     }
     if let Ok(s) = v.cast::<PyString>() {
-        let s = rquickjs::String::from_str(ctx.clone(), s.to_str()?).map_err(err)?;
+        let s = rquickjs::String::from_str(ctx.clone(), s.to_str().map_err(kept)?).map_err(err)?;
         return Ok(s.into_value());
+    }
+    if depth >= MAX_DEPTH {
+        return Err(kept(PyValueError::new_err(format!(
+            "The sheet's input is nested more than {MAX_DEPTH} levels deep (a dict or a list that holds itself?)"
+        ))));
     }
     if let Ok(d) = v.cast::<PyDict>() {
         let o = Object::new(ctx.clone()).map_err(err)?;
         for (k, item) in d.iter() {
             let key: String = k.extract().map_err(|_| {
-                PyTypeError::new_err("The sheet's input has a key that is not a string")
+                kept(PyTypeError::new_err(
+                    "The sheet's input has a key that is not a string",
+                ))
             })?;
-            o.set(key, to_js(ctx, &item)?).map_err(err)?;
+            let value = to_js(ctx, &item, depth + 1)?;
+            if key == "__proto__" {
+                // Assigning this key would set the object's prototype (the
+                // setter of Object.prototype): defined as a property of its
+                // own instead, as JSON.parse reads it.
+                let own = Property::from(value).writable().configurable().enumerable();
+                o.prop(key, own).map_err(err)?;
+            } else {
+                o.set(key, value).map_err(err)?;
+            }
         }
         return Ok(o.into_value());
     }
     if v.is_instance_of::<PyList>() || v.is_instance_of::<PyTuple>() {
         let a = Array::new(ctx.clone()).map_err(err)?;
-        for (i, item) in v.try_iter()?.enumerate() {
-            a.set(i, to_js(ctx, &item?)?).map_err(err)?;
+        for (i, item) in v.try_iter().map_err(kept)?.enumerate() {
+            a.set(i, to_js(ctx, &item.map_err(kept)?, depth + 1)?)
+                .map_err(err)?;
         }
         return Ok(a.into_value());
     }
-    Err(PyTypeError::new_err(format!(
-        "The sheet's input holds a {}, not a JSON value",
-        v.get_type().name()?
-    )))
+    let name = v.get_type().name().map_err(kept)?;
+    Err(kept(PyTypeError::new_err(format!(
+        "The sheet's input holds a {name}, not a JSON value"
+    ))))
 }
 
 /// A JavaScript value as JSON (the engine's serde types read it): `undefined`
@@ -243,7 +382,10 @@ fn v8_hypot(values: &[f64]) -> f64 {
 /// A function of one number.
 type Unary = fn(f64) -> f64;
 
-/// `Math`'s transcendental functions as the engine computes them.
+/// The functions of `Math` listed here as the engine computes them. The
+/// others (`Math.log10`, `Math.sinh`, ...) and the `**` operator stay
+/// QuickJS's own, which call the platform's C library: a number drawn
+/// through one of them can differ in its last bit between platforms.
 fn register_math(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     let m: Object = ctx.globals().get("Math")?;
     let unary: [(&str, Unary); 8] = [
@@ -283,53 +425,102 @@ fn register_math(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     Ok(())
 }
 
-fn new_sheet() -> PyResult<Sheet> {
+fn new_sheet(made_at: usize) -> PyResult<Sheet> {
     let rt = Runtime::new().map_err(|e| js_error("Starting the drawing failed", e))?;
     rt.set_memory_limit(MEMORY_LIMIT);
+    rt.set_max_stack_size(STACK_LIMIT);
+    rt.set_interrupt_handler(Some(Box::new(interrupted)));
     let context = Context::full(&rt).map_err(|e| js_error("Starting the drawing failed", e))?;
     context.with(|ctx| -> PyResult<()> {
         register_geometry(&ctx)
             .and_then(|()| register_math(&ctx))
             .catch(&ctx)
-            .map_err(|e| js_error("Starting the drawing failed", e))?;
+            .map_err(|e| failure("Starting the drawing failed", &e, PyRuntimeError::new_err).0)?;
         ctx.eval::<(), _>(SHEET_JS)
             .catch(&ctx)
-            .map_err(|e| js_error("Loading the drawing failed", e))
+            .map_err(|e| failure("Loading the drawing failed", &e, PyRuntimeError::new_err).0)
     })?;
-    Ok((rt, context))
+    Ok((rt, context, made_at))
 }
 
 /// The PDF of a result sheet: `input` as `cslopeSheet.pdf` takes it
 /// (packages/render/src/sheet.ts: the model's dict, its result, the
-/// options), the PDF's bytes back.
+/// options), the PDF's bytes back. `timeout`: the seconds the drawing may
+/// take (default `DEADLINE_S`); TimeoutError when it takes longer.
 #[pyfunction]
+#[pyo3(signature = (input, timeout=None))]
 pub fn sheet_pdf<'py>(
     py: Python<'py>,
     input: &Bound<'py, PyDict>,
+    timeout: Option<f64>,
 ) -> PyResult<Bound<'py, PyBytes>> {
+    let timeout = timeout.unwrap_or(DEADLINE_S);
+    if timeout.is_nan() || timeout <= 0.0 {
+        return Err(PyValueError::new_err(
+            "timeout is a number of seconds above 0",
+        ));
+    }
     SHEET.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if slot.is_none() {
-            *slot = Some(new_sheet()?);
-        }
-        let (_, context) = slot.as_ref().expect("made above");
-        context.with(|ctx| {
-            let arg = to_js(&ctx, input.as_any())?;
-            let text = (|| -> rquickjs::Result<String> {
-                let sheet: Object = ctx.globals().get("cslopeSheet")?;
-                let pdf: Function = sheet.get("pdf")?;
-                pdf.call((arg,))
-            })()
-            .catch(&ctx)
-            .map_err(|e| PyValueError::new_err(format!("Drawing the sheet failed: {e}")))?;
-            // (jsPDF's output: one character per byte)
-            let mut bytes = Vec::with_capacity(text.len());
-            for c in text.chars() {
-                let b = u8::try_from(u32::from(c))
-                    .map_err(|_| js_error("Drawing the sheet failed", "the PDF is not bytes"))?;
-                bytes.push(b);
+        // (taken while a drawing runs: a signal handler that draws a sheet)
+        let Ok(mut slot) = cell.try_borrow_mut() else {
+            return Err(PyRuntimeError::new_err(
+                "A sheet is being drawn on this thread: draw this one after it",
+            ));
+        };
+        STOP.set(None);
+        // (also for loading the drawing, on the first call)
+        DEADLINE.set(
+            Duration::try_from_secs_f64(timeout)
+                .ok()
+                .and_then(|d| Instant::now().checked_add(d)),
+        );
+        let drawn = draw(py, &mut slot, input);
+        DEADLINE.set(None);
+        drawn.map_err(|(e, drop_runtime)| {
+            if drop_runtime {
+                *slot = None;
             }
-            Ok(PyBytes::new(py, &bytes))
+            e
         })
+    })
+}
+
+fn draw<'py>(
+    py: Python<'py>,
+    slot: &mut Option<Sheet>,
+    input: &Bound<'py, PyDict>,
+) -> Result<Bound<'py, PyBytes>, Failure> {
+    // Where this call is in the native stack (it grows downwards on every
+    // platform Python runs on): see `STACK_LIMIT`.
+    let marker = 0_u8;
+    let here = std::ptr::from_ref(&marker).addr();
+    if slot
+        .as_ref()
+        .is_some_and(|(_, _, made_at)| made_at.saturating_sub(here) > STACK_SLACK)
+    {
+        *slot = None;
+    }
+    if slot.is_none() {
+        // (a runtime that failed to load is not kept)
+        *slot = Some(new_sheet(here).map_err(kept)?);
+    }
+    let (_, context, _) = slot.as_ref().expect("made above");
+    context.with(|ctx| {
+        let arg = to_js(&ctx, input.as_any(), 0)?;
+        let text = (|| -> rquickjs::Result<String> {
+            let sheet: Object = ctx.globals().get("cslopeSheet")?;
+            let pdf: Function = sheet.get("pdf")?;
+            pdf.call((arg,))
+        })()
+        .catch(&ctx)
+        .map_err(|e| failure("Drawing the sheet failed", &e, PyValueError::new_err))?;
+        // (jsPDF's output: one character per byte)
+        let mut bytes = Vec::with_capacity(text.len());
+        for c in text.chars() {
+            let b = u8::try_from(u32::from(c))
+                .map_err(|_| kept(js_error("Drawing the sheet failed", "the PDF is not bytes")))?;
+            bytes.push(b);
+        }
+        Ok(PyBytes::new(py, &bytes))
     })
 }

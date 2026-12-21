@@ -11,16 +11,23 @@ aside.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import io
 import json
 import re
+import signal
+import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
 
 import cslope
-from cslope import cli, project
+from cslope import _native, cli, project
+from cslope.plot import _NEW_MODEL_LOCK
 
 HERE = Path(__file__).resolve().parent
 SHEETS = HERE / "data" / "app-sheets.cslp"
@@ -28,6 +35,8 @@ DIGESTS = HERE / "data" / "app-sheets.json"
 # (the app's test draws them with this date and version)
 DATE = "2026-12-21"
 VERSION = "test"
+# The app's defaults for a new model (the repository's, not in a wheel).
+DEFAULTS = HERE.parents[4] / "packages" / "desktop" / "src" / "store" / "defaults.ts"
 
 try:
     import pypdfium2  # noqa: F401
@@ -122,13 +131,67 @@ def test_a_project_built_in_python_and_opened_again_is_still_fitted(tmp_path):
     assert digest(example.plot(date=DATE)) == digest(example.plot(fit=False, date=DATE))
 
 
+def test_a_model_of_an_analysis_document_is_fitted_to_the_sheet(tmp_path):
+    # A document carries no sheet: its model is fitted like one built in Python,
+    # also a small one that lies inside the app's view of a new model.
+    built = cslope.Model("slope")
+    built.exterior = [(0, 0), (0, 6), (6, 6), (14, 2), (20, 2), (20, 0)]
+    built.add_material("Clay", c=5, phi=30, gamma=19)
+    built.options.iterations = 500
+    built.options.refined_iterations = 0
+    built.analyse()
+    doc = tmp_path / "slope.json"
+    doc.write_text(json.dumps(built.definition), encoding="utf-8")
+    m = cslope.Model.from_definition(doc, name="slope")
+    m.analyse()
+    fitted = m.plot(summary_pages=False)
+    assert digest(fitted) == digest(m.plot(summary_pages=False, fit=True))
+    assert digest(fitted) != digest(m.plot(summary_pages=False, fit=False))
+    # ... and by the command
+    code, _, err = run("plot", doc, "-o", tmp_path / "slope.pdf", "--no-summary")
+    assert code == 0, err
+    assert digest((tmp_path / "slope.pdf").read_bytes()) == digest(fitted)
+    # a model of a project file keeps its sheet's view, also when it is saved and opened again
+    p = project.open(SHEETS)
+    p.save(tmp_path / "sheets.cslp")
+    opened = project.open(tmp_path / "sheets.cslp").model("T-ACADS Simple")
+    assert digest(opened.plot(date=DATE)) == digest(opened.plot(fit=False, date=DATE))
+    assert digest(opened.plot(date=DATE)) != digest(opened.plot(fit=True, date=DATE))
+
+
+def test_the_view_of_a_new_model_is_the_apps():
+    """``_NEW_MODEL_LOCK`` is the view lock of DEFAULT_RESULT_VIEW_SETTINGS
+    in the app (checked where the repository is there; a wheel's tests have
+    only the first part)."""
+    (x0, y0), (x1, y1) = _NEW_MODEL_LOCK
+    assert x0 < x1 and y0 < y1
+    lock = cslope.Model("New").data["resultViewSettings"]["viewLock"]
+    assert (lock["bottomLeft"], lock["topRight"]) == _NEW_MODEL_LOCK
+    if not DEFAULTS.is_file():
+        return
+    text = DEFAULTS.read_text(encoding="utf-8")
+    settings = text[text.index("export const DEFAULT_RESULT_VIEW_SETTINGS") :]
+    found = re.search(r"viewLock: \{\s*bottomLeft: (\[[^\]]*\]),\s*topRight: (\[[^\]]*\]),?\s*\}", settings)
+    assert found, "DEFAULT_RESULT_VIEW_SETTINGS has no viewLock to read"
+    assert (json.loads(found.group(1)), json.loads(found.group(2))) == _NEW_MODEL_LOCK
+
+
 def test_a_result_out_of_date_says_so():
     m = project.open(SHEETS).model("T-ACADS Simple")
-    before = m.plot(summary_pages=False)
     m.material(m.materials[0].name).c = 12
     assert not m.result.is_current
-    after = m.plot(summary_pages=False)
-    assert digest(before) != digest(after)
+    drawn = m.plot(summary_pages=False, date=DATE)
+    said, unsaid = (
+        cslope.plot.sheet_pdf(m.data, m.result.data, out_of_date=flag, fit=False, summary_pages=False, date=DATE)
+        for flag in (True, False)
+    )
+    assert comparable(drawn) == comparable(said)
+    assert digest(said) != digest(unsaid)
+    # ... and a current result is drawn without the note
+    m.analyse()
+    assert m.result.is_current
+    current = cslope.plot.sheet_pdf(m.data, m.result.data, out_of_date=False, fit=False, summary_pages=False, date=DATE)
+    assert comparable(m.plot(summary_pages=False, date=DATE)) == comparable(current)
 
 
 def test_png_needs_the_plot_extra(tmp_path):
@@ -152,6 +215,193 @@ def test_format_and_arguments_are_checked(tmp_path):
     with pytest.raises(ValueError, match="Cannot tell the format"):
         m.plot(tmp_path / "sheet.svg")
     assert cslope.Model("Empty")._repr_png_() is None
+    for dpi in (9, 1201, 0, -150, True, "150", None):
+        for kind in ("pdf", "png"):
+            with pytest.raises(ValueError, match="dpi is a number from 10 to 1200"):
+                m.plot(format=kind, dpi=dpi)
+    with pytest.raises(ValueError, match="dpi"):
+        m.result.plot(tmp_path / "sheet.pdf", dpi=5)
+    assert not (tmp_path / "sheet.pdf").exists()
+
+
+def test_a_result_without_a_model_is_not_drawn():
+    m = project.open(SHEETS).model("T-ACADS Simple")
+    alone = cslope.Result(m.result.data)
+    with pytest.raises(ValueError, match="has no model to draw it on"):
+        alone.plot()
+    assert alone._repr_png_() is None
+
+
+def test_a_notebook_shows_nothing_when_the_sheet_cannot_be_drawn(monkeypatch):
+    m = project.open(SHEETS).model("T-ACADS Simple")
+
+    def fails(*args, **kwargs):
+        raise RuntimeError("no drawing")
+
+    monkeypatch.setattr(cslope.plot, "sheet_pdf", fails)
+    with pytest.raises(RuntimeError, match="no drawing"):
+        m.plot()
+    assert m._repr_png_() is None
+    assert m.result._repr_png_() is None
+
+
+def sheet_input(m: cslope.Model) -> dict:
+    """The drawing's input (``cslopeSheet.pdf``) of a model and its result."""
+    return {"model": m.data, "result": m.result.data, "outOfDate": False, "fit": False, "date": DATE, "version": VERSION}
+
+
+def test_input_nested_without_end_is_refused():
+    m = project.open(SHEETS).model("T-ACADS Simple")
+    holds_itself = copy.deepcopy(m.data)
+    holds_itself["self"] = holds_itself
+    with pytest.raises(ValueError, match="nested more than 200 levels"):
+        cslope.plot.sheet_pdf(holds_itself, m.result.data)
+    deep: list = []
+    for _ in range(200_000):
+        deep = [deep]
+    with pytest.raises(ValueError, match="nested more than 200 levels"):
+        cslope.plot.sheet_pdf(dict(m.data, deep=deep), m.result.data)
+    in_a_tuple: tuple = ()
+    for _ in range(1000):
+        in_a_tuple = (in_a_tuple,)
+    with pytest.raises(ValueError, match="nested more than 200 levels"):
+        cslope.plot.sheet_pdf(m.data, dict(m.result.data, deep=in_a_tuple))
+    # what a model nests is far from the limit, and 100 levels are drawn
+    some: list = []
+    for _ in range(100):
+        some = [some]
+    with_some = cslope.plot.sheet_pdf(dict(m.data, deep=some), m.result.data, date=DATE)
+    assert comparable(with_some) == comparable(cslope.plot.sheet_pdf(m.data, m.result.data, date=DATE))
+
+
+def test_a_proto_key_is_a_key_of_its_own():
+    """A "__proto__" key in the input is a property like any other, as
+    JSON.parse reads it: it does not become the object's prototype, through
+    which the drawing would read its members as the object's."""
+    m = project.open(SHEETS).model("T-ACADS Simple")
+    plain = bytes(_native.sheet_pdf(sheet_input(m)))
+    out_of_date = bytes(_native.sheet_pdf(dict(sheet_input(m), outOfDate=True)))
+    assert digest(plain) != digest(out_of_date)
+    doc = sheet_input(m)
+    del doc["outOfDate"]
+    assert comparable(bytes(_native.sheet_pdf(doc))) == comparable(plain)
+    doc["__proto__"] = {"outOfDate": True, "fit": True, "titleLine": False}
+    assert comparable(bytes(_native.sheet_pdf(doc))) == comparable(plain)
+    # ... in the model too
+    model = dict(m.data, __proto__={"name": "Another", "piezometricLine": None})
+    model["materials"] = [dict(x, __proto__={"color": "#000000"}) for x in model["materials"]]
+    assert comparable(bytes(_native.sheet_pdf(dict(sheet_input(m), model=model)))) == comparable(plain)
+
+
+def narrow(m: cslope.Model) -> dict:
+    """The input of a drawing that takes very long: the view locked on a
+    centimetre of the model."""
+    model = copy.deepcopy(m.data)
+    model["resultViewSettings"]["viewLock"] = {"bottomLeft": [10.0, 5.0], "topRight": [10.01, 5.007]}
+    return dict(sheet_input(m), model=model)
+
+
+def test_a_drawing_that_takes_too_long_is_stopped():
+    m = project.open(SHEETS).model("Synthetic sheet")
+    start = time.monotonic()
+    with pytest.raises(TimeoutError, match="did not finish in its time"):
+        _native.sheet_pdf(narrow(m), 0.5)
+    assert time.monotonic() - start < 30
+    for timeout in (0, -1, float("nan")):
+        with pytest.raises(ValueError, match="timeout"):
+            _native.sheet_pdf(sheet_input(m), timeout)
+    # the next drawing is whole
+    assert comparable(m.plot(date=DATE)) == comparable(project.open(SHEETS).model("Synthetic sheet").plot(date=DATE))
+    assert digest(cslope.plot.sheet_pdf(m.data, m.result.data, date=DATE, version=VERSION)) == json.loads(
+        DIGESTS.read_text(encoding="utf-8")
+    )[m.name]
+
+
+INTERRUPTED = """
+import copy, sys, time
+from cslope import _native, project
+
+m = project.open(sys.argv[1]).model("Synthetic sheet")
+doc = {"model": copy.deepcopy(m.data), "result": m.result.data, "date": "2026-12-21"}
+whole = len(_native.sheet_pdf(doc))
+doc["model"]["resultViewSettings"]["viewLock"] = {"bottomLeft": [10.0, 5.0], "topRight": [10.01, 5.007]}
+print("drawing", flush=True)
+start = time.monotonic()
+try:
+    _native.sheet_pdf(doc)
+    print("drawn")
+except KeyboardInterrupt:
+    print("interrupted after {:.1f} s".format(time.monotonic() - start))
+doc["model"] = m.data
+print("whole" if len(_native.sheet_pdf(doc)) == whole else "not whole")
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no SIGINT can be sent to another process on Windows")
+def test_ctrl_c_stops_a_drawing():
+    """SIGINT during a drawing raises KeyboardInterrupt promptly (the
+    drawing would take minutes), and the next drawing is whole. The
+    runtime's interrupt handler is also what stops a drawing at its deadline
+    (test_a_drawing_that_takes_too_long_is_stopped, on every platform)."""
+    child = subprocess.Popen(
+        [sys.executable, "-c", INTERRUPTED, str(SHEETS)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
+    try:
+        assert child.stdout is not None
+        assert child.stdout.readline().strip() == "drawing"
+        time.sleep(1)
+        sent = time.monotonic()
+        child.send_signal(signal.SIGINT)
+        out, err = child.communicate(timeout=60)
+    finally:
+        child.kill()
+    assert time.monotonic() - sent < 30
+    assert child.returncode == 0, err
+    lines = out.split("\n")
+    assert lines[0].startswith("interrupted after "), (out, err)
+    assert lines[1] == "whole"
+
+
+def test_a_drawing_out_of_memory_says_so():
+    m = project.open(SHEETS).model("T-ACADS Simple")
+    # (each of the lists is one more array in the drawing's memory: more than it may use)
+    much = [[0.5] * 8] * 6_000_000
+    with pytest.raises(MemoryError, match="ran out of memory"):
+        cslope.plot.sheet_pdf(dict(m.data, much=much), m.result.data)
+    # the next drawing is whole
+    expected = json.loads(DIGESTS.read_text(encoding="utf-8"))[m.name]
+    assert digest(cslope.plot.sheet_pdf(m.data, m.result.data, date=DATE, version=VERSION)) == expected
+
+
+def test_a_call_from_a_deeper_frame_is_drawn():
+    """The drawing's stack limit is measured from where the thread's runtime
+    was made, by its first drawing: a later drawing from far deeper in the
+    native stack still has its stack."""
+    m = project.open(SHEETS).model("T-ACADS Simple")
+    drawn: dict = {}
+
+    def deeper(levels: int) -> bytes:
+        if levels == 0:
+            return m.plot(date=DATE)
+        # (through a C function, so that each level takes native stack on every Python version)
+        return list(map(deeper, [levels - 1]))[0]
+
+    def all_of_them() -> None:
+        # (a new thread: its own runtime, made by this first, shallow call)
+        drawn["shallow"] = m.plot(date=DATE)
+        drawn["deep"] = deeper(600)
+        drawn["shallow again"] = m.plot(date=DATE)
+        drawn["less deep"] = deeper(100)
+
+    size = threading.stack_size(64 << 20)
+    try:
+        thread = threading.Thread(target=all_of_them)
+        thread.start()
+        thread.join()
+    finally:
+        threading.stack_size(size)
+    assert sorted(drawn) == ["deep", "less deep", "shallow", "shallow again"]
+    assert len({comparable(pdf) for pdf in drawn.values()}) == 1
 
 
 def test_cslope_plot_writes_the_sheet(tmp_path):
@@ -175,3 +425,24 @@ def test_cslope_plot_refuses_an_unknown_format(tmp_path):
     code, _, err = run("plot", SHEETS, "-o", tmp_path / "sheet.svg")
     assert code == 2
     assert "Cannot tell the format" in err
+
+
+def test_cslope_plot_refuses_a_format_that_contradicts_the_name(tmp_path):
+    for name, kind in (("sheet.pdf", "png"), ("sheet.PNG", "pdf")):
+        code, out, err = run("plot", SHEETS, "-o", tmp_path / name, "--format", kind)
+        assert code == 2
+        assert "--format {} contradicts the output's name".format(kind) in err
+        assert out == "" and not (tmp_path / name).exists()
+    # the format alone names the file; a name without an extension takes the format
+    code, _, err = run("plot", SHEETS, "-o", tmp_path / "sheet", "--format", "pdf", "--no-summary")
+    assert code == 0, err
+    assert (tmp_path / "sheet").read_bytes().startswith(b"%PDF-")
+
+
+def test_cslope_plot_refuses_model_for_a_document(tmp_path):
+    doc = tmp_path / "slope.json"
+    doc.write_text(json.dumps(new_model().definition), encoding="utf-8")
+    code, out, err = run("plot", doc, "--model", "Section A", "-o", tmp_path / "slope.pdf")
+    assert code == 2
+    assert "--model is for a project file (.cslp)." in err
+    assert out == "" and not (tmp_path / "slope.pdf").exists()

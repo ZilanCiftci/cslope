@@ -16,9 +16,17 @@ A model of a project file is drawn with the project's sheet (paper, view,
 layers, annotations); a model built in Python with the app's sheet for a new
 model, fitted to the model (also when it was saved and opened again, while
 its sheet keeps the view of the app's new model and the model reaches
-outside it). The PDF has the summary pages after the drawing
-unless ``summary_pages=False`` (or the sheet turned them off); a PNG is the
-drawing only (page 1). Placed drawings (File › Place drawing) are not drawn.
+outside it), and so is a model read from an analysis document
+(``Model.from_definition``), which carries no sheet. The PDF has the summary
+pages after the drawing unless ``summary_pages=False`` (or the sheet turned
+them off); a PNG is the drawing only (page 1). Placed drawings (File › Place
+drawing) are not drawn.
+
+The drawing is bounded: Ctrl-C stops it (KeyboardInterrupt), it may use
+256 MB (MemoryError past that; a sheet takes about 16 MB) and five minutes
+(TimeoutError; a sheet takes a fraction of a second, but a view locked on a
+few centimeters of a model can take without end), and its input may nest
+200 levels (ValueError).
 """
 
 from __future__ import annotations
@@ -50,7 +58,7 @@ _NEW_MODEL_LOCK = ([-1.0, -1.0], [26.0, 18.09090909090909])
 
 def _fits_sheet(model: "Model") -> bool:
     """Whether the model is drawn fitted to the paper by default: one built
-    in Python, or one whose sheet still has the app's view lock for a new
+    in Python or read from an analysis document, or one whose sheet still has the app's view lock for a new
     model while its exterior reaches outside it (a project built in Python
     and saved)."""
     if model._fits_sheet:
@@ -95,6 +103,11 @@ def sheet_pdf(
     return bytes(_native.sheet_pdf(doc))
 
 
+def _check_dpi(dpi: Any) -> None:
+    if not isinstance(dpi, (int, float)) or isinstance(dpi, bool) or not 10 <= dpi <= 1200:
+        raise ValueError("dpi is a number from 10 to 1200, not {!r}".format(dpi))
+
+
 def pdf_to_png(pdf: bytes, dpi: int = DEFAULT_DPI) -> bytes:
     """Page 1 of a PDF as PNG at ``dpi``, on white (pypdfium2 and Pillow:
     ``pip install "cslope[plot]"``)."""
@@ -102,8 +115,7 @@ def pdf_to_png(pdf: bytes, dpi: int = DEFAULT_DPI) -> bytes:
         import pypdfium2 as pdfium  # type: ignore[import-not-found,unused-ignore]
     except ImportError as e:
         raise ImportError('A PNG needs pypdfium2 and Pillow: pip install "cslope[plot]"') from e
-    if not isinstance(dpi, (int, float)) or isinstance(dpi, bool) or not 10 <= dpi <= 1200:
-        raise ValueError("dpi is a number from 10 to 1200, not {!r}".format(dpi))
+    _check_dpi(dpi)
     document = pdfium.PdfDocument(pdf)
     try:
         bitmap = document[0].render(scale=dpi / 72)
@@ -145,6 +157,8 @@ def plot(
     """The sheet of ``model`` with ``result`` (default: the model's result);
     see ``Model.plot``."""
     kind = _format(path, format)
+    # (also for a PDF, which does not use it: a wrong value is not kept quiet)
+    _check_dpi(dpi)
     if result is None:
         result = model.result
     if result is None:
@@ -170,11 +184,12 @@ def plot(
 
 
 def repr_png(model: "Model", result: Optional["Result"] = None) -> Optional[bytes]:
-    """The sheet as PNG for a notebook, or None (no result, or the ``plot``
-    extra not installed)."""
-    if (result or model.result) is None or not model._ready():
+    """The sheet as PNG for a notebook, or None (no result, the ``plot``
+    extra not installed, or a sheet that cannot be drawn: a notebook's
+    display must not raise)."""
+    if (result is None and model.result is None) or not model._ready():
         return None
     try:
         return plot(model, result, format="png", dpi=96)
-    except ImportError:
+    except Exception:  # noqa: BLE001 - see above
         return None

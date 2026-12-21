@@ -799,7 +799,7 @@ class Model:
         m.backgrounds = backgrounds
         m._result = None
         m._project = None
-        # read from a file or a document: drawn with its own sheet
+        # read from a project file: drawn with its own sheet
         m._fits_sheet = False
         return m
 
@@ -1356,7 +1356,10 @@ class Model:
                 doc = json.load(f)
         definition, options = split_document(cast(Dict[str, Any], doc))
         data = _native.definition_to_model(definition, id="model-1", name=_check_name(name), options=options)
-        return cls._of(_native.normalize_model(data), None, [])
+        m = cls._of(_native.normalize_model(data), None, [])
+        # an analysis document carries no sheet: the app's for a new model, fitted to the model when drawn
+        m._fits_sheet = True
+        return m
 
     def analyze(
         self,
@@ -1441,7 +1444,8 @@ class Model:
         analysis summary after the drawing and the line above it (default:
         the sheet's choice, on unless turned off in the app). ``fit``: fit
         the model to the paper instead of the sheet's view lock (default:
-        True for a model built in Python, and for a model of a project whose
+        True for a model built in Python or read from an analysis document
+        (``from_definition``), and for a model of a project whose
         sheet still has the app's view of a new model while the model
         reaches outside it; False otherwise). ``date`` (ISO, default today): on the summary pages.
         A result that is not current is drawn with the app's out-of-date

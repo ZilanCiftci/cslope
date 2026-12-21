@@ -235,8 +235,10 @@ desktop test `sheet-library.test.ts` check it is fresh) and the extension runs
 it in an embedded QuickJS, with the engine's geometry functions registered
 natively and the JavaScript math functions replaced by the engine's (V8's
 `Math.hypot`), so the drawing matches the app's. A model opened from a project
-is drawn with its saved view settings; a model built in Python is fitted to
-the sheet. PNG (`format="png"`, `_repr_png_` in notebooks) rasterizes the
+is drawn with its saved view settings; a model built in Python or read from
+an analysis document is fitted to the sheet. The drawing is bounded
+(`src/sheet.rs`): Ctrl-C stops it, and it may use 256 MB, 512 KB of stack and
+five minutes, on input nested at most 200 levels. PNG (`format="png"`, `_repr_png_` in notebooks) rasterizes the
 first page with pypdfium2 and Pillow: `pip install "cslope[plot]"`. Placed
 drawings are not drawn. `tests/test_plot.py` checks that the PDF equals the
 app's for the models of `tests/data/app-sheets.cslp` (made by

@@ -376,9 +376,13 @@ def _cmd_plot(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         stem = os.path.splitext(os.path.basename(args.document))[0] or "sheet"
         output = stem + ".png" if (args.format or "").lower() == "png" else stem + ".pdf"
     try:
-        _format(output, args.format)
+        kind = _format(output, args.format)
     except ValueError as e:
         raise _Invalid([{"path": "", "message": str(e)}]) from None
+    extension = os.path.splitext(output)[1].lower().lstrip(".")
+    if extension in ("pdf", "png") and extension != kind:
+        message = "--format {} contradicts the output's name, {}: name a .{} file or leave --format out.".format(kind, output, kind)
+        raise _Invalid([{"path": "", "message": message}])
     if _is_archive(args.document):
         p = _open_project(args.document)
         model = _models_of(p, args)[0]
@@ -477,8 +481,9 @@ def _parser() -> argparse.ArgumentParser:
         "plot",
         help="draw the result sheet of a model as PDF or PNG",
         description="Draw the result sheet of a model as the app's PDF export does: a project file's model "
-        "(without --model, the active one) with its saved result, or an analysis document; a model without a "
-        "result is run first. The format follows the output's extension (.pdf or .png); a PNG is the drawing "
+        "(without --model, the active one) with its saved result and its sheet's view, or an analysis document, "
+        "fitted to the paper; a model without a result is run first. The format follows the output's extension "
+        "(.pdf or .png), which --format may not contradict; a PNG is the drawing "
         'only and needs pip install "cslope[plot]". Placed drawings are not drawn.',
     )
     pl.add_argument("document", help="a project file (.cslp) or an analysis document (JSON)")
