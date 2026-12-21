@@ -1,6 +1,6 @@
 ---
 name: cslope
-description: Check the stability of a slope with cSlope's engine from Python or the command line - describe the slope (outline, soil layers, water, loads, search limits), validate it, run a limit equilibrium analysis (Morgenstern-Price, Bishop, Janbu) and report F with what it means. Use when someone asks for the factor of safety of a slope, embankment, cut or excavation, or for a check with partial factors (Swedish safety classes), and gives or can give the geometry and soil parameters.
+description: Check the stability of a slope with cSlope's engine from Python or the command line - describe the slope (outline, soil layers, water, loads, search limits), validate it, run a limit equilibrium analysis (Morgenstern-Price, Bishop, Janbu) and report F with what it means; or open a cSlope project file (.cslp), read its results, change a model, run it again and save. Use when someone asks for the factor of safety of a slope, embankment, cut or excavation, or for a check with partial factors (Swedish safety classes), and gives or can give the geometry and soil parameters, or gives a .cslp file.
 ---
 
 # cslope: check a slope
@@ -23,6 +23,8 @@ uv run --with cslope python my_slope.py      # a script that imports cslope
 ```
 
 Or install it: `pip install cslope`.
+
+In a chat app that takes skills, add this folder where the app adds skills (as a zip if it asks for one). The chat's code sandbox must be able to install `cslope` from PyPI; if it cannot, say so instead of describing what the analysis would give.
 
 Python 3.10 or later. `cslope info` prints the package version, the engine build and the schema version.
 
@@ -85,6 +87,37 @@ doc = d.to_dict()
 result = cslope.analyse(doc)                       # the full result
 summary = cslope.summarize(result, doc)             # what to report
 ```
+
+## A project file from the app (.cslp)
+
+When the person gives a `.cslp` file, work in the file rather than rebuilding the slope: it holds the app's models with their settings and saved results.
+
+```python
+import cslope
+
+p = cslope.Project.open("site.cslp")
+print([m.name for m in p.models])           # every model of the project
+m = p.model("Section A")                     # by name; p.active_model is the one open in the app
+
+r = m.result                                 # the result saved in the file, or None
+if r is not None and m.result_is_current:
+    print(r.fos, r.fos_label, r.method)      # F, "factor of safety", "Bishop"
+    print(r.critical_surface["text"])
+    for w in r.warnings:
+        print("warning:", w["message"])
+
+m.material("Clay").su = 45                   # a change makes the saved result out of date
+m.options.method = "Bishop"                  # the app's options, snake_case
+r = m.analyze()                              # as the app runs it; kept on the model
+p.save("site-su45.cslp")                     # a new file; the app opens it with the result current
+```
+
+- **Read `m.result_is_current`** before reporting a saved result. A result whose model changed after it was run is out of date: say so and run the model again; do not report it as the model's F.
+- **Save to a new file** unless the person asks you to overwrite theirs, and say what you changed.
+- **Change only what was asked.** The method, slices, search and partial factors are the project's choices; leave them unless the person asks, and list every option you changed.
+- `r.slices` is the app's slice table and `r.to_csv("slices.csv")` exports it; `r.summary` is the same summary as `cslope.summarize`.
+- `cslope.Project()` and `p.add_model("Section A")` start a project from nothing, with the same methods as the builder (`exterior`, `add_material`, `assign`, ...).
+- Runnable examples, in the package's repository folder `packages/engine-rs/crates/cslope-py/examples`: `new_project.py`, `read_results.py`, `change_and_rerun.py`, `parameter_study.py`.
 
 ## Partial factors (Swedish practice)
 
