@@ -209,6 +209,7 @@ reinforcement), kN/m³, degrees (also a slice's base angle). Points are
 | `definition`, `save_definition(path)` | the analysis document (JSON, the agents' path) |
 | `data` | the model's dict (the app's JSON shape): the way to what has no method (title block, waternet, earlier stage, rapid drawdown, parameters) |
 | `Result`: `fos`, `fos_label`, `method`, `critical_surface`, `warnings`, `summary`, `slices`, `to_csv(path=None, decimal_comma=False)`, `data`, `saved`, `is_current` | `slices` are dicts with the slice table's columns |
+| `plot(path=None, *, format=, summary_pages=True, title_line=, fit=, dpi=150, date=)` on a `Model` or a `Result` | the app's PDF sheet (bytes, or written to `path`); PNG with `cslope[plot]` |
 
 The lists `materials`, `interior_boundaries`, `piezometric_lines`,
 `distributed_loads`, `line_loads`, `reinforcements`, `piles`,
@@ -223,6 +224,24 @@ expression is not overwritten. `tests/test_objects.py` builds each of the
 app's examples with these names and gets the app's F within 1e-6, and
 checks that the names reach every field of the engine's definition (a field
 added to the engine fails it until it gets a name or is listed on purpose).
+
+### The sheet (#223)
+
+`model.plot("sheet.pdf")` and `result.plot(...)` draw the app's PDF sheet
+with the app's own drawing code: `packages/render` bundles it
+(`bun packages/render/scripts/build.ts`, committed as `sheet/sheet.js` with
+`BUILD-INFO.json`; `bun packages/render/scripts/check-fresh.ts` and the
+desktop test `sheet-library.test.ts` check it is fresh) and the extension runs
+it in an embedded QuickJS, with the engine's geometry functions registered
+natively and the JavaScript math functions replaced by the engine's (V8's
+`Math.hypot`), so the drawing matches the app's. A model opened from a project
+is drawn with its saved view settings; a model built in Python is fitted to
+the sheet. PNG (`format="png"`, `_repr_png_` in notebooks) rasterizes the
+first page with pypdfium2 and Pillow: `pip install "cslope[plot]"`. Placed
+drawings are not drawn. `tests/test_plot.py` checks that the PDF equals the
+app's for the models of `tests/data/app-sheets.cslp` (made by
+`packages/desktop/scripts/make-sheet-fixture.ts`), creation date, id and
+the last bits of coordinates aside.
 
 ### The project as dicts
 
@@ -277,6 +296,10 @@ From the command line:
   first material gets that assignment explicitly. The `inputHash` of a saved
   result is over the definition in canonical orientation (`to_canonical`),
   not over the exported one.
+- `cslope plot site.cslp [--model NAME] [-o PATH] [--format pdf|png]
+  [--no-summary] [--dpi N]` draws a model's sheet as the app exports it
+  (the active model by default; a model without a result is run first) and
+  prints the path written; PNG needs `cslope[plot]`.
 
 The format is specified in `docs/file-format.md` at the repository root.
 When the app's `PROJECT_FILE_VERSION` or `.cslp` format version changes,

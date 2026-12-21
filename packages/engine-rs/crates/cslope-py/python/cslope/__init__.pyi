@@ -18,6 +18,7 @@ from typing_extensions import NotRequired, TypedDict
 from .model import Model as Model
 from .project import Project as Project
 from .result import Result as Result
+from . import plot as plot
 
 Point = Tuple[float, float]
 ArrayKind = Literal["array", "numpy", "list"]

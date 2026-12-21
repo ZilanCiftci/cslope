@@ -4,6 +4,7 @@
     cslope analyse site.cslp [--model NAME | --all] [--write] [--json] [--threads N]
     cslope validate slope.json
     cslope export site.cslp [--model NAME | --all] [-o PATH]
+    cslope plot site.cslp|slope.json [--model NAME] [-o sheet.pdf|sheet.png] [--no-summary] [--dpi N]
     cslope schema [name]
     cslope info
 
@@ -361,6 +362,53 @@ def _cmd_export(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     return EXIT_OK
 
 
+def _cmd_plot(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    """``cslope plot``: the result sheet of a project's model (its saved
+    result, or a run when it has none) or of an analysis document (run
+    first), as PDF or PNG."""
+    import cslope
+
+    from .model import Model
+    from .plot import _format
+
+    output = args.output
+    if output is None:
+        stem = os.path.splitext(os.path.basename(args.document))[0] or "sheet"
+        output = stem + ".png" if (args.format or "").lower() == "png" else stem + ".pdf"
+    try:
+        _format(output, args.format)
+    except ValueError as e:
+        raise _Invalid([{"path": "", "message": str(e)}]) from None
+    if _is_archive(args.document):
+        p = _open_project(args.document)
+        model = _models_of(p, args)[0]
+    else:
+        if args.model is not None:
+            raise _Invalid([{"path": "", "message": "--model is for a project file (.cslp)."}])
+        doc = _read(args.document)
+        errors = _errors(cast(Any, cslope.validate(doc)))
+        if errors:
+            raise _Invalid(errors)
+        model = Model.from_definition(doc, name=os.path.splitext(os.path.basename(args.document))[0] or "Model 1")
+    try:
+        if model.result is None:
+            err.write("Model {!r} has no result: running it.\n".format(model.name))
+            model.analyse()
+        model.plot(output, format=args.format, summary_pages=False if args.no_summary else None, dpi=args.dpi)
+    except cslope.EngineError as e:
+        err.write("The analysis failed: {}\n".format(e))
+        return EXIT_ANALYSIS
+    except ImportError as e:
+        err.write("{}\n".format(e))
+        return EXIT_INVALID
+    except ValueError as e:
+        raise _Invalid([{"path": "", "message": "Model {!r}: {}".format(model.name, e)}]) from None
+    except OSError as e:
+        raise _Invalid([{"path": "", "message": "Cannot write {}: {}".format(output, e.strerror or e)}]) from None
+    out.write("{}\t{}\n".format(output, model.name))
+    return EXIT_OK
+
+
 def _cmd_schema(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     import cslope
 
@@ -425,6 +473,21 @@ def _parser() -> argparse.ArgumentParser:
     which.add_argument("--all", action="store_true", help="every model: a JSON list of {id, name, document}, or with -o a folder of <model id>.json files")
     e.add_argument("-o", "--output", metavar="PATH", help="write to this file (with --all: folder) instead of printing")
     e.set_defaults(run=_cmd_export)
+    pl = sub.add_parser(
+        "plot",
+        help="draw the result sheet of a model as PDF or PNG",
+        description="Draw the result sheet of a model as the app's PDF export does: a project file's model "
+        "(without --model, the active one) with its saved result, or an analysis document; a model without a "
+        "result is run first. The format follows the output's extension (.pdf or .png); a PNG is the drawing "
+        'only and needs pip install "cslope[plot]". Placed drawings are not drawn.',
+    )
+    pl.add_argument("document", help="a project file (.cslp) or an analysis document (JSON)")
+    pl.add_argument("--model", metavar="NAME", help="a project: the model of this name (or id)")
+    pl.add_argument("-o", "--output", metavar="PATH", help="the file to write (default: the input's name, .pdf)")
+    pl.add_argument("--format", choices=["pdf", "png"], help="the format (default: from the output's extension)")
+    pl.add_argument("--no-summary", action="store_true", help="a PDF: the drawing only, without the summary pages")
+    pl.add_argument("--dpi", type=int, default=150, metavar="N", help="a PNG: dots per inch (default: 150)")
+    pl.set_defaults(run=_cmd_plot, all=False)
     s = sub.add_parser("schema", help="print a JSON schema (cslope info lists the names)")
     s.add_argument("name", nargs="?", help="the schema's name (default: analysis-document)")
     s.set_defaults(run=_cmd_schema)

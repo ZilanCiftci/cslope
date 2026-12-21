@@ -27,6 +27,10 @@ serde_json.workspace = true
 pyo3 = { version = "=0.29.3", features = ["abi3-py310"] }
 pythonize = "=0.29.0"
 rayon = "1"
+# The result sheet (src/sheet.rs, issue #223): the app's PDF drawing, bundled
+# into sheet/sheet.js, run in QuickJS. Exact pin (PORTING.md rule 5): a
+# new release can change how a number prints.
+rquickjs = { version = "=0.15.0", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true
