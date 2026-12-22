@@ -159,6 +159,66 @@ def test_a_model_of_an_analysis_document_is_fitted_to_the_sheet(tmp_path):
     assert digest(opened.plot(date=DATE)) != digest(opened.plot(fit=True, date=DATE))
 
 
+def small_slope() -> cslope.Model:
+    """A low slope, 15 m by 5 m, with the app's options for a new model: its
+    critical circle's center lies above the crest (F 2.008)."""
+    m = cslope.Model("Small slope")
+    m.exterior = [(0, 0), (0, 5), (5, 5), (10, 2), (15, 2), (15, 0)]
+    m.add_material("Clay", c=5, phi=30, gamma=19, gamma_sat=20)
+    return m
+
+
+def text_boxes(page, text):
+    """Where ``text`` stands on a PDF page: one (left, bottom, right, top) in points per occurrence."""
+    textpage = page.get_textpage()
+    searcher = textpage.search(text, match_case=True)
+    boxes = []
+    while True:
+        found = searcher.get_next()
+        if found is None:
+            return boxes
+        index, count = found
+        chars = [textpage.get_charbox(i) for i in range(index, index + count)]
+        boxes.append((min(c[0] for c in chars), min(c[1] for c in chars), max(c[2] for c in chars), max(c[3] for c in chars)))
+
+
+@pytest.mark.skipif(not HAS_PNG, reason="reads the PDF's text with pypdfium2 (the plot extra)")
+def test_a_fitted_sheet_shows_the_f_label_clear_of_the_material_table():
+    """The fit takes in the critical circle's center and its F label: for a
+    low slope they were drawn at the top of the sheet, under the material
+    table."""
+    import pypdfium2 as pdfium
+
+    m = small_slope()
+    r = m.analyse()
+    center = r.data["criticalSurface"]
+    assert center.get("points") is None and center["cy"] > 5  # a circle, its center above the crest
+    label = "{:.3f}".format(r.fos)
+    assert label == "2.008"
+    document = pdfium.PdfDocument(m.plot(summary_pages=False))
+    try:
+        page = document[0]
+        width, height = page.get_size()
+        # (the plot frame: 5 % of the paper on each side, PLOT_MARGINS of the app)
+        frame = (0.05 * width, 0.05 * height, 0.95 * width, 0.95 * height)
+        inside = [b for b in text_boxes(page, label) if frame[0] < b[0] and b[2] < frame[2] and frame[1] < b[1] and b[3] < frame[3]]
+        # (the title line above the frame has F too; the label is the one in the frame)
+        assert len(inside) == 1, "the F label {} is not in the plot frame".format(label)
+        box = inside[0]
+        # The material table, in the frame's top right corner: from its first
+        # heading and its last cell (with the cells' padding) to that corner.
+        (color,) = text_boxes(page, "Color")
+        (angle,) = text_boxes(page, "30°")
+        table = (color[0] - 4, angle[1] - 8, frame[2], frame[3])
+        assert table[0] < angle[0] < table[2] and table[1] < color[1] < table[3]
+        apart = box[2] < table[0] or table[2] < box[0] or box[3] < table[1] or table[3] < box[1]
+        assert apart, "the F label {} is under the material table {}".format(box, table)
+        # ... and above the crest, where the center is: not clipped at the frame's top
+        assert box[1] > 0.5 * height
+    finally:
+        document.close()
+
+
 def test_the_view_of_a_new_model_is_the_apps():
     """``_NEW_MODEL_LOCK`` is the view lock of DEFAULT_RESULT_VIEW_SETTINGS
     in the app (checked where the repository is there; a wheel's tests have
@@ -419,6 +479,25 @@ def test_cslope_plot_runs_a_document_first(tmp_path):
     assert code == 0, err
     assert "running it" in err
     assert (tmp_path / "slope.pdf").read_bytes().startswith(b"%PDF-")
+
+
+def test_plot_refuses_a_format_that_contradicts_the_path(tmp_path):
+    m = project.open(SHEETS).model("T-ACADS Simple")
+    for name, kind in (("sheet.pdf", "png"), ("sheet.PNG", "pdf"), ("sheet.Pdf", ".png")):
+        for plot in (m.plot, m.result.plot):
+            with pytest.raises(ValueError, match="format {} contradicts the output's name".format(kind.lstrip("."))):
+                plot(tmp_path / name, format=kind)
+            assert not (tmp_path / name).exists()
+    # the same format as the name, a name without an extension and one with another extension are taken
+    assert m.plot(tmp_path / "sheet.PDF", format="pdf", summary_pages=False).startswith(b"%PDF-")
+    assert m.plot(tmp_path / "sheet", format="pdf", summary_pages=False).startswith(b"%PDF-")
+    assert m.result.plot(tmp_path / "sheet.out", format="pdf", summary_pages=False).startswith(b"%PDF-")
+    for name in ("sheet.PDF", "sheet", "sheet.out"):
+        assert (tmp_path / name).read_bytes().startswith(b"%PDF-")
+    if HAS_PNG:
+        assert m.plot(tmp_path / "sheet.bin", format="png").startswith(b"\x89PNG")
+        assert m.plot(tmp_path / "sheet.png", format="PNG").startswith(b"\x89PNG")
+        assert (tmp_path / "sheet.bin").read_bytes().startswith(b"\x89PNG")
 
 
 def test_cslope_plot_refuses_an_unknown_format(tmp_path):

@@ -10,12 +10,14 @@
  * canvas) and the finite element layers (not in the app's PDF either).
  */
 import "./stand-ins";
+import { jsPDF } from "jspdf";
 // (by path, as the drawing's files are imported: the bundle maps the engine
 // to this checkout's sources the same way)
 import type { AnalysisResult } from "../../engine/src/index";
 import type { ModelEntry } from "../../desktop/src/store/types";
 import { renderVectorPdf } from "../../desktop/src/features/pdf/pdf-export";
 import { pdfExportDataOf, pdfSourceOfModel, viewLockBounds } from "../../desktop/src/features/pdf/pdf-data";
+import { fittedViewBounds } from "./fit";
 
 /** What `cslopeSheet.pdf` takes. */
 export interface SheetInput {
@@ -25,7 +27,11 @@ export interface SheetInput {
   result: AnalysisResult;
   /** The result was computed for other input: page 1 and the summary say so. */
   outOfDate?: boolean;
-  /** Fit the model to the sheet, ignoring the sheet's view lock. */
+  /**
+   * Fit the model to the sheet, ignoring the sheet's view lock: its
+   * exterior and, where they are drawn, the critical circle's center and F
+   * label (fit.ts).
+   */
   fit?: boolean;
   /** The summary pages after the drawing; absent: the sheet's setting (on by default). */
   summaryPages?: boolean;
@@ -50,7 +56,7 @@ export function pdf(input: SheetInput): string {
   const data = pdfExportDataOf(
     { ...source, resultViewSettings: rvs },
     {
-      viewBounds: viewLockBounds(rvs),
+      viewBounds: input.fit ? fittedViewBounds(source.coordinates, source.result, rvs, () => new jsPDF({ unit: "mm" })) : viewLockBounds(rvs),
       modelName: input.model.name,
       version: input.version,
       date: input.date,

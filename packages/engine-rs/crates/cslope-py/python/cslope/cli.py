@@ -376,13 +376,10 @@ def _cmd_plot(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         stem = os.path.splitext(os.path.basename(args.document))[0] or "sheet"
         output = stem + ".png" if (args.format or "").lower() == "png" else stem + ".pdf"
     try:
-        kind = _format(output, args.format)
+        # (also refuses a --format that contradicts the output's extension)
+        kind = _format(output, args.format, "--format")
     except ValueError as e:
         raise _Invalid([{"path": "", "message": str(e)}]) from None
-    extension = os.path.splitext(output)[1].lower().lstrip(".")
-    if extension in ("pdf", "png") and extension != kind:
-        message = "--format {} contradicts the output's name, {}: name a .{} file or leave --format out.".format(kind, output, kind)
-        raise _Invalid([{"path": "", "message": message}])
     if _is_archive(args.document):
         p = _open_project(args.document)
         model = _models_of(p, args)[0]
