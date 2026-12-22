@@ -91,6 +91,11 @@ export class AssistantTurn {
   readonly changes: string[] = [];
   /** The undo step this turn pushed (the state before its first change), once it has changed something. */
   private step: unknown = null;
+  /** The turn's first undo step, when the user's own edits in between gave it more than one. */
+  private firstStep: unknown = null;
+  private split = false;
+  /** Whether the first step is still in the undo history, as far as the turn has seen. */
+  private inHistory = false;
   private readonly tools: readonly AssistantTool[];
   private readonly waiting = new Map<string, { call: ToolCall; request: ConfirmationRequest }>();
 
@@ -212,10 +217,28 @@ export class AssistantTurn {
     return this.step !== null;
   }
 
-  /** Whether Undo now takes back exactly this turn's changes (its step is the latest). */
+  /** Whether the turn's changes are more than one undo step (the user edited in between): one Undo does not take them all back. */
+  get inSeveralSteps(): boolean {
+    return this.split;
+  }
+
+  /**
+   * Called at every change of the undo history, with whether the change
+   * was an undo: whether that undo took back the turn's changes (its first
+   * step left the history). A step that leaves any other way (it fell off
+   * the end of a full history, or the history was cleared) is only noted,
+   * so that a later undo is not taken for this turn's.
+   */
+  leftHistoryBy(past: readonly unknown[], undo: boolean): boolean {
+    if (!this.inHistory || past.includes(this.firstStep)) return false;
+    this.inHistory = false;
+    return undo;
+  }
+
+  /** Whether Undo now takes back exactly this turn's changes (its one step is the latest). */
   get undoable(): boolean {
     const past = useAppStore.temporal.getState().pastStates;
-    return this.step !== null && past[past.length - 1] === this.step;
+    return this.step !== null && !this.split && past[past.length - 1] === this.step;
   }
 
   /** A round with a repeated id, or with the id of a call that still waits for the user, is not run. */
@@ -269,6 +292,12 @@ export class AssistantTurn {
         // The earlier entry already holds the state before the turn.
         history.setState({ pastStates: past.slice(0, -1) });
       } else {
+        // A second step: the user edited (or undid) between two of the turn's changes.
+        if (this.step !== null) this.split = true;
+        else {
+          this.firstStep = top;
+          this.inHistory = true;
+        }
         this.step = top;
       }
     }

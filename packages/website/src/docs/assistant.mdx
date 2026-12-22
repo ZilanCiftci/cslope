@@ -17,7 +17,7 @@ Open *File › AI assistant* (or the gear in the panel's header). You can set up
 2. For an OpenAI-compatible endpoint, enter its **Base URL**, the address before `/chat/completions`, for example `https://<host>/v1`. The Anthropic API's address is fixed.
 3. Paste the **Key** the provider gave you.
 4. Under **What is sent**, read what the assistant sends and check **Allow sending to** *host*.
-5. Under the provider's models, click **Fetch models**. cSlope saves the settings and asks the provider for its list of models, from its own host. Tick the models you want in the panel's selector; the others stay out of it. **Refresh** asks again. If the list cannot be fetched (some servers have none), type a model's name as the provider gives it and click **Add model**. Choose models that can call tools.
+5. Under the provider's models, click **Fetch models**. cSlope saves the settings and asks the provider for its list of models, from its own host; the settings are saved from then on, so the dialog's **Cancel** becomes **Close**. Tick the models you want in the panel's selector; the others stay out of it. **Refresh** asks again. If the list cannot be fetched (some servers have none), type a model's name as the provider gives it and click **Add model**. Choose models that can call tools.
 6. Click **Save**.
 
 To remove a provider, click the × at the end of its row and save: its key is removed with it.
@@ -69,7 +69,7 @@ Sending needs your consent for the host shown: check **Allow sending to** *host*
 
 ## Changes, undo and locks
 
-- After an answer that changed the model, a **Changes** box lists each change. All changes of one answer are one undo step: **Undo** in the box, or *Undo* on the toolbar, takes them back together.
+- After an answer that changed the model, a **Changes** box lists each change. All changes of one answer are one undo step: **Undo** in the box, or *Undo* on the toolbar, takes them back together; either way the box then says **Undone** and the assistant is told with your next message. If you edit the model yourself while an answer waits for you (a question to unlock, or an analysis), the answer's changes become more than one undo step: the box's **Undo** is then off, and *Undo* on the toolbar takes the steps back one at a time.
 - **Stop** ends an answer at once; the changes made so far stay, as one undo step.
 - The assistant leaves [locked](/docs/interface#editing-on-the-canvas) objects alone. When your request needs one changed, it asks in the conversation, with its reason: **Unlock** lets it go on, **Keep locked** leaves the object as it is. It asks for each unlock, and a yes covers only the objects the question names.
 - It changes the analysis options, the method, the slices, partial factors or the search only when you ask for it, and lists every such change.

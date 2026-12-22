@@ -90,8 +90,32 @@ describe("the turn runner", () => {
     store().setOptions({ iterations: 2000 });
     turn.run([c("set_analysis_options", { slices: 50 })]);
     expect(pastSteps()).toBe(3);
+    // One Undo no longer takes back the whole turn, so the turn does not offer it.
+    expect(turn.inSeveralSteps).toBe(true);
+    expect(turn.undoable).toBe(false);
     performUndo();
     expect(store().options).toMatchObject({ slices: 40, iterations: 2000 });
+  });
+
+  it("knows when an undo took its changes back, and not when the history was only cleared", () => {
+    const turn = new AssistantTurn();
+    turn.run([c("set_analysis_options", { slices: 40 })]);
+    expect(turn.inSeveralSteps).toBe(false);
+    const past = () => useAppStore.temporal.getState().pastStates;
+    expect(turn.leftHistoryBy(past(), false)).toBe(false);
+    performUndo();
+    expect(turn.leftHistoryBy(past(), true)).toBe(true);
+    // told once
+    expect(turn.leftHistoryBy(past(), true)).toBe(false);
+
+    const cleared = new AssistantTurn();
+    cleared.run([c("set_analysis_options", { slices: 45 })]);
+    useAppStore.temporal.getState().clear();
+    expect(cleared.leftHistoryBy(past(), false)).toBe(false);
+    // a later undo of something else is not this turn's
+    store().setOptions({ iterations: 2000 });
+    performUndo();
+    expect(cleared.leftHistoryBy(past(), true)).toBe(false);
   });
 
   it("refuses a round after another model became active, changing nothing", () => {

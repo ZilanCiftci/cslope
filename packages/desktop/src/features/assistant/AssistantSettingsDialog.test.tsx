@@ -183,9 +183,14 @@ describe("AI assistant settings", () => {
     settings = { ...EMPTY, providers: [{ ...LOCAL, consentHost: "localhost:11434" }], activeProviderId: "p2" };
     const onClose = await open();
     const user = userEvent.setup();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Fetch models" }));
     expect(await screen.findByRole("checkbox", { name: "local-a" })).not.toBeChecked();
     expect(bridge.assistantSaveSettings).toHaveBeenCalledTimes(1);
+    // The settings are saved now: the button no longer offers to cancel them.
+    // (the frame's own close button has no text)
+    expect(screen.getByText("Close")).toHaveClass("btn");
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
     expect(bridge.assistantFetchModels).toHaveBeenCalledWith("p2");
     await user.click(screen.getByRole("checkbox", { name: "local-b" }));
     expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();

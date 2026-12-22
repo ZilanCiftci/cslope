@@ -131,6 +131,8 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
   const [selected, setSelected] = useState(0);
   const [busy, setBusy] = useState(false);
   const [fetching, setFetching] = useState(false);
+  /** Fetching a list saved the settings first: there is nothing left to cancel, only to close. */
+  const [savedByFetch, setSavedByFetch] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ids = useId();
 
@@ -230,6 +232,7 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
     setFetching(true);
     patchRow({ listError: null });
     const settings = await persist();
+    if (settings) setSavedByFetch(true);
     const id = settings?.providers[index]?.id;
     if (!id) {
       setFetching(false);
@@ -352,7 +355,7 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
       buttons={
         <>
           <button type="button" onClick={onClose} disabled={busy} className="btn">
-            Cancel
+            {savedByFetch ? "Close" : "Cancel"}
           </button>
           <button type="button" onClick={() => void save()} disabled={busy || fetching || !draft} className="btn btn-primary">
             {busy ? "Saving" : "Save"}
