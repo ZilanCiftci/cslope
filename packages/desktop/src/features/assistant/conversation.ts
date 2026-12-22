@@ -83,7 +83,15 @@ export type ConversationEntry =
       answer: "approved" | "declined" | null;
     }
   /** `hasStep`: the turn changed the model's data, so Undo can take it back. */
-  | { id: string; kind: "changes"; changes: string[]; undone: boolean; hasStep: boolean }
+  | {
+      id: string;
+      kind: "changes";
+      changes: string[];
+      undone: boolean;
+      hasStep: boolean;
+      /** The user edited during the turn, so its changes are several undo steps: the panel's Undo cannot take them back as one. */
+      severalSteps?: boolean;
+    }
   /** A run's outcome as the app holds it (F from the store's result). */
   | { id: string; kind: "result"; display: ToolDisplay }
   | { id: string; kind: "notice"; tone: "error" | "muted"; text: string };
@@ -335,7 +343,7 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
         if (turn.changes.length > 0) {
           const id = newId();
           turns.set(id, turn);
-          add({ id, kind: "changes", changes: [...turn.changes], undone: false, hasStep: turn.hasStep });
+          add({ id, kind: "changes", changes: [...turn.changes], undone: false, hasStep: turn.hasStep, ...(turn.inSeveralSteps ? { severalSteps: true } : {}) });
         }
         if (current === run) current = null;
         set({ running: false });
@@ -400,9 +408,8 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
     undoTurn: (entryId) => {
       const entry = get().entries.find((e) => e.id === entryId);
       if (!entry || entry.kind !== "changes" || !get().canUndo(entryId)) return;
+      // The list is marked, and the model told, where every undo is seen (below).
       performUndo();
-      patch(entryId, { undone: true });
-      notes.push(`(The user undid these changes of an earlier answer with Undo: ${entry.changes.join(" ")})`);
     },
     clear: () => {
       generation++;
@@ -425,3 +432,18 @@ useAppStore.subscribe((s, prev) => {
   if (s.activeModelId !== prev.activeModelId) useAssistantStore.getState().clear();
 });
 onUndoHistoryCleared(() => useAssistantStore.getState().clear());
+
+// A turn's changes taken back, by the panel's Undo or by Edit › Undo: its
+// list says so, and the model is told with the next message.
+let redoSteps = 0;
+useAppStore.temporal.subscribe((history) => {
+  // (an undo moves a step to the redo list; an edit or a cleared history empties that list)
+  const undo = history.futureStates.length > redoSteps;
+  redoSteps = history.futureStates.length;
+  const state = useAssistantStore.getState();
+  const undone = state.entries.filter((e) => e.kind === "changes" && !!turns.get(e.id)?.leftHistoryBy(history.pastStates, undo) && !e.undone);
+  if (undone.length === 0) return;
+  const ids = new Set(undone.map((e) => e.id));
+  useAssistantStore.setState({ entries: state.entries.map((e) => (ids.has(e.id) ? ({ ...e, undone: true } as ConversationEntry) : e)) });
+  for (const e of undone) if (e.kind === "changes") notes.push(`(The user undid these changes of an earlier answer with Undo: ${e.changes.join(" ")})`);
+});
