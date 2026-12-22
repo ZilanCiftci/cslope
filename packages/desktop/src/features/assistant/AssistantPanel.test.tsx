@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useAppStore } from "../../store/app-store";
+import { performUndo } from "../../store/selectors";
 import { AssistantPanel } from "./AssistantPanel";
 import { useAssistantStore, withLatestImageOnly } from "./conversation";
 import { TOOL_NAME, type AssistantMessage, type AssistantToolCall } from "./protocol";
@@ -138,6 +139,36 @@ describe("the Assistant panel", () => {
     await say("Thanks");
     await turnEnded();
     expect(requests.at(-1)!.messages.at(-1)).toMatchObject({ role: "user", text: expect.stringMatching(/undid these changes[\s\S]*Thanks$/) });
+  });
+
+  it("marks a turn undone, and tells the model, when the user undid it with Edit › Undo", async () => {
+    const { requests } = await openPanel([answer("", [setCohesion(13)]), answer("Done."), answer("Fine.")]);
+    const before = modelSnapshot();
+    await say("Change it");
+    await turnEnded();
+    expect(modelSnapshot()).not.toBe(before);
+    act(() => performUndo());
+    expect(modelSnapshot()).toBe(before);
+    expect(await screen.findByText("Undone.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+    await say("Thanks");
+    await turnEnded();
+    expect(requests.at(-1)!.messages.at(-1)).toMatchObject({ role: "user", text: expect.stringMatching(/undid these changes[\s\S]*Thanks$/) });
+  });
+
+  it("does not offer Undo for a turn the user edited in the middle of, and says why", async () => {
+    const askToUnlock = call("unlock", { objects: [{ kind: "exterior_boundary" }], reason: "To move the crest." });
+    store().setObjectLocked({ type: "exterior" }, true);
+    useAppStore.temporal.getState().clear();
+    await openPanel([answer("", [setCohesion(13)]), answer("", [askToUnlock]), answer("", [setCohesion(14)]), answer("Done.")]);
+    await say("Change it");
+    const yes = await screen.findByRole("button", { name: "Unlock" });
+    act(() => useAppStore.getState().setOptions({ iterations: 1234 }));
+    await userEvent.setup().click(yes);
+    await turnEnded();
+    const undo = screen.getByRole("button", { name: "Undo" });
+    expect(undo).toHaveAttribute("aria-disabled", "true");
+    expect(undo).toHaveAttribute("title", expect.stringMatching(/You edited the model during this answer/));
   });
 
   it("shows the provider's error and ends the turn", async () => {

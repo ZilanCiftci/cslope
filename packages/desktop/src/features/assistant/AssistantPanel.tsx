@@ -63,7 +63,9 @@ function ChangeList({ entry }: { entry: Extract<ConversationEntry, { kind: "chan
               title={
                 undoable
                   ? "Undo every change of this answer (one undo step)"
-                  : "Later changes come first: undo them with Edit › Undo, or undo this one there."
+                  : entry.severalSteps
+                    ? "You edited the model during this answer, so its changes are more than one undo step: undo them with Edit › Undo."
+                    : "Later changes come first: undo them with Edit › Undo, or undo this one there."
               }
               onClick={() => undoable && undoTurn(entry.id)}
             >
