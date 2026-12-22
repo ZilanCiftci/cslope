@@ -1439,11 +1439,13 @@ class Model:
         Returns the file's bytes and writes them to ``path`` when given.
 
         ``format``: "pdf" or "png" (default: from ``path``'s extension, else
-        "pdf"); a PNG is the drawing (page 1) at ``dpi`` and needs ``pip
-        install "cslope[plot]"``. ``summary_pages`` and ``title_line``: the
+        "pdf"; one that contradicts a path named .pdf or .png raises
+        ``ValueError``); a PNG is the drawing (page 1) at ``dpi`` and needs
+        ``pip install "cslope[plot]"``. ``summary_pages`` and ``title_line``: the
         analysis summary after the drawing and the line above it (default:
         the sheet's choice, on unless turned off in the app). ``fit``: fit
-        the model to the paper instead of the sheet's view lock (default:
+        the model, with the critical circle's center and F label where they
+        are drawn, to the paper instead of the sheet's view lock (default:
         True for a model built in Python or read from an analysis document
         (``from_definition``), and for a model of a project whose
         sheet still has the app's view of a new model while the model

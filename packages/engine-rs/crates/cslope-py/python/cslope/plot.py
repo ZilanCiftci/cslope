@@ -84,7 +84,8 @@ def sheet_pdf(
     """The PDF of a model's result sheet, from the dicts themselves: ``model``
     as ``Model.data`` (the app's model), ``result`` an ``AnalysisResult`` in
     the model's coordinates. ``fit`` ignores the sheet's view lock and fits
-    the model to the paper; ``date`` (ISO, default today) and ``version``
+    the model to the paper, with the critical circle's center and its F label
+    where the sheet draws them; ``date`` (ISO, default today) and ``version``
     are written on the summary pages."""
     if version is None:
         version = "Python {}".format(_native.__version__)
@@ -127,18 +128,24 @@ def pdf_to_png(pdf: bytes, dpi: int = DEFAULT_DPI) -> bytes:
         document.close()
 
 
-def _format(path: Optional[PathLike], format: Optional[str]) -> str:  # noqa: A002 - the API's word
+def _format(path: Optional[PathLike], format: Optional[str], option: str = "format") -> str:  # noqa: A002 - the API's word
+    """The format to write: ``format``, else the path's extension, else PDF.
+    A ``format`` that contradicts a path named .pdf or .png is refused
+    (``option`` is the argument's name in the message: ``--format`` for the
+    command); a path with another or no extension takes any format."""
+    name = "" if path is None else os.fspath(path)
+    ext = os.path.splitext(name)[1].lower().lstrip(".")
     if format is not None:
         f = str(format).lower().lstrip(".")
         if f not in _FORMATS:
             raise ValueError("format is 'pdf' or 'png', not {!r}".format(format))
+        if ext in _FORMATS and ext != f:
+            raise ValueError("{0} {1} contradicts the output's name, {2}: name a .{1} file or leave {0} out.".format(option, f, name))
         return f
-    if path is not None:
-        ext = os.path.splitext(os.fspath(path))[1].lower().lstrip(".")
-        if ext in _FORMATS:
-            return ext
-        if ext:
-            raise ValueError("Cannot tell the format of {!r}: name a .pdf or .png file, or give format".format(os.fspath(path)))
+    if ext in _FORMATS:
+        return ext
+    if ext:
+        raise ValueError("Cannot tell the format of {!r}: name a .pdf or .png file, or give format".format(name))
     return "pdf"
 
 

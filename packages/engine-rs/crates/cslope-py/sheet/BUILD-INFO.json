@@ -1,7 +1,7 @@
 {
-  "sourceHash": "e7b34d280c173ee4d36d6203bf909b41fb339ed67f00bef98e0e76817ba252f5",
-  "bundleSha256": "52f3ed46d7461cfb74574acd5fe8a29060e298937e5ff76364b74ff4823beade",
-  "bytes": 1324718,
+  "sourceHash": "fd4c5f47132d053b55f7b54b8037faa7a3609c03fa442798c5d94ce736c89d1a",
+  "bundleSha256": "8e5c4063fbb9b528c8c5c6b53477499dca21168380cd7252889ded937fb7987e",
+  "bytes": 1326348,
   "jspdf": "4.2.1",
   "sources": [
     "packages/desktop/src/assets/fonts/LiberationSans-Bold.ttf",
@@ -77,6 +77,7 @@
     "packages/render/scripts/build.ts",
     "packages/render/scripts/bundle.ts",
     "packages/render/scripts/source-hash.ts",
+    "packages/render/src/fit.ts",
     "packages/render/src/geometry.ts",
     "packages/render/src/sheet.ts",
     "packages/render/src/stand-ins.ts"
