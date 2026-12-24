@@ -29,9 +29,14 @@
  *   thinking: "", signature: ""}, thinking_delta pieces, one
  *   signature_delta and content_block_stop; a redacted_thinking block comes
  *   whole in content_block_start {type, data}. Both are passed on as
- *   "thinking" events and sent back first in the assistant's content,
- *   unchanged and in order: required when returning tool results. The page
- *   keeps only the turn in progress's blocks (conversation.ts).
+ *   "thinking" events and sent back in the assistant's content, unchanged
+ *   and where they came among the text and the tool calls (issue #267):
+ *   required when returning tool results. The page keeps only the turn in
+ *   progress's blocks (conversation.ts).
+ * - the order of the events is the order of the content blocks: the API
+ *   streams one block at a time (a block's content_block_stop comes before
+ *   the next content_block_start), text is passed on as it comes, and a
+ *   thinking block and a tool call at their content_block_stop.
  */
 import type {
   AssistantMessage,
@@ -42,6 +47,7 @@ import type {
 import { DEFAULT_MAX_TOKENS } from "./settings";
 import { readSse } from "./sse";
 import {
+  assistantParts,
   endedEarly,
   parseToolInput,
   postForStream,
@@ -87,12 +93,23 @@ export function toAnthropicMessages(messages: AssistantMessage[]): WireMessage[]
   for (const m of messages) {
     if (m.role === "user") push("user", [{ type: "text", text: m.text }]);
     else if (m.role === "assistant") {
-      // Thinking first, unchanged, as the API returned it; text and calls after it.
-      push("assistant", [
-        ...(m.thinking ?? []).map((t): AssistantThinking => (t.type === "thinking" ? { type: "thinking", thinking: t.thinking, signature: t.signature } : { type: "redacted_thinking", data: t.data })),
-        ...(m.text ? [{ type: "text" as const, text: m.text }] : []),
-        ...m.toolCalls.map((c) => ({ type: "tool_use" as const, id: c.id, name: c.name, input: c.input ?? {} })),
-      ]);
+      // The blocks in the order the API sent them (issue #267), thinking
+      // unchanged; a message without an order: thinking, text, calls. A
+      // piece of text of only white space between two other blocks is left
+      // out: the API refuses such a text block.
+      const parts = assistantParts(m) ?? assistantParts({ ...m, order: undefined })!;
+      push(
+        "assistant",
+        parts.flatMap((p): Block[] =>
+          p.type === "thinking"
+            ? [p.block.type === "thinking" ? { type: "thinking", thinking: p.block.thinking, signature: p.block.signature } : { type: "redacted_thinking", data: p.block.data }]
+            : p.type === "text"
+              ? m.order && !p.text.trim()
+                ? []
+                : [{ type: "text", text: p.text }]
+              : [{ type: "tool_use", id: p.call.id, name: p.call.name, input: p.call.input ?? {} }],
+        ),
+      );
     } else {
       push(
         "user",

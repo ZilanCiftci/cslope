@@ -1,12 +1,20 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { AssistantMessage, AssistantStreamEvent, AssistantTool } from "../../src/features/assistant/protocol";
+import {
+  INTERLEAVED_CALLS,
+  INTERLEAVED_EVENTS,
+  INTERLEAVED_MESSAGE,
+  INTERLEAVED_TEXT,
+  INTERLEAVED_THINKING,
+} from "../../src/features/assistant/interleaved-answer";
 import { ANTHROPIC_MAX_TOKENS, ANTHROPIC_VERSION, anthropicProvider, toAnthropicMessages } from "./anthropic";
 import { fetchModelList } from "./models";
 import { MAX_CALLS, openAiCompatibleProvider, toChatMessages } from "./openai-compatible";
 import { hostGuardedFetch, type AssistantProvider, type ProviderConfig } from "./provider";
 import { recording, scriptedFetch, type ScriptedAnswer } from "./scripted-provider";
 import { readBodyText } from "./provider";
+import { parseStreamRequest } from "./validate";
 import { MAX_ANSWER_CHARS, MAX_IDLE_MS, MAX_SSE_CHARS, readSse, StreamLimitError } from "./sse";
 
 const TOOLS: AssistantTool[] = [
@@ -546,5 +554,95 @@ describe("model lists (issue #240)", () => {
   ])("says what to do after %s: type the model's name", async (_name, answer, error) => {
     const script = scriptedFetch([answer]);
     expect(await fetchModelList("openai-compatible", LOCAL, script.fetch)).toEqual({ ok: false, error });
+  });
+});
+
+describe("the order of an answer's blocks (issue #267)", () => {
+  // The answer of fixtures/anthropic-interleaved-thinking.sse (see interleaved-answer.ts).
+  const [T1, REDACTED, T2] = INTERLEAVED_THINKING;
+  const [CALL1, CALL2] = INTERLEAVED_CALLS;
+  const TEXT = INTERLEAVED_TEXT;
+  const KEPT = INTERLEAVED_MESSAGE;
+  const RESULTS: AssistantMessage = { role: "tool", results: [{ id: CALL1.id, content: "{}" }, { id: CALL2.id, content: "F = 1.32" }] };
+  const UNORDERED: AssistantMessage = { role: "assistant", text: KEPT.text, toolCalls: KEPT.toolCalls, thinking: KEPT.thinking };
+  const request = (assistant: unknown) => ({ messages: [...ASK, assistant, RESULTS], tools: TOOLS });
+
+  it("passes the events on in the order of the content blocks", async () => {
+    const script = scriptedFetch([{ body: recording("anthropic-interleaved-thinking.sse"), chunk: 11 }]);
+    expect(await collect(anthropicProvider(ANTHROPIC, script.fetch))).toEqual(INTERLEAVED_EVENTS);
+    expect(INTERLEAVED_EVENTS.map((e) => e.type)).toEqual(["thinking", "tool_call", "thinking", "thinking", "text", "text", "tool_call", "stop"]);
+  });
+
+  it("writes the blocks back in the order they came, the thinking blocks unchanged", () => {
+    const content = toAnthropicMessages([...ASK, KEPT, RESULTS])[1].content;
+    expect(content).toEqual([
+      T1,
+      { type: "tool_use", ...CALL1 },
+      REDACTED,
+      T2,
+      { type: "text", text: TEXT },
+      { type: "tool_use", ...CALL2 },
+    ]);
+    expect([content[0], content[2], content[3]].map((b) => JSON.stringify(b))).toEqual([T1, REDACTED, T2].map((b) => JSON.stringify(b)));
+  });
+
+  it("writes text split by another block as two text blocks, and leaves out a piece of only white space", () => {
+    const split: AssistantMessage = {
+      role: "assistant",
+      text: "First.\n\nThen.",
+      toolCalls: [CALL1],
+      thinking: [T1, T2],
+      order: [{ text: 6 }, "thinking", { text: 2 }, "thinking", { text: 5 }, "call"],
+    };
+    expect(toAnthropicMessages([...ASK, split])[1].content).toEqual([
+      { type: "text", text: "First." },
+      T1,
+      T2,
+      { type: "text", text: "Then." },
+      { type: "tool_use", ...CALL1 },
+    ]);
+  });
+
+  it("writes a message without an order as before: thinking, text, calls", () => {
+    const before = [T1, REDACTED, T2, { type: "text", text: TEXT }, { type: "tool_use", ...CALL1 }, { type: "tool_use", ...CALL2 }];
+    expect(toAnthropicMessages([...ASK, UNORDERED, RESULTS])[1].content).toEqual(before);
+    // An order that does not fit the message (never from the page: validate.ts refuses it) is not followed.
+    expect(toAnthropicMessages([...ASK, { ...KEPT, order: ["call", "thinking"] }, RESULTS])[1].content).toEqual(before);
+  });
+
+  it("sends the same chat completions messages with or without an order", () => {
+    const wire = toChatMessages([...ASK, KEPT, RESULTS]);
+    expect(wire).toEqual(toChatMessages([...ASK, UNORDERED, RESULTS]));
+    expect(wire[1]).toEqual({
+      role: "assistant",
+      content: TEXT,
+      tool_calls: [
+        { id: CALL1.id, type: "function", function: { name: "get_model", arguments: "{}" } },
+        { id: CALL2.id, type: "function", function: { name: "get_results", arguments: "{}" } },
+      ],
+    });
+    expect(JSON.stringify(wire)).not.toContain("fixture-signature");
+  });
+
+  it("accepts a request with an order that names every block once, and one without", () => {
+    expect(parseStreamRequest(request(KEPT))?.messages[1]).toEqual(KEPT);
+    expect(parseStreamRequest(request(UNORDERED))?.messages[1]).toEqual(UNORDERED);
+    // Only the protocol's fields are passed on.
+    expect(parseStreamRequest(request({ ...KEPT, order: ["thinking", "call", "thinking", "thinking", { text: TEXT.length, extra: 1 }, "call"] }))?.messages[1]).toEqual(KEPT);
+  });
+
+  it.each([
+    ["not a list", "thinking"],
+    ["an unknown entry", ["thinking", "call", "thinking", "thinking", { text: TEXT.length }, "call", "image"]],
+    ["a thinking block left out", ["thinking", "call", "thinking", { text: TEXT.length }, "call"]],
+    ["a call too many", ["thinking", "call", "thinking", "thinking", { text: TEXT.length }, "call", "call"]],
+    ["text left over", ["thinking", "call", "thinking", "thinking", { text: TEXT.length - 1 }, "call"]],
+    ["text past the end", ["thinking", "call", "thinking", "thinking", { text: TEXT.length + 1 }, "call"]],
+    ["an empty piece of text", ["thinking", "call", "thinking", "thinking", { text: 0 }, { text: TEXT.length }, "call"]],
+    ["a length that is not a whole number", ["thinking", "call", "thinking", "thinking", { text: 1.5 }, { text: TEXT.length - 1.5 }, "call"]],
+    ["a length that is not a number", ["thinking", "call", "thinking", "thinking", { text: String(TEXT.length) }, "call"]],
+    ["too many entries", Array.from({ length: 2000 }, () => "call")],
+  ])("refuses a request whose order is malformed: %s", (_what, order) => {
+    expect(parseStreamRequest(request({ ...KEPT, order }))).toBeNull();
   });
 });

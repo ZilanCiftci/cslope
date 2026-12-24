@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   evaluate,
+  MAX_NESTING,
   resolveCoordinates,
   resolveMaterialModel,
   resolveParameters,
@@ -159,5 +160,102 @@ describe("resolveMaterialModel", () => {
       frictionAngle: 30,
     });
     expect(out).not.toHaveProperty("cuTop");
+  });
+});
+
+describe("resolveParameters: long chains and deep nesting (#270)", () => {
+  it("resolves a chain of 50 000 parameters without running out of stack", () => {
+    const n = 50_000;
+    const defs = Array.from({ length: n }, (_, i) => p(`p${i}`, i === n - 1 ? "1" : `p${i + 1} + 1`));
+    const { resolved, errors } = resolveParameters(defs);
+    expect(errors).toEqual({});
+    expect(resolved.p0).toBe(n);
+    expect(resolved[`p${n - 1}`]).toBe(1);
+  });
+
+  it("reports a circle at the end of a long chain on every parameter of it", () => {
+    const n = 20_000;
+    const defs = Array.from({ length: n }, (_, i) => p(`p${i}`, `p${(i + 1) % n} + 1`));
+    const { resolved, errors } = resolveParameters(defs);
+    expect(resolved).toEqual({});
+    expect(errors.p0).toBe("Circular reference detected.");
+    expect(errors[`p${n - 1}`]).toBe("Depends on invalid parameter: p0.");
+    expect(errors.p1).toBe("Depends on invalid parameter: p2.");
+  });
+
+  it("takes any number of signs, and refuses parentheses nested past the limit", () => {
+    expect(evaluate(`${"-".repeat(20_001)}2`, {})).toBe(-2);
+    expect(evaluate(`${"-+".repeat(10_000)}2`, {})).toBe(2);
+    expect(Object.is(evaluate("-0", {}), -0)).toBe(true);
+    expect(Object.is(evaluate("--0", {}), 0)).toBe(true);
+    const nested = (depth: number) => `${"(".repeat(depth)}1${")".repeat(depth)}`;
+    expect(evaluate(nested(MAX_NESTING), {})).toBe(1);
+    expect(() => evaluate(nested(MAX_NESTING + 1), {})).toThrow(`Parentheses are nested more than ${MAX_NESTING} deep.`);
+    expect(() => evaluate(nested(20_000), {})).toThrow(/nested more than/);
+    // side by side is not nesting
+    expect(evaluate(Array.from({ length: 500 }, () => "(1)").join("+"), {})).toBe(500);
+    expect(resolveParameters([p("a", nested(20_000))]).errors.a).toMatch(/nested more than/);
+  });
+
+  // The resolution as it was written before #270 (a function calling itself):
+  // the same values, the same messages and the same order for any small set.
+  const before = (defs: { name: string; expression: string }[]) => {
+    const resolved: Record<string, number> = {};
+    const errors: Record<string, string> = {};
+    const byName = new Map(defs.map((d) => [d.name, d]));
+    const deps = new Map(defs.map((d) => [d.name, new Set(d.expression.match(/[a-z]\w*/g) ?? [])]));
+    const visiting = new Set<string>();
+    const done = new Set<string>();
+    const visit = (name: string): void => {
+      if (done.has(name) || errors[name]) return;
+      if (visiting.has(name)) {
+        errors[name] = "Circular reference detected.";
+        return;
+      }
+      visiting.add(name);
+      for (const dep of deps.get(name) ?? []) {
+        if (!byName.has(dep)) {
+          errors[name] = `Unknown variable: ${dep}.`;
+          continue;
+        }
+        visit(dep);
+        if (errors[dep] && !errors[name]) errors[name] = `Depends on invalid parameter: ${dep}.`;
+      }
+      visiting.delete(name);
+      if (!errors[name]) {
+        try {
+          resolved[name] = evaluate(byName.get(name)!.expression, resolved);
+        } catch (err) {
+          errors[name] = (err as Error).message;
+        }
+      }
+      done.add(name);
+    };
+    for (const name of byName.keys()) visit(name);
+    return { resolved, errors };
+  };
+
+  it("gives what the resolution gave before, for random sets with circles, unknown names and errors", () => {
+    let seed = 12345;
+    const random = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % n;
+    };
+    for (let round = 0; round < 400; round++) {
+      const count = 1 + random(7);
+      const names = Array.from({ length: count }, (_, i) => `v${i}`);
+      const defs = names.map((name) => {
+        const terms = Array.from({ length: random(4) }, () => {
+          const pick = random(10);
+          return pick < 7 ? names[random(count)] : pick < 8 ? "missing" : pick < 9 ? "1/0" : "2";
+        });
+        return p(name, terms.length ? terms.join(" + ") : String(random(9)));
+      });
+      const now = resolveParameters(defs);
+      const was = before(defs);
+      expect(now, JSON.stringify(defs)).toEqual(was);
+      expect(Object.keys(now.resolved)).toEqual(Object.keys(was.resolved));
+      expect(Object.keys(now.errors)).toEqual(Object.keys(was.errors));
+    }
   });
 });

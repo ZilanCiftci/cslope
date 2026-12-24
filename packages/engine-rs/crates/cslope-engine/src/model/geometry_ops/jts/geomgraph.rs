@@ -7,7 +7,11 @@
 //! distance) the first one found is kept, so the order in which the sweep
 //! visits chain pairs is reproduced exactly.
 
-use super::algorithm::{cmp_num, env_intersects_seg, quadrant, Coord, JtsResult, LineIntersector};
+use super::algorithm::{
+    cmp_num, env_intersects_seg, js_max, js_min, quadrant, Coord, Envelope, JtsResult,
+    LineIntersector,
+};
+use super::envelope_index::{has_nan, EnvelopeIndex};
 use std::cmp::Ordering;
 
 /// An `EdgeIntersection`: a node on an edge.
@@ -379,29 +383,129 @@ pub fn sweep_intersections(
             events[ins].delete_event_index = pos;
         }
     }
+    // processOverlaps(i, end, ev0, si) tests the chain of ev0 against the
+    // chain of every insert event from i to its delete event (the chains
+    // that overlap it in x), in that order. Testing two chains does nothing
+    // unless the boxes of their end points intersect (`chain_overlaps`, and
+    // `compute_intersect` for two single segments), so with many chains
+    // only those found by an index of the boxes are tested, in the same
+    // order. (Every chain in turn was cubic in the number of mutually
+    // crossing lines once they are cut into their n² pieces, issue #269.)
+    let index = if events.len() / 2 >= INDEXED_SWEEP_MIN_CHAINS {
+        Some(ChainBoxes::new(edges, &events, &order))
+    } else {
+        None
+    };
+    let mut found: Vec<usize> = Vec::new();
     for i in 0..order.len() {
         let ev0 = order[i];
         if events[ev0].kind == 1 {
             let end = events[ev0].delete_event_index;
-            // processOverlaps(i, end, ev0, si)
-            for &ev1 in order.iter().take(end).skip(i) {
-                if events[ev1].kind != 1 {
-                    continue;
+            match index.as_ref().filter(|ix| !ix.is_nan[ev0 / 2]) {
+                None => {
+                    for &ev1 in order.iter().take(end).skip(i) {
+                        process_overlap(edges, &events, ev0, ev1, si)?;
+                    }
                 }
-                let same_label = match events[ev0].label {
-                    None => false,
-                    Some(l) => events[ev1].label == Some(l),
-                };
-                if !same_label {
-                    let (e0, c0) = (events[ev0].edge, events[ev0].chain_index);
-                    let (e1, c1) = (events[ev1].edge, events[ev1].chain_index);
-                    compute_intersects_for_chain(edges, e0, c0, e1, c1, si)?;
+                Some(ix) => {
+                    // positions in `order` of the insert events to test
+                    found.clear();
+                    ix.index.query(ix.index.envelope(ev0 / 2), &mut found);
+                    for f in found.iter_mut() {
+                        *f = ix.position[*f];
+                    }
+                    found.extend_from_slice(&ix.nan_positions);
+                    found.retain(|&pos| pos >= i && pos < end);
+                    found.sort();
+                    for &pos in &found {
+                        process_overlap(edges, &events, ev0, order[pos], si)?;
+                    }
                 }
             }
         }
         if si.is_done {
             break;
         }
+    }
+    Ok(())
+}
+
+/// With fewer chains than this the sweep tests every chain overlapping in
+/// x, as jsts does; the index costs more than it saves (a ring of a few
+/// segments, checked for every face).
+const INDEXED_SWEEP_MIN_CHAINS: usize = 32;
+
+/// The boxes of the end points of the sweep's chains (chain k belongs to
+/// the events 2k, its insert, and 2k + 1, its delete).
+struct ChainBoxes {
+    index: EnvelopeIndex,
+    /// The position in the sorted events of each chain's insert event.
+    position: Vec<usize>,
+    /// Whether the chain's box has a NaN (the index leaves those out: such
+    /// a chain is tested against every chain, and every chain against it).
+    is_nan: Vec<bool>,
+    /// The positions of the insert events of the chains with a NaN.
+    nan_positions: Vec<usize>,
+}
+
+impl ChainBoxes {
+    fn new(edges: &[Edge], events: &[SweepEvent], order: &[usize]) -> ChainBoxes {
+        let envelopes: Vec<Envelope> = events
+            .iter()
+            .step_by(2)
+            .map(|ev| {
+                let edge = &edges[ev.edge];
+                let starts = edge.start_index.as_ref().expect("chains built");
+                let p = &edge.pts[starts[ev.chain_index]];
+                let q = &edge.pts[starts[ev.chain_index + 1]];
+                Envelope {
+                    minx: js_min(p.x, q.x),
+                    maxx: js_max(p.x, q.x),
+                    miny: js_min(p.y, q.y),
+                    maxy: js_max(p.y, q.y),
+                }
+            })
+            .collect();
+        let mut position = vec![0usize; envelopes.len()];
+        for (pos, &ev) in order.iter().enumerate() {
+            if events[ev].kind == 1 {
+                position[ev / 2] = pos;
+            }
+        }
+        let is_nan: Vec<bool> = envelopes.iter().map(has_nan).collect();
+        let (index, nan) = EnvelopeIndex::new(envelopes);
+        let nan_positions = nan.iter().map(|&k| position[k]).collect();
+        ChainBoxes {
+            index,
+            position,
+            is_nan,
+            nan_positions,
+        }
+    }
+}
+
+/// One step of `processOverlaps`: the chain of the insert event `ev0`
+/// against the chain of the event `ev1`, if that is an insert event of
+/// another edge set.
+fn process_overlap(
+    edges: &mut [Edge],
+    events: &[SweepEvent],
+    ev0: usize,
+    ev1: usize,
+    si: &mut SegmentIntersector,
+) -> JtsResult<()> {
+    if events[ev1].kind != 1 {
+        return Ok(());
+    }
+    super::cancel::tick()?;
+    let same_label = match events[ev0].label {
+        None => false,
+        Some(l) => events[ev1].label == Some(l),
+    };
+    if !same_label {
+        let (e0, c0) = (events[ev0].edge, events[ev0].chain_index);
+        let (e1, c1) = (events[ev1].edge, events[ev1].chain_index);
+        compute_intersects_for_chain(edges, e0, c0, e1, c1, si)?;
     }
     Ok(())
 }

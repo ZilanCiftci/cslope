@@ -14,6 +14,7 @@ use super::algorithm::{
     env_intersects_seg, js_max, js_min, point_to_segment, Coord, Envelope, JtsError, JtsResult,
     LineIntersector,
 };
+use super::envelope_index::{has_nan, EnvelopeIndex};
 use super::geomgraph::{sweep_intersections, Edge, SegmentIntersector};
 use std::collections::HashMap;
 
@@ -181,14 +182,16 @@ fn oriented_key(pts: &[Coord]) -> Vec<(u64, u64)> {
 /// monotone chain, which cannot have either kind; testing all pairs whose
 /// envelopes overlap gives the same verdict.
 ///
-/// The pairs are found by a sweep over the segments sorted by their least
-/// x (a pair can only fail when the x ranges overlap), so the cost is that
-/// of the overlapping pairs, not of all pairs (40 lines of 1000 vertices:
-/// 1.6 million pairs instead of 800 million). A segment with a NaN x has no
-/// x range and is tested against every other segment, as the envelope test
-/// lets every pair with a NaN through. The error names the first failing
-/// pair in the order of an all-pairs scan (segments in edge order), so the
-/// message does not depend on the sweep.
+/// The pairs are found through an index of the segments' envelopes (a pair
+/// can only fail when the envelopes overlap), so the cost is that of the
+/// overlapping pairs, not of all pairs (40 lines of 1000 vertices: 1.6
+/// million pairs instead of 800 million). A sweep over the x ranges alone
+/// was cubic in the number of mutually crossing lines: their n² pieces all
+/// share the x range of about n others each (issue #269). A segment with a
+/// NaN coordinate has no envelope and is tested against every other
+/// segment, as the envelope test lets every pair with a NaN through. The
+/// error names the first failing pair in the order of an all-pairs scan
+/// (segments in edge order), so the message does not depend on the index.
 fn check_noding_valid(edges: &[Vec<Coord>]) -> JtsResult<()> {
     let segs: Vec<(usize, usize)> = edges
         .iter()
@@ -223,15 +226,20 @@ fn check_noding_valid(edges: &[Vec<Coord>]) -> JtsResult<()> {
                 || vertex(&p01, &p11, is_end01, is_end11));
         is_interior_int || is_interior_vertex_int
     };
-    let x_range = |&(e, s): &(usize, usize)| {
-        let (p, q) = (edges[e][s], edges[e][s + 1]);
-        (js_min(p.x, q.x), js_max(p.x, q.x))
-    };
-    let ranges: Vec<(f64, f64)> = segs.iter().map(x_range).collect();
-    let (mut swept, nan): (Vec<usize>, Vec<usize>) =
-        (0..segs.len()).partition(|&k| !ranges[k].0.is_nan());
-    // (any order of equal keys: every overlapping pair is tested)
-    swept.sort_by(|&a, &b| ranges[a].0.total_cmp(&ranges[b].0));
+    let envelopes: Vec<Envelope> = segs
+        .iter()
+        .map(|&(e, s)| {
+            let (p, q) = (edges[e][s], edges[e][s + 1]);
+            Envelope {
+                minx: js_min(p.x, q.x),
+                maxx: js_max(p.x, q.x),
+                miny: js_min(p.y, q.y),
+                maxy: js_max(p.y, q.y),
+            }
+        })
+        .collect();
+    let is_nan: Vec<bool> = envelopes.iter().map(has_nan).collect();
+    let (index, nan) = EnvelopeIndex::new(envelopes);
     let mut first: Option<(usize, usize)> = None;
     let mut consider = |a: usize, b: usize, first: &mut Option<(usize, usize)>| {
         let pair = (a.min(b), a.max(b));
@@ -239,17 +247,27 @@ fn check_noding_valid(edges: &[Vec<Coord>]) -> JtsResult<()> {
             *first = Some(pair);
         }
     };
-    for (k, &a) in swept.iter().enumerate() {
-        let max_x = ranges[a].1;
-        for &b in &swept[k + 1..] {
-            if ranges[b].0 > max_x {
-                break;
+    let mut found: Vec<usize> = Vec::new();
+    for (a, &a_is_nan) in is_nan.iter().enumerate() {
+        if a_is_nan {
+            continue;
+        }
+        super::cancel::tick()?;
+        found.clear();
+        index.query(index.envelope(a), &mut found);
+        // (any order: every overlapping pair is tested, once)
+        for &b in &found {
+            if b > a {
+                consider(a, b, &mut first);
             }
-            consider(a, b, &mut first);
         }
     }
     for (k, &a) in nan.iter().enumerate() {
-        for &b in swept.iter().chain(&nan[k + 1..]) {
+        for b in (0..segs.len()).filter(|&b| !is_nan[b]) {
+            super::cancel::tick()?;
+            consider(a, b, &mut first);
+        }
+        for &b in &nan[k + 1..] {
             consider(a, b, &mut first);
         }
     }

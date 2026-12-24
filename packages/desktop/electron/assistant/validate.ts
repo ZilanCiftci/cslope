@@ -4,6 +4,7 @@
  * limits, never whatever the page passes.
  */
 import type {
+  AssistantBlockOrder,
   AssistantImage,
   AssistantThinking,
   AssistantMessage,
@@ -15,6 +16,7 @@ import type {
 } from "../../src/features/assistant/protocol";
 
 import { MAX_CALL_ID, TOOL_NAME } from "../../src/features/assistant/protocol";
+import { assistantParts } from "./provider";
 
 const MAX_MESSAGES = 1000;
 const MAX_TOOLS = 128;
@@ -63,6 +65,20 @@ function thinkingBlock(v: unknown): AssistantThinking | null {
   return null;
 }
 
+/** The most blocks one assistant message's order names. */
+const MAX_ORDER = 1024;
+
+function blockOrder(v: unknown): AssistantBlockOrder | null {
+  if (!Array.isArray(v) || v.length > MAX_ORDER) return null;
+  const out: AssistantBlockOrder = [];
+  for (const entry of v as unknown[]) {
+    if (entry === "thinking" || entry === "call") out.push(entry);
+    else if (isObject(entry) && typeof entry.text === "number" && Number.isInteger(entry.text) && entry.text > 0) out.push({ text: entry.text });
+    else return null;
+  }
+  return out;
+}
+
 function message(v: unknown): AssistantMessage | null {
   if (!isObject(v)) return null;
   if (v.role === "user") return typeof v.text === "string" ? { role: "user", text: v.text } : null;
@@ -77,7 +93,12 @@ function message(v: unknown): AssistantMessage | null {
       if (!blocks.every((b) => b)) return null;
       if (blocks.length) thinking = blocks as AssistantThinking[];
     }
-    return { role: "assistant", text: v.text, toolCalls: calls as AssistantToolCall[], ...(thinking ? { thinking } : {}) };
+    const parsed = { role: "assistant" as const, text: v.text, toolCalls: calls as AssistantToolCall[], ...(thinking ? { thinking } : {}) };
+    if (v.order === undefined) return parsed;
+    // The order names each block and each character of the text once, or the request is refused.
+    const order = blockOrder(v.order);
+    if (!order || !assistantParts({ ...parsed, order })) return null;
+    return { ...parsed, order };
   }
   if (v.role === "tool") {
     if (!Array.isArray(v.results) || !v.results.length) return null;

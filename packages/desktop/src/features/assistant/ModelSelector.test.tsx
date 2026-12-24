@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AssistantPanel } from "./AssistantPanel";
 import { useAssistantStore } from "./conversation";
+import { INTERLEAVED_EVENTS, INTERLEAVED_MESSAGE } from "./interleaved-answer";
 import type { AssistantSelection, AssistantSettingsView, AssistantThinking } from "./protocol";
 import { answer, installScriptedBridge, READY_SETTINGS, removeScriptedBridge, type ScriptedAnswer } from "./scripted-bridge";
 import { syntheticSlope } from "./tools/test-helpers";
@@ -161,6 +162,23 @@ describe("thinking blocks", () => {
     await turnEnded();
     expect(requests[1].messages[1]).toMatchObject({ role: "assistant", thinking: [block] });
     expect(requests[2].messages[1]).not.toHaveProperty("thinking");
+  });
+
+  it("go back in the order they came among the text and the tool calls (issue #267)", async () => {
+    const { requests } = await openPanel([{ events: INTERLEAVED_EVENTS }, answer("F is 1.32."), answer("Fine.")]);
+    await say("What is F?");
+    await turnEnded();
+    await say("Thanks");
+    await turnEnded();
+    expect(requests[1].messages[1]).toEqual(INTERLEAVED_MESSAGE);
+    expect(requests[1].messages[2]).toMatchObject({ role: "tool", results: INTERLEAVED_MESSAGE.toolCalls.map((c) => ({ id: c.id })) });
+    // A later turn: without the thinking, the text and the calls where they were.
+    expect(requests[2].messages[1]).toEqual({
+      role: "assistant",
+      text: INTERLEAVED_MESSAGE.text,
+      toolCalls: INTERLEAVED_MESSAGE.toolCalls,
+      order: ["call", { text: INTERLEAVED_MESSAGE.text.length }, "call"],
+    });
   });
 
   it("are never sent with the basic tool set, whose system prompt changes with each request", async () => {

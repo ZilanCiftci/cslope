@@ -26,10 +26,9 @@ The drawing is bounded: Ctrl-C stops it (KeyboardInterrupt), it may use
 256 MB (MemoryError past that; a sheet takes about 16 MB) and five minutes
 (TimeoutError; a sheet takes a fraction of a second, but a view locked on a
 few centimeters of a model can take without end), and its input may nest
-200 levels (ValueError). Ctrl-C and the time limit act between the
-drawing's steps: one step, the division of a model with hundreds of crossing
-material boundaries into regions, can itself take most of a minute, and
-runs to its end first. A PNG may have 200 million pixels (ValueError past
+200 levels (ValueError). Ctrl-C and the time limit also act inside the
+drawing's longest step, the division of a model with hundreds of crossing
+material boundaries into regions (which can take most of a minute). A PNG may have 200 million pixels (ValueError past
 that, with the dpi that fits).
 """
 

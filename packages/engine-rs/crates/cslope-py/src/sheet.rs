@@ -21,7 +21,7 @@
 
 use cslope_engine::js::math;
 use cslope_engine::math::{calculate_polygon_area, get_y_at_x_strict, is_point_in_polygon};
-use cslope_engine::model::geometry_ops::{polygonize_regions, Pt};
+use cslope_engine::model::geometry_ops::{polygonize_regions_until, Pt};
 use cslope_engine::types::{suction_angle, MaterialModel};
 use pyo3::exceptions::{PyMemoryError, PyRuntimeError, PyTimeoutError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -32,6 +32,7 @@ use rquickjs::{
     Array, CatchResultExt, CaughtError, Context, Ctx, Exception, Function, Object, Runtime, Value,
 };
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 /// The bundle of the drawing (committed; packages/render/scripts/build.ts).
@@ -105,6 +106,11 @@ fn js_error(what: &str, e: impl std::fmt::Display) -> PyErr {
 /// KeyboardInterrupt in the middle of a drawing (on the main thread; Python
 /// handles signals nowhere else), and checks the deadline.
 fn interrupted() -> bool {
+    // (already stopped, from inside a native step: the division into
+    // regions asks too, and its error could be caught by the script)
+    if STOP.with_borrow(Option::is_some) {
+        return true;
+    }
     let stop = match Python::attach(|py| py.check_signals()) {
         Err(e) => Stop::Signal(e),
         Ok(()) if DEADLINE.get().is_some_and(|d| Instant::now() >= d) => Stop::Deadline,
@@ -315,7 +321,10 @@ fn register_geometry<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
              lines: Vec<Vec<Vec<f64>>>|
              -> rquickjs::Result<Array<'js>> {
                 let lines: Vec<Vec<Pt>> = lines.into_iter().map(points).collect();
-                let faces = polygonize_regions(&px, &py, &lines)
+                // (stopped by the deadline and by Ctrl-C like the script:
+                // the division of hundreds of crossing boundaries takes
+                // seconds to minutes, issue #269)
+                let faces = polygonize_regions_until(&px, &py, &lines, Rc::new(interrupted))
                     .map_err(|e| Exception::throw_message(&ctx, &e.message))?;
                 let out = Array::new(ctx.clone())?;
                 for (i, f) in faces.iter().enumerate() {
