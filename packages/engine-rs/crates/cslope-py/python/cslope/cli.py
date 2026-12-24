@@ -481,7 +481,7 @@ def _parser() -> argparse.ArgumentParser:
         "(without --model, the active one) with its saved result and its sheet's view, or an analysis document, "
         "fitted to the paper; a model without a result is run first. The format follows the output's extension "
         "(.pdf or .png), which --format may not contradict; a PNG is the drawing "
-        'only and needs pip install "cslope[plot]". Placed drawings are not drawn.',
+        "only. Placed drawings are not drawn.",
     )
     pl.add_argument("document", help="a project file (.cslp) or an analysis document (JSON)")
     pl.add_argument("--model", metavar="NAME", help="a project: the model of this name (or id)")

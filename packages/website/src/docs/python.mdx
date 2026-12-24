@@ -15,11 +15,10 @@ The Python package `cslope` is the cSlope app's engine, compiled from the same R
 
 ## Install
 
-Python 3.10 or later, on Windows (x64), macOS and Linux (x86_64, aarch64); no other dependencies.
+Python 3.10 or later, on Windows (x64), macOS and Linux (x86_64, aarch64); its only dependencies are pypdfium2 and Pillow, for the result sheet as PNG.
 
 ```
 pip install cslope                             # or "cslope[numpy]" for the finite element arrays as numpy arrays
-pip install "cslope[plot]"                     # the result sheet as PNG too (PDF needs nothing more)
 cslope info                                    # the package version, the engine build and the schema version
 ```
 
@@ -63,7 +62,7 @@ A saved result carries a hash of the input it was computed for. When a model cha
 
 <Figure src="/media/python/sheet.png" alt="The result sheet of the model Section A: the slope in two materials with a piezometric line, a distributed load, the search limits, the critical circle with its slices and F 1.140, and the material table" caption="The sheet of the model from Build a project, drawn by m.plot() as PNG." />
 
-- **Format.** `plot(path)` writes the file and returns its bytes; without a path it returns the bytes. The format follows the extension (`.pdf` or `.png`) or `format="png"`; a `format` that contradicts a path named `.pdf` or `.png` raises `ValueError`, while a path with another or no extension takes either. A PNG is the drawing alone (page 1) at `dpi` (150 by default) and needs `pip install "cslope[plot]"` (PDFium and Pillow); with it, a model with a result, or the result, shows as its sheet in a notebook.
+- **Format.** `plot(path)` writes the file and returns its bytes; without a path it returns the bytes. The format follows the extension (`.pdf` or `.png`) or `format="png"`; a `format` that contradicts a path named `.pdf` or `.png` raises `ValueError`, while a path with another or no extension takes either. A PNG is the drawing alone (page 1) at `dpi` (150 by default), rasterized with PDFium and Pillow; a model with a result, or the result, shows as its sheet in a notebook.
 - **The sheet.** A model of a project file is drawn with its sheet as saved: paper, view, layers, title block and annotations. A model built in Python, or read from an analysis document (`Model.from_definition`, and `cslope plot slope.json`), has the app's sheet for a new model, with the model's name as its title, and is fitted to the paper (`fit=True`): the model's exterior together with the critical circle's center and its F label, where those layers are on. `fit=False` keeps the sheet's view.
 - **Pages.** `summary_pages=False` leaves out the summary pages, `title_line=False` the line above the drawing; by default they follow the sheet's settings (the PDF button's menu in the app).
 - **Out of date.** A result computed for other input than the model's is drawn with the app's note that it is out of date.

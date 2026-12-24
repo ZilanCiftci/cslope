@@ -426,7 +426,7 @@ jobs:
           key: python
       # maturin as pinned in pyproject.toml and the wheels workflow; numpy
       # for the tests of the arrays as numpy arrays; pypdfium2 and pillow
-      # (the extra cslope[plot]) for the sheet as PNG.
+      # (the package's dependencies) for the sheet as PNG.
       - name: Install
         run: |
           python -m venv .venv

@@ -42,7 +42,7 @@ try:
     import pypdfium2  # noqa: F401
 
     HAS_PNG = True
-except ImportError:  # the plot extra is not installed
+except ImportError:  # installed without its dependencies
     HAS_PNG = False
 
 
@@ -213,7 +213,7 @@ def text_boxes(page, text):
         boxes.append((min(c[0] for c in chars), min(c[1] for c in chars), max(c[2] for c in chars), max(c[3] for c in chars)))
 
 
-@pytest.mark.skipif(not HAS_PNG, reason="reads the PDF's text with pypdfium2 (the plot extra)")
+@pytest.mark.skipif(not HAS_PNG, reason="reads the PDF's text with pypdfium2 (a dependency)")
 def test_a_fitted_sheet_shows_the_f_label_clear_of_the_material_table():
     """The fit takes in the critical circle's center and its F label: for a
     low slope they were drawn at the top of the sheet, under the material
@@ -285,7 +285,7 @@ def test_a_result_out_of_date_says_so():
     assert comparable(m.plot(summary_pages=False, date=DATE)) == comparable(current)
 
 
-def test_png_needs_the_plot_extra(tmp_path):
+def test_png_is_page_one_and_needs_its_dependencies(tmp_path):
     m = project.open(SHEETS).model("Synthetic sheet")
     if HAS_PNG:
         png = m.plot(tmp_path / "sheet.png", dpi=50)
@@ -294,7 +294,7 @@ def test_png_needs_the_plot_extra(tmp_path):
         assert m._repr_png_().startswith(b"\x89PNG")
         assert m.result._repr_png_().startswith(b"\x89PNG")
     else:
-        with pytest.raises(ImportError, match=r"cslope\[plot\]"):
+        with pytest.raises(ImportError, match="pip install pypdfium2 pillow"):
             m.plot(format="png")
         assert m._repr_png_() is None
 

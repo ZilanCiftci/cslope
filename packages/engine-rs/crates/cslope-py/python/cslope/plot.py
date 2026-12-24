@@ -10,7 +10,7 @@ JavaScript engine; no Node, no browser and no app needed). Use it through
     p = cslope.Project.open("site.cslp")
     m = p.model("Section A")
     m.plot("section-a.pdf")               # the sheet as the project sets it up
-    png = m.result.plot(format="png")     # bytes; needs: pip install "cslope[plot]"
+    png = m.result.plot(format="png")     # bytes
 
 A model of a project file is drawn with the project's sheet (paper, view,
 layers, annotations); a model built in Python with the app's sheet for a new
@@ -110,12 +110,12 @@ def _check_dpi(dpi: Any) -> None:
 
 
 def pdf_to_png(pdf: bytes, dpi: int = DEFAULT_DPI) -> bytes:
-    """Page 1 of a PDF as PNG at ``dpi``, on white (pypdfium2 and Pillow:
-    ``pip install "cslope[plot]"``)."""
+    """Page 1 of a PDF as PNG at ``dpi``, on white (with pypdfium2 and Pillow,
+    which the package installs)."""
     try:
         import pypdfium2 as pdfium  # type: ignore[import-not-found,unused-ignore]
     except ImportError as e:
-        raise ImportError('A PNG needs pypdfium2 and Pillow: pip install "cslope[plot]"') from e
+        raise ImportError("A PNG needs pypdfium2 and Pillow, which were not installed with cslope: pip install pypdfium2 pillow") from e
     _check_dpi(dpi)
     document = pdfium.PdfDocument(pdf)
     try:

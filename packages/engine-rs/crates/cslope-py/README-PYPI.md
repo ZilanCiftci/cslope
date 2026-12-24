@@ -13,13 +13,13 @@ from Rust.
 - **Reliability**: Taylor series and Monte Carlo.
 
 One wheel per platform (Linux x86_64 and aarch64, macOS, Windows x64) for
-CPython 3.10 and later, with no dependencies.
+CPython 3.10 and later. Its only dependencies are pypdfium2 and Pillow, for the
+result sheet as PNG.
 
 ## Install
 
 ```
 pip install cslope                         # or "cslope[numpy]" for the finite element arrays as numpy arrays
-pip install "cslope[plot]"                 # to draw the sheet as PNG too
 cslope info                                # versions of the package, the engine and the schemas
 ```
 
@@ -53,7 +53,7 @@ m.material("Clay").su = 35
 r = m.analyze()                                 # as the app runs it
 print(r.fos, r.fos_label, r.critical_surface["text"])
 r.to_csv("slices.csv")                          # the app's slice table
-r.plot("sheet.pdf")                             # the app's PDF sheet (PNG with cslope[plot])
+r.plot("sheet.pdf")                             # the app's PDF sheet (or "sheet.png")
 p.save()
 
 p = cslope.Project()

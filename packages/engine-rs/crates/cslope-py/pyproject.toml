@@ -10,6 +10,9 @@ readme = "README-PYPI.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
 dynamic = ["version"]
+# The result sheet as PNG (Model.plot("sheet.png")): page 1 of the PDF
+# rasterized by PDFium; the analysis and the PDF need neither.
+dependencies = ["pypdfium2>=4.30", "pillow>=9"]
 keywords = ["geotechnical", "slope stability", "limit equilibrium", "finite element", "factor of safety"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -24,9 +27,6 @@ classifiers = [
 [project.optional-dependencies]
 # Finite element arrays as numpy arrays (arrays="numpy").
 numpy = ["numpy>=1.21"]
-# The result sheet as PNG (Model.plot(format="png")): page 1 of the PDF
-# rasterized by PDFium; the PDF itself needs nothing.
-plot = ["pypdfium2>=4.30", "pillow>=9"]
 test = ["pytest>=7"]
 
 [project.scripts]

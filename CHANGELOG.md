@@ -4,7 +4,7 @@ All notable changes to cSlope. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
-- Python: `Model.plot()` and `Result.plot()` draw the result sheet as the app exports it, as PDF (with the summary pages) or PNG (with `pip install "cslope[plot]"`), also `cslope plot site.cslp` on the command line and as the image of a model or result in a notebook. A project's model is drawn with its saved view settings; a model built in Python is fitted to the sheet. Placed drawings are not drawn.
+- Python: `Model.plot()` and `Result.plot()` draw the result sheet as the app exports it, as PDF (with the summary pages) or PNG, also `cslope plot site.cslp` on the command line and as the image of a model or result in a notebook. A project's model is drawn with its saved view settings; a model built in Python is fitted to the sheet. Placed drawings are not drawn.
 - Help › About has a link **Ask a question**, to the forum for questions and ideas (Discussions on GitHub).
 
 ## [0.2.0] - 2026-12-20

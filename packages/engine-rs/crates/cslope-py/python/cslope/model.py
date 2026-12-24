@@ -1451,8 +1451,8 @@ class Model:
 
         ``format``: "pdf" or "png" (default: from ``path``'s extension, else
         "pdf"; one that contradicts a path named .pdf or .png raises
-        ``ValueError``); a PNG is the drawing (page 1) at ``dpi`` and needs
-        ``pip install "cslope[plot]"``. ``summary_pages`` and ``title_line``: the
+        ``ValueError``); a PNG is the drawing (page 1) at ``dpi``.
+        ``summary_pages`` and ``title_line``: the
         analysis summary after the drawing and the line above it (default:
         the sheet's choice, on unless turned off in the app). ``fit``: fit
         the model, with the critical circle's center and F label where they
