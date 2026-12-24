@@ -1,6 +1,6 @@
 {
-  "sourceHash": "57dcb4341138d1d55c70e3617b56bac46ce7b714179d31532f43e35c94218113",
-  "bundleSha256": "8e5c4063fbb9b528c8c5c6b53477499dca21168380cd7252889ded937fb7987e",
+  "sourceHash": "45d114b0e3a7f25810819b3215e548a7fb22dbe79dafa2f1cdec5d933b7210a5",
+  "bundleSha256": "b8e58af387a1e42569bdf64e9c2ee6086c554a16c94dea6cde5aacdfb6aee594",
   "bytes": 1326348,
   "jspdf": "4.2.1",
   "sources": [
