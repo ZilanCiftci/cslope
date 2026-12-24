@@ -22,6 +22,7 @@ use super::algorithm::{
     env_intersects_seg, js_max, js_min, js_round, octant, Coord, Envelope, JtsError, JtsResult,
     LineIntersector, PrecisionModel,
 };
+use super::envelope_index::{has_nan, EnvelopeIndex};
 use std::cmp::Ordering;
 
 /// A `SegmentNode`.
@@ -262,6 +263,44 @@ fn build_chains(strings: &[NodedString]) -> Vec<Chain> {
     chains
 }
 
+/// The chains with an index of their envelopes (the box of a chain's two
+/// end points, as `snap_hot_pixel` tests it).
+struct ChainIndex {
+    chains: Vec<Chain>,
+    index: EnvelopeIndex,
+    /// The chains with a NaN in their envelope, which the index leaves out.
+    nan: Vec<usize>,
+}
+
+impl ChainIndex {
+    fn new(chains: Vec<Chain>, strings: &[NodedString]) -> ChainIndex {
+        let envelopes = chains
+            .iter()
+            .map(|ch| {
+                let pts = &strings[ch.string].pts;
+                Envelope::of_points(&pts[ch.start], &pts[ch.end])
+            })
+            .collect();
+        let (index, nan) = EnvelopeIndex::new(envelopes);
+        ChainIndex { chains, index, nan }
+    }
+
+    /// Puts into `found` (the caller's buffer, cleared first) the chains
+    /// whose envelope may intersect `env`, in ascending order: every chain
+    /// whose envelope does, and every chain when a NaN keeps the index
+    /// from telling.
+    fn candidates(&self, env: &Envelope, found: &mut Vec<usize>) {
+        found.clear();
+        if has_nan(env) {
+            found.extend(0..self.chains.len());
+        } else {
+            self.index.query(env, found);
+            found.extend_from_slice(&self.nan);
+            found.sort();
+        }
+    }
+}
+
 /// A `HotPixel`.
 struct HotPixel {
     original: Coord,
@@ -385,13 +424,21 @@ impl HotPixel {
 fn snap_hot_pixel(
     hp: &HotPixel,
     parent: Option<(usize, usize)>,
-    chains: &[Chain],
+    chains: &ChainIndex,
+    found: &mut Vec<usize>,
     strings: &mut [NodedString],
     li: &mut LineIntersector,
-) -> bool {
+) -> JtsResult<bool> {
     let env = hp.safe_envelope();
     let mut is_node_added = false;
-    for ch in chains {
+    // The chains whose envelope can meet the pixel's, in their order (the
+    // others are skipped by the envelope test below). The index helps
+    // where the chains are short; a long straight line's envelope holds
+    // most pixels, so n crossing lines still cost n² pixels times n lines
+    // here (issue #269).
+    chains.candidates(&env, found);
+    for &ci in found.iter() {
+        let ch = &chains.chains[ci];
         let pts_env = {
             let pts = &strings[ch.string].pts;
             Envelope::of_points(&pts[ch.start], &pts[ch.end])
@@ -399,6 +446,7 @@ fn snap_hot_pixel(
         if !pts_env.intersects(&env) {
             continue;
         }
+        super::cancel::tick()?;
         let mut selected: Vec<usize> = Vec::new();
         compute_select(
             &strings[ch.string].pts,
@@ -422,7 +470,7 @@ fn snap_hot_pixel(
             }
         }
     }
-    is_node_added
+    Ok(is_node_added)
 }
 
 /// `MonotoneChain.computeSelect`: a leaf segment is selected without its
@@ -540,6 +588,7 @@ pub fn snap_round_node(lines: &[Vec<Coord>], scale: f64) -> JtsResult<Vec<Vec<Co
             if !q_env.intersects(&t_env) {
                 continue;
             }
+            super::cancel::tick()?;
             compute_overlaps(
                 &mut strings,
                 q.string,
@@ -553,17 +602,33 @@ pub fn snap_round_node(lines: &[Vec<Coord>], scale: f64) -> JtsResult<Vec<Vec<Co
             );
         }
     }
+    let chain_index = ChainIndex::new(chains, &strings);
+    let mut found_chains: Vec<usize> = Vec::new();
     // computeIntersectionSnaps
     for p in &found {
         let hp = HotPixel::new(*p, scale);
-        snap_hot_pixel(&hp, None, &chains, &mut strings, &mut li);
+        snap_hot_pixel(
+            &hp,
+            None,
+            &chain_index,
+            &mut found_chains,
+            &mut strings,
+            &mut li,
+        )?;
     }
     // computeVertexSnaps
     for si in 0..strings.len() {
         for i in 0..strings[si].pts.len() {
             let p = strings[si].pts[i];
             let hp = HotPixel::new(p, scale);
-            if snap_hot_pixel(&hp, Some((si, i)), &chains, &mut strings, &mut li) {
+            if snap_hot_pixel(
+                &hp,
+                Some((si, i)),
+                &chain_index,
+                &mut found_chains,
+                &mut strings,
+                &mut li,
+            )? {
                 strings[si].add_intersection(p, i);
             }
         }

@@ -7,6 +7,8 @@
 //! Decisions).
 
 pub mod algorithm;
+pub mod cancel;
+pub mod envelope_index;
 pub mod geomgraph;
 pub mod interior_point;
 pub mod noding;

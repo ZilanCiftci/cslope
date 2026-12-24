@@ -15,7 +15,7 @@ pub mod jts;
 use crate::error::EngineError;
 use crate::js;
 use crate::math::interpolation::get_y_at_x;
-use jts::algorithm::{locate_in_polygon_ring, Coord, JtsResult, Location};
+use jts::algorithm::{locate_in_polygon_ring, Coord, JtsError, JtsResult, Location};
 use serde::{Deserialize, Serialize};
 
 /// A point `[x, y]`.
@@ -784,6 +784,22 @@ pub fn polygonize_regions(
     Ok(polygonize_regions_detailed(px, py, lines)?.faces)
 }
 
+/// `polygonize_regions` that can be stopped: `stop` is asked now and then
+/// by the long loops (milliseconds apart; a few tenths of a second can pass
+/// in the steps between them at 800 crossing boundaries), and once it
+/// returns true the division ends with the engine's cancellation error
+/// (`ErrorKind::Cancelled`). For a caller with a time limit or an interrupt:
+/// hundreds of mutually crossing boundaries take seconds to minutes (issue
+/// #269). Without a stop the faces are those of `polygonize_regions`.
+pub fn polygonize_regions_until(
+    px: &[f64],
+    py: &[f64],
+    lines: &[Vec<Pt>],
+    stop: std::rc::Rc<dyn Fn() -> bool>,
+) -> Result<Vec<RegionFace>, EngineError> {
+    jts::cancel::with_check(stop, || polygonize_regions(px, py, lines))
+}
+
 /// Relative tolerances of the region split (fractions of the model size).
 ///
 /// END_SNAP_TOLERANCE: a boundary end inside the model this close to the
@@ -1049,6 +1065,7 @@ fn polygonize_once(
     let parent_area = signed_area(ring).abs();
     let mut faces = Vec::new();
     for p in &polys {
+        jts::cancel::tick()?;
         // Polygon.getArea: the shell, less each hole in turn
         let area = p.holes.iter().fold(
             0.0 + jts::algorithm::area_of_ring_signed(&p.shell).abs(),
@@ -1151,7 +1168,11 @@ pub fn polygonize_regions_detailed(
     let mut plain: Option<Vec<RegionFace>> = None;
     // The ring with the boundary ends put on it as vertices.
     let snapped_polygon = to_coords(&snapped_ring);
-    if let Ok((faces, dangles)) = polygonize_once(&snapped_polygon, &snapped_ring, &usable, None) {
+    let noded = polygonize_once(&snapped_polygon, &snapped_ring, &usable, None);
+    if matches!(noded, Err(JtsError::Cancelled)) {
+        return Err(EngineError::cancelled());
+    }
+    if let Ok((faces, dangles)) = noded {
         if covers(&faces) {
             if dangles == 0 {
                 return Ok(RegionFacesResult {
@@ -1183,12 +1204,16 @@ pub fn polygonize_regions_detailed(
         let local_ring = local(&snapped_ring);
         let local_polygon = to_coords(&local_ring);
         let local_lines: Vec<Vec<Pt>> = usable.iter().map(|l| local(l)).collect();
-        if let Ok((faces, _)) = polygonize_once(
+        let rounded = polygonize_once(
             &local_polygon,
             &local_ring,
             &local_lines,
             Some(SNAP_ROUNDING_GRID * size),
-        ) {
+        );
+        if matches!(rounded, Err(JtsError::Cancelled)) {
+            return Err(EngineError::cancelled());
+        }
+        if let Ok((faces, _)) = rounded {
             let faces: Vec<RegionFace> = faces
                 .iter()
                 .map(|f| RegionFace {

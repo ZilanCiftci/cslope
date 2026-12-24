@@ -8,7 +8,9 @@ import type {
   AssistantEffort,
   AssistantMessage,
   AssistantStreamEvent,
+  AssistantThinking,
   AssistantTool,
+  AssistantToolCall,
 } from "../../src/features/assistant/protocol";
 
 /** fetch, or a scripted stand-in in tests. */
@@ -176,3 +178,45 @@ export const unreadable = (host: string): AssistantStreamEvent => ({
   type: "error",
   message: `${host} sent an answer cSlope could not read. Check that the endpoint and the model are right.`,
 });
+
+/** A block of an assistant message, in its place among the others. */
+export type AssistantPart =
+  | { type: "thinking"; block: AssistantThinking }
+  | { type: "text"; text: string }
+  | { type: "call"; call: AssistantToolCall };
+
+/**
+ * The blocks of an assistant message in the order they came (its `order`,
+ * issue #267); without one: thinking, then the text, then the calls. null
+ * when the order does not name every thinking block, every call and every
+ * character of the text exactly once.
+ */
+export function assistantParts(m: Extract<AssistantMessage, { role: "assistant" }>): AssistantPart[] | null {
+  const thinking = m.thinking ?? [];
+  if (!m.order) {
+    return [
+      ...thinking.map((block): AssistantPart => ({ type: "thinking", block })),
+      ...(m.text ? [{ type: "text" as const, text: m.text }] : []),
+      ...m.toolCalls.map((call): AssistantPart => ({ type: "call", call })),
+    ];
+  }
+  const parts: AssistantPart[] = [];
+  let thought = 0;
+  let called = 0;
+  let at = 0;
+  for (const entry of m.order) {
+    if (entry === "thinking") {
+      if (thought >= thinking.length) return null;
+      parts.push({ type: "thinking", block: thinking[thought++] });
+    } else if (entry === "call") {
+      if (called >= m.toolCalls.length) return null;
+      parts.push({ type: "call", call: m.toolCalls[called++] });
+    } else {
+      const n: unknown = entry?.text;
+      if (typeof n !== "number" || !Number.isInteger(n) || n <= 0 || at + n > m.text.length) return null;
+      parts.push({ type: "text", text: m.text.slice(at, at + n) });
+      at += n;
+    }
+  }
+  return thought === thinking.length && called === m.toolCalls.length && at === m.text.length ? parts : null;
+}

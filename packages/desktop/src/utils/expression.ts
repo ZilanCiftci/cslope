@@ -130,26 +130,10 @@ export function resolveParameters(defs: ParameterDef[]): ResolvedParameters {
   const visiting = new Set<string>();
   const done = new Set<string>();
 
-  const visit = (name: string): void => {
-    if (done.has(name) || errors[name]) return;
-    if (visiting.has(name)) {
-      errors[name] = "Circular reference detected.";
-      return;
-    }
-
-    visiting.add(name);
-
-    for (const dep of deps.get(name) ?? []) {
-      if (!nameToDef.has(dep)) {
-        errors[name] = `Unknown variable: ${dep}.`;
-        continue;
-      }
-      visit(dep);
-      if (errors[dep] && !errors[name]) {
-        errors[name] = `Depends on invalid parameter: ${dep}.`;
-      }
-    }
-
+  // Depth first, each parameter after the ones it depends on. With a list
+  // of open parameters instead of a function calling itself: a chain of
+  // tens of thousands of parameters must not run out of stack (#270).
+  const finish = (name: string): void => {
     visiting.delete(name);
 
     if (!errors[name]) {
@@ -166,6 +150,42 @@ export function resolveParameters(defs: ParameterDef[]): ResolvedParameters {
     }
 
     done.add(name);
+  };
+
+  const visit = (start: string): void => {
+    if (done.has(start) || errors[start]) return;
+    const open: { name: string; deps: string[]; next: number }[] = [];
+    const enter = (name: string): void => {
+      visiting.add(name);
+      open.push({ name, deps: [...(deps.get(name) ?? [])], next: 0 });
+    };
+    enter(start);
+    while (open.length > 0) {
+      const top = open[open.length - 1];
+      if (top.next >= top.deps.length) {
+        finish(top.name);
+        open.pop();
+        continue;
+      }
+      const dep = top.deps[top.next];
+      if (!nameToDef.has(dep)) {
+        errors[top.name] = `Unknown variable: ${dep}.`;
+        top.next += 1;
+        continue;
+      }
+      if (!done.has(dep) && !errors[dep]) {
+        if (!visiting.has(dep)) {
+          // Back here, at the same dependency, when it is done.
+          enter(dep);
+          continue;
+        }
+        errors[dep] = "Circular reference detected.";
+      }
+      if (errors[dep] && !errors[top.name]) {
+        errors[top.name] = `Depends on invalid parameter: ${dep}.`;
+      }
+      top.next += 1;
+    }
   };
 
   for (const name of nameToDef.keys()) {
@@ -345,8 +365,12 @@ function tokenize(source: string): Token[] {
   return tokens;
 }
 
+/** The deepest nesting of parentheses an expression may have. */
+export const MAX_NESTING = 200;
+
 class Parser {
   private idx = 0;
+  private depth = 0;
   private readonly tokens: Token[];
   private readonly vars: Record<string, number>;
 
@@ -394,13 +418,14 @@ class Parser {
   }
 
   private parseUnary(): number {
-    if (this.match("minus")) {
-      return -this.parseUnary();
+    // The signs before a value, without a call per sign.
+    let negative = false;
+    for (;;) {
+      if (this.match("minus")) negative = !negative;
+      else if (!this.match("plus")) break;
     }
-    if (this.match("plus")) {
-      return this.parseUnary();
-    }
-    return this.parsePrimary();
+    const value = this.parsePrimary();
+    return negative ? -value : value;
   }
 
   private parsePrimary(): number {
@@ -422,7 +447,14 @@ class Parser {
     }
 
     if (this.match("lparen")) {
+      // Parentheses within parentheses call this function again: a limit,
+      // far above any real expression, so that the stack cannot run out.
+      if (this.depth >= MAX_NESTING) {
+        throw new ExpressionError("SYNTAX", `Parentheses are nested more than ${MAX_NESTING} deep.`);
+      }
+      this.depth += 1;
       const value = this.parseExpression();
+      this.depth -= 1;
       this.expect("rparen", "Expected ')' after expression.");
       return value;
     }

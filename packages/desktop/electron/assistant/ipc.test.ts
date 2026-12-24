@@ -13,6 +13,7 @@ import type {
 import { MAX_IDLE_MS } from "./sse";
 import { consentText } from "../../src/features/assistant/consent";
 import { ASSISTANT_EVENT, registerAssistantIpc } from "./ipc";
+import { INTERLEAVED_EVENTS, INTERLEAVED_MESSAGE, INTERLEAVED_THINKING } from "../../src/features/assistant/interleaved-answer";
 import { recording, scriptedFetch, type ScriptedAnswer } from "./scripted-provider";
 import { DEFAULT_MAX_TOKENS, KEYS_FILE, LEGACY_KEY_FILE, SETTINGS_FILE, THINKING_MAX_TOKENS, type SafeStorageLike } from "./settings";
 
@@ -707,5 +708,42 @@ describe("several providers (issue #240)", () => {
     ]);
     send("assistant:stream", { id: "h3", request: { ...next, messages: [next.messages[0], { role: "assistant", text: "", toolCalls: [], thinking: [{ type: "thinking", thinking: "" }] }] } });
     expect(await ended("h3")).toEqual([{ type: "error", message: "The assistant's request was not valid, so nothing was sent." }]);
+  });
+
+  it("send an answer's blocks back in the order they came, thinking byte for byte (issue #267)", async () => {
+    const { script } = setup([{ body: recording("anthropic-interleaved-thinking.sse") }, { body: recording("anthropic-text.sse") }]);
+    await saveOne(anthropic());
+    send("assistant:stream", { id: "o1", request: REQUEST });
+    // What the page receives; it keeps INTERLEAVED_MESSAGE of it (ModelSelector.test.tsx).
+    expect(await ended("o1")).toEqual(INTERLEAVED_EVENTS);
+    const next: AssistantStreamRequest = {
+      messages: [...REQUEST.messages, INTERLEAVED_MESSAGE, { role: "tool", results: INTERLEAVED_MESSAGE.toolCalls.map((c) => ({ id: c.id, content: "{}" })) }],
+      tools: REQUEST.tools,
+    };
+    send("assistant:stream", { id: "o2", request: next });
+    await ended("o2");
+    const [T1, REDACTED, T2] = INTERLEAVED_THINKING;
+    const [CALL1, CALL2] = INTERLEAVED_MESSAGE.toolCalls;
+    expect((script.requests[1].body as { messages: { content: unknown[] }[] }).messages[1].content).toEqual([
+      T1,
+      { type: "tool_use", ...CALL1 },
+      REDACTED,
+      T2,
+      { type: "text", text: INTERLEAVED_MESSAGE.text },
+      { type: "tool_use", ...CALL2 },
+    ]);
+    // In the request's own text: each thinking block as the stream gave it, in the same order.
+    const body = script.requests[1].init.body as string;
+    const at = [
+      '{"type":"thinking","thinking":"","signature":"fixture-signature-0011"}',
+      '{"type":"redacted_thinking","data":"fixture-redacted-0011"}',
+      '{"type":"thinking","thinking":"The model first, then the results.","signature":"fixture-signature-0012"}',
+    ].map((block) => body.indexOf(block));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    // An order that does not fit the message's blocks: nothing is sent.
+    send("assistant:stream", { id: "o3", request: { ...next, messages: [next.messages[0], { ...INTERLEAVED_MESSAGE, order: ["call", "thinking"] }, next.messages[2]] } });
+    expect(await ended("o3")).toEqual([{ type: "error", message: "The assistant's request was not valid, so nothing was sent." }]);
+    expect(script.requests).toHaveLength(2);
   });
 });

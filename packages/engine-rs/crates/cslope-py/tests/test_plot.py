@@ -636,3 +636,60 @@ def test_cslope_prints_a_models_name_without_control_characters(tmp_path):
     code, out, err = run("analyse", tmp_path / "named.cslp")
     assert code == 0, err
     assert "\x1b" not in out and "\r" not in out
+
+
+def test_a_long_chain_of_parameters_is_drawn_in_a_thread_with_a_small_stack(tmp_path):
+    """#270: 50 000 parameters, each the next one plus 1, were resolved by a
+    function calling itself; in a thread with less stack than the drawing's
+    own limit the process ended with a segmentation fault. In a child
+    process, so that a crash fails this test only."""
+    script = tmp_path / "chain.py"
+    script.write_text(
+        """
+import sys, threading
+import cslope
+
+p = cslope.Project.open(sys.argv[1])
+m = p.models[0]
+n = 50000
+m.data["parameters"] = [
+    {"id": "p%d" % i, "name": "p%d" % i, "expression": "1" if i == n - 1 else "p%d + 1" % (i + 1)} for i in range(n)
+]
+out = {}
+
+def draw():
+    try:
+        out["pdf"] = m.plot()
+    except Exception as e:  # reported below
+        out["error"] = repr(e)
+
+threading.stack_size(256 * 1024)
+t = threading.Thread(target=draw)
+t.start()
+t.join()
+print(out.get("error") or out["pdf"][:5].decode("ascii"))
+""",
+        encoding="utf-8",
+    )
+    done = subprocess.run([sys.executable, str(script), str(SHEETS)], capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, "exit code {}: {}".format(done.returncode, done.stderr[-400:])
+    assert done.stdout.strip() == "%PDF-"
+
+
+def test_the_time_limit_stops_a_drawing_inside_the_division_into_regions():
+    """#269: 800 mutually crossing material boundaries take most of a minute
+    to divide into regions, as one step of the drawing; the time limit acts
+    inside that step."""
+    m = project.open(SHEETS).model("Synthetic sheet")
+    model = copy.deepcopy(m.data)
+    n = 800
+    # from the left edge (0, 0..5) to the right edge (30, 5..0): every pair crosses
+    model["materialBoundaries"] = [
+        {"id": "b%d" % i, "coordinates": [[0.0, 0.01 + 4.9 * i / n], [30.0, 4.91 - 4.9 * i / n]]} for i in range(n)
+    ]
+    start = time.monotonic()
+    with pytest.raises(TimeoutError, match="did not finish in its time"):
+        _native.sheet_pdf(dict(sheet_input(m), model=model), 1.0)
+    assert time.monotonic() - start < 15
+    # the next drawing is whole
+    assert comparable(m.plot(date=DATE)) == comparable(project.open(SHEETS).model("Synthetic sheet").plot(date=DATE))

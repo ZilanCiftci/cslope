@@ -79,10 +79,30 @@ export type AssistantThinking =
   | { type: "thinking"; thinking: string; signature: string }
   | { type: "redacted_thinking"; data: string };
 
+/**
+ * The order in which the blocks of an assistant message came (issue #267):
+ * "thinking" is the next block of `thinking`, "call" the next of
+ * `toolCalls`, and {text: n} the next n characters of `text` (one text
+ * block; text split by a thinking block or a call is two entries). It
+ * names every block and every character exactly once.
+ */
+export type AssistantBlockOrder = ("thinking" | "call" | { text: number })[];
+
 /** One message of the conversation. */
 export type AssistantMessage =
   | { role: "user"; text: string }
-  | { role: "assistant"; text: string; toolCalls: AssistantToolCall[]; thinking?: AssistantThinking[] }
+  | {
+      role: "assistant";
+      text: string;
+      toolCalls: AssistantToolCall[];
+      thinking?: AssistantThinking[];
+      /**
+       * Set when the blocks came in another order than thinking, text,
+       * calls: the Anthropic API wants them back as it sent them. Without
+       * it, that order is the one written.
+       */
+      order?: AssistantBlockOrder;
+    }
   | { role: "tool"; results: AssistantToolResult[] };
 
 /** What the page asks the main process to send. */
@@ -102,8 +122,9 @@ export interface AssistantStreamRequest {
 export type AssistantStopReason = "end" | "tool_calls" | "max_tokens" | "cancelled" | "other";
 
 /**
- * The stream of an answer, as the page receives it. It ends with exactly
- * one "stop" or "error" event.
+ * The stream of an answer, as the page receives it, in the order of the
+ * answer's blocks (the page keeps that order, `AssistantBlockOrder`). It
+ * ends with exactly one "stop" or "error" event.
  */
 export type AssistantStreamEvent =
   | { type: "text"; text: string }

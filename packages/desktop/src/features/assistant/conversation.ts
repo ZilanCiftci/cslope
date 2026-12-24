@@ -25,6 +25,7 @@ import {
 } from "./client";
 import { MAX_CALL_ID, TOOL_NAME } from "./protocol";
 import type {
+  AssistantBlockOrder,
   AssistantEffort,
   AssistantMessage,
   AssistantSettingsView,
@@ -192,6 +193,31 @@ export function withLatestImageOnly(all: readonly AssistantMessage[], sendImage:
   return out.reverse();
 }
 
+/**
+ * The order of an answer's blocks as streamed, for the message kept of it
+ * (issue #267): without the blocks that are not kept, pieces of text that
+ * then meet joined into one. undefined when it is the order written
+ * without one (thinking, then the text, then the calls).
+ */
+export function keptOrder(streamed: AssistantBlockOrder, keepThinking: boolean, keepCalls: boolean): AssistantBlockOrder | undefined {
+  const out: AssistantBlockOrder = [];
+  for (const entry of streamed) {
+    if (entry === "thinking" ? !keepThinking : entry === "call" ? !keepCalls : false) continue;
+    const last = out[out.length - 1];
+    if (typeof entry === "object" && typeof last === "object") last.text += entry.text;
+    else out.push(typeof entry === "object" ? { text: entry.text } : entry);
+  }
+  const rank = (entry: AssistantBlockOrder[number]) => (entry === "thinking" ? 0 : entry === "call" ? 2 : 1);
+  return out.every((entry, i) => i === 0 || rank(out[i - 1]) <= rank(entry)) ? undefined : out;
+}
+
+/** A message without its thinking blocks; its text and calls stay in their order. */
+function withoutThinking(m: AssistantMessage): AssistantMessage {
+  if (m.role !== "assistant" || !m.thinking) return m;
+  const order = m.order && keptOrder(m.order, false, true);
+  return { role: m.role, text: m.text, toolCalls: m.toolCalls, ...(order ? { order } : {}) };
+}
+
 /** The provider's messages of the conversation (not shown; kept with it). */
 let messages: AssistantMessage[] = [];
 /** Notes for the model about what the user did in the panel, sent with the next message (`entry`: the change list a note is about). */
@@ -238,7 +264,7 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
     // Thinking blocks are sent back only within the turn that made them
     // (required with its tool results): an earlier turn's blocks are tied
     // to the system prompt and tools of that turn (DECISIONS.md, #240).
-    messages = messages.map((m) => (m.role === "assistant" && m.thinking ? { role: m.role, text: m.text, toolCalls: m.toolCalls } : m));
+    messages = messages.map(withoutThinking);
     messages.push({ role: "user", text: userText });
     const tools = toolDefinitions(offered);
     const showDisplays = (details: ToolCallResult[]) => {
@@ -256,10 +282,11 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
         let entryId: string | null = null;
         const calls: AssistantToolCall[] = [];
         const thinking: AssistantThinking[] = [];
+        const order: AssistantBlockOrder = [];
         // The basic set's system prompt changes with the model on every
         // request, which would leave the blocks tied to an old one: none sent.
         const sent = withLatestImageOnly(
-          basic ? messages.map((m) => (m.role === "assistant" && m.thinking ? { role: m.role, text: m.text, toolCalls: m.toolCalls } : m)) : messages,
+          basic ? messages.map(withoutThinking) : messages,
           !!get().settings?.sendSheetImage,
         );
         const end = await transport.stream(
@@ -268,12 +295,20 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
             if (!live()) return;
             if (ev.type === "text") {
               answerText += ev.text;
+              const last = order[order.length - 1];
+              if (typeof last === "object") last.text += ev.text.length;
+              else if (ev.text) order.push({ text: ev.text.length });
               if (entryId === null) {
                 entryId = newId();
                 add({ id: entryId, kind: "assistant", text: answerText });
               } else patch(entryId, { text: answerText });
-            } else if (ev.type === "tool_call") calls.push(usableCall(ev.call));
-            else if (ev.type === "thinking") thinking.push(ev.block);
+            } else if (ev.type === "tool_call") {
+              calls.push(usableCall(ev.call));
+              order.push("call");
+            } else if (ev.type === "thinking") {
+              thinking.push(ev.block);
+              order.push("thinking");
+            }
           },
           signal,
         );
@@ -288,11 +323,14 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
         }
         const runCalls = !cancelled && end.type === "stop" && end.reason !== "max_tokens" && calls.length > 0;
         if (answerText || runCalls) {
+          const keepThinking = thinking.length > 0 && !cancelled && end.type === "stop";
+          const kept = keptOrder(order, keepThinking, runCalls);
           messages.push({
             role: "assistant",
             text: answerText,
             toolCalls: runCalls ? calls : [],
-            ...(thinking.length && !cancelled && end.type === "stop" ? { thinking } : {}),
+            ...(keepThinking ? { thinking } : {}),
+            ...(kept ? { order: kept } : {}),
           });
         }
         if (cancelled) {

@@ -15,6 +15,7 @@ use super::algorithm::{
     assert_true, cmp_num, is_ccw, locate_point_in_ring, orientation_index, Coord, Envelope,
     JtsError, JtsResult, Location,
 };
+use super::cancel::tick;
 use super::geomgraph::is_valid_ring;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -309,6 +310,7 @@ impl Graph {
                 continue;
             }
             starts.push(de);
+            tick()?;
             for e in self.find_dir_edges_in_ring(de)? {
                 self.des[e].label = curr_label;
             }
@@ -409,6 +411,7 @@ impl Graph {
         let maximal = self.find_labeled_edge_rings()?;
         // convertMaximalToMinimalEdgeRings
         for de in maximal {
+            tick()?;
             let label = self.des[de].label;
             let int_nodes = self.find_intersection_nodes(de, label)?;
             for node in int_nodes {
@@ -423,6 +426,7 @@ impl Graph {
             if self.des[de].ring.is_some() {
                 continue;
             }
+            tick()?;
             // findEdgeRing → EdgeRing.build(startDE)
             let id = rings.len();
             let mut de_list = Vec::new();
@@ -640,6 +644,7 @@ fn compare_envelope_geometries(a: &(i32, Vec<Coord>), b: &(i32, Vec<Coord>)) -> 
 pub fn polygonize(lines: &[Vec<Coord>]) -> JtsResult<(Vec<Polygon>, usize)> {
     let mut g = Graph::new();
     for l in lines {
+        tick()?;
         g.add_edge(l)?;
     }
     let dangles = g.delete_dangles();
@@ -654,6 +659,7 @@ pub fn polygonize(lines: &[Vec<Coord>]) -> JtsResult<(Vec<Polygon>, usize)> {
         match &er.ring {
             None => return Err(JtsError::Other("Cannot read properties of null".into())),
             Some(r) => {
+                tick()?;
                 if is_valid_ring(r)? {
                     valid.push(i);
                 }
@@ -680,6 +686,7 @@ pub fn polygonize(lines: &[Vec<Coord>]) -> JtsResult<(Vec<Polygon>, usize)> {
             .collect(),
     )?;
     for &h in &holes {
+        tick()?;
         let test_env = rings[h].env().expect("valid ring");
         let mut candidates = Vec::new();
         if let Some(root) = &tree {

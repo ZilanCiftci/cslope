@@ -17,12 +17,15 @@ use std::cmp::Ordering;
 pub enum JtsError {
     Runtime(String),
     Other(String),
+    /// Not a jsts error: the work was stopped from outside (`cancel`).
+    Cancelled,
 }
 
 impl JtsError {
     pub fn message(&self) -> &str {
         match self {
             JtsError::Runtime(m) | JtsError::Other(m) => m,
+            JtsError::Cancelled => "cancelled",
         }
     }
 }
