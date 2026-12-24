@@ -187,3 +187,12 @@ def test_entry_point():
     text = PYPROJECT.read_text(encoding="utf-8")
     assert '[project.scripts]\n' in text
     assert 'cslope = "cslope.cli:main"' in text
+
+
+def test_python_m_cslope_runs_the_command():
+    import subprocess
+    import sys
+
+    p = subprocess.run([sys.executable, "-m", "cslope", "info"], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    assert p.stdout.startswith("cslope " + cslope.__version__)

@@ -414,7 +414,8 @@ export type AnalysisWarningCode =
   | "shallow-cohesionless-surface"
   | "steep-entry-no-equilibrium"
   | "steep-entry-tension"
-  | "search-edge";
+  | "search-edge"
+  | "model-edge";
 
 /**
  * Something about the input or the critical surface that the factor of

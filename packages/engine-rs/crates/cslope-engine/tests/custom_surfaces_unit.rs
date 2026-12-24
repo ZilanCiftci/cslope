@@ -194,6 +194,64 @@ fn no_valid_surface_names_the_custom_planes_reasons() {
 }
 
 #[test]
+fn no_valid_surface_says_when_every_surface_failed_in_the_solver() {
+    // A block search through one point gives V-shaped surfaces, on which
+    // Morgenstern-Price does not converge here (Janbu does).
+    let mut v = json!({
+        "coordinates": [[0, 0], [0, 16], [18, 16], [38, 6], [60, 6], [60, 0]],
+        "materials": [
+            { "name": "Sand", "model": { "kind": "mohr-coulomb", "unitWeight": 18, "cohesion": 2, "frictionAngle": 33 } },
+            { "name": "Clay", "model": { "kind": "undrained", "unitWeight": 17, "undrainedShearStrength": 35 } },
+        ],
+        "materialBoundaries": [{ "coordinates": [[0, 9], [32, 9]], "materialName": "" }],
+        "regionAssignments": [
+            { "point": [5, 12], "materialName": "Sand" },
+            { "point": [30, 3], "materialName": "Clay" },
+        ],
+        "blockSearchObjects": [{ "points": [[25, 4]] }],
+    });
+    let block = |method: AnalysisMethod| AnalysisOptionsPatch {
+        method: Some(method.into()),
+        search_method: Some(cslope_engine::types::SearchMethod::Block.into()),
+        ..options()
+    };
+    let e = run_analysis(
+        &def(v.clone()),
+        &block(AnalysisMethod::MorgensternPrice),
+        &mut RunCtx::default(),
+    )
+    .unwrap_err();
+    assert!(
+        e.message.starts_with("No valid slip surface was found. ")
+            && e.message.contains(
+                "One surface was tried, and it did not reach equilibrium: the solver did not converge."
+            )
+            && e.message
+                .ends_with("or give the block search more search objects or other end angles."),
+        "{}",
+        e.message
+    );
+    assert!(run_analysis(
+        &def(v.clone()),
+        &block(AnalysisMethod::Janbu),
+        &mut RunCtx::default()
+    )
+    .is_ok());
+    // Where no surface can be drawn at all, the general advice stands.
+    v["blockSearchObjects"] = json!([{ "points": [[25, 40]] }]);
+    let e = run_analysis(
+        &def(v),
+        &block(AnalysisMethod::Janbu),
+        &mut RunCtx::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        e.message,
+        "No valid slip surface was found. Check the search limits, the geometry and the material strengths."
+    );
+}
+
+#[test]
 fn both_directions_keep_the_custom_surfaces_of_the_own_direction() {
     let d = definition(json!({ "customSearchPlanes": [{ "cx": 28, "cy": 25, "radius": 35 }] }));
     let r = run(

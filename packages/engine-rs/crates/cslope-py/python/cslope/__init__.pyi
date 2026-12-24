@@ -114,7 +114,7 @@ class AnalysisWarning(TypedDict):
     count: NotRequired[Optional[int]]
     message: str
 
-AnalysisWarningCode = Literal["dangling-boundary", "negative-effective-normal", "low-m-alpha", "bishop-non-circular", "frictional-surface-slide", "shallow-cohesionless-surface", "steep-entry-no-equilibrium", "steep-entry-tension", "search-edge"]
+AnalysisWarningCode = Literal["dangling-boundary", "negative-effective-normal", "low-m-alpha", "bishop-non-circular", "frictional-surface-slide", "shallow-cohesionless-surface", "steep-entry-no-equilibrium", "steep-entry-tension", "search-edge", "model-edge"]
 
 AngleRange = Optional[Tuple[float, float]]
 
@@ -928,6 +928,7 @@ class SearchSurface(TypedDict):
 
 class EngineError(RuntimeError): ...
 class AnalysisCancelled(EngineError): ...
+class InputWarning(UserWarning): ...
 
 class CancelToken:
     def __init__(self) -> None: ...

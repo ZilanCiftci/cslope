@@ -62,6 +62,13 @@ class InvalidDefinition(ValueError):
         super().__init__("The definition has errors:\n" + "\n".join(lines))
 
 
+class InputWarning(UserWarning):
+    """Something about a model's input that ``Model.analyse`` ran with but
+    that is worth reading: a warning of the definition's validation, or a
+    region left to the first material. To stop on them:
+    ``warnings.simplefilter("error", cslope.InputWarning)``."""
+
+
 # ── checks ───────────────────────────────────────────────────────────────
 
 

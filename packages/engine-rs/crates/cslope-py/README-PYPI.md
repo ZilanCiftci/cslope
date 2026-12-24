@@ -231,6 +231,8 @@ cslope schema [name]
 cslope info
 ```
 
+`python -m cslope ...` runs the same command.
+
 `cslope analyze site.cslp` analyzes models of a project file as the app
 runs them (the active model by default); with `--write` it saves the results
 to the project, each with the hash of its model's input, so the app shows
