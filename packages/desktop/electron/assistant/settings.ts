@@ -230,6 +230,8 @@ export type ListedModel = Omit<StoredModel, "effort">;
 
 type KeyMap = Record<string, { host: string; key: string }>;
 
+const SAVE_FAILED = "The settings could not be saved: the app's settings folder cannot be written.";
+
 export class AssistantSettingsStore {
   /** The keys while there is no key store: in memory, for this session only. */
   private sessionKeys: KeyMap | null = null;
@@ -321,8 +323,9 @@ export class AssistantSettingsStore {
       this.remove(LEGACY_KEY_FILE);
       this.sessionKeys = null;
     } else {
-      this.remove(KEYS_FILE);
-      this.remove(LEGACY_KEY_FILE);
+      // The key store cannot be read now (a locked or missing keyring at this
+      // launch): the encrypted file of an earlier launch is left as it is, for
+      // the launch that can read it again.
       this.sessionKeys = keys;
     }
   }
@@ -436,16 +439,26 @@ export class AssistantSettingsStore {
     const activeProvider = providers.find((p) => p.id === before.active?.providerId);
     const active =
       before.active && activeProvider?.models.some((m) => m.id === before.active!.model) ? before.active : firstModel(providers);
-    this.writeKeys(keys);
-    this.write({
-      version: 2,
-      providers,
-      active,
-      consentHosts,
-      sendProjectInfo: u.sendProjectInfo === true,
-      sendSheetImage: u.sendSheetImage === true,
-      basicTools: u.basicTools === true,
-    });
+    // A folder that cannot be written or a key store that refuses: an answer, not a rejected call.
+    try {
+      this.writeKeys(keys);
+      this.write({
+        version: 2,
+        providers,
+        active,
+        consentHosts,
+        sendProjectInfo: u.sendProjectInfo === true,
+        sendSheetImage: u.sendSheetImage === true,
+        basicTools: u.basicTools === true,
+      });
+    } catch {
+      try {
+        this.writeKeys(keysBefore);
+      } catch {
+        // The same fault: the settings on the disk are the ones from before.
+      }
+      return fail(SAVE_FAILED);
+    }
     return { ok: true, settings: this.view() };
   }
 
@@ -461,7 +474,11 @@ export class AssistantSettingsStore {
     const keys = { ...this.readKeys() };
     if (typeof providerId === "string" && keys[providerId]) {
       delete keys[providerId];
-      this.writeKeys(keys);
+      try {
+        this.writeKeys(keys);
+      } catch {
+        // The folder cannot be written: the view shows the key as still there.
+      }
     }
     return this.view();
   }
@@ -480,7 +497,11 @@ export class AssistantSettingsStore {
       }
       model.effort = u.effort;
     }
-    this.write({ ...s, active: { providerId: provider.id, model: model.id } });
+    try {
+      this.write({ ...s, active: { providerId: provider.id, model: model.id } });
+    } catch {
+      return fail(SAVE_FAILED);
+    }
     return { ok: true, settings: this.view() };
   }
 

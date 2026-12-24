@@ -294,6 +294,63 @@ describe("OpenAI-compatible adapter, replaying recorded streams", () => {
   });
 });
 
+describe("a tool call that did not arrive whole", () => {
+  const UNREADABLE = (host: string) => expect.objectContaining({ type: "error", message: expect.stringContaining(`${host} sent an answer cSlope could not read`) });
+  const anthropicCut = (stop: string) =>
+    [
+      `event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_fixture_01","name":"set_material","input":{}}}`,
+      `event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"name\\": \\"Cl"}}`,
+      `event: content_block_stop\ndata: {"type":"content_block_stop","index":0}`,
+      `event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"${stop}","stop_sequence":null}}`,
+      `event: message_stop\ndata: {"type":"message_stop"}`,
+      "",
+    ].join("\n\n");
+  const chunk = (delta: unknown, finish: string | null = null) =>
+    `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+  const call = (index: number | undefined, id: string, name: string, args: string) => ({
+    tool_calls: [{ ...(index === undefined ? {} : { index }), id, type: "function", function: { name, arguments: args } }],
+  });
+
+  it("Anthropic: cut off by the length limit, the call is dropped and the stop says the limit", async () => {
+    const script = scriptedFetch([{ body: anthropicCut("max_tokens") }]);
+    expect(await collect(anthropicProvider(ANTHROPIC, script.fetch))).toEqual([{ type: "stop", reason: "max_tokens" }]);
+  });
+
+  it("Anthropic: with any other stop reason it is an answer that could not be read", async () => {
+    const script = scriptedFetch([{ body: anthropicCut("tool_use") }]);
+    expect(await collect(anthropicProvider(ANTHROPIC, script.fetch))).toEqual([UNREADABLE("api.anthropic.com")]);
+  });
+
+  it("OpenAI-compatible: cut off by the length limit, the whole calls are kept and the cut one dropped", async () => {
+    const body =
+      chunk(call(0, "call_a", "run_analysis", "{}")) + chunk(call(1, "call_b", "set_material", '{"name": "Cl')) + chunk({}, "length") + "data: [DONE]\n\n";
+    const script = scriptedFetch([{ body }]);
+    expect(await collect(openAiCompatibleProvider(LOCAL, script.fetch))).toEqual([
+      { type: "tool_call", call: { id: "call_a", name: "run_analysis", input: {} } },
+      { type: "stop", reason: "max_tokens" },
+    ]);
+  });
+
+  it("OpenAI-compatible: with any other finish reason it is an answer that could not be read", async () => {
+    const body = chunk(call(0, "call_b", "set_material", '{"name": "Cl')) + chunk({}, "tool_calls") + "data: [DONE]\n\n";
+    const script = scriptedFetch([{ body }]);
+    expect(await collect(openAiCompatibleProvider(LOCAL, script.fetch))).toEqual([UNREADABLE("localhost:11434")]);
+  });
+
+  it.each<[string, number | undefined]>([
+    ["index 0 for each", 0],
+    ["no index", undefined],
+  ])("OpenAI-compatible: whole calls sent with %s are kept apart by their ids", async (_name, index) => {
+    const body =
+      chunk(call(index, "call_a", "set_material", '{"name": "Clay", "cohesion": 12.5}')) +
+      chunk(call(index, "call_b", "run_analysis", "{}")) +
+      chunk({}, "tool_calls") +
+      "data: [DONE]\n\n";
+    const script = scriptedFetch([{ body }]);
+    expect(await collect(openAiCompatibleProvider(LOCAL, script.fetch))).toEqual(withIds("call_a", "call_b").slice(2));
+  });
+});
+
 describe("errors and cancel", () => {
   it.each<[number, string]>([
     [401, "api.anthropic.com did not accept the key. Check the key in the AI assistant settings."],

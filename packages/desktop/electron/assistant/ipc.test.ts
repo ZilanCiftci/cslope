@@ -381,6 +381,21 @@ describe("the key", () => {
     setup([], safe, platform);
     expect(await invoke("assistant:getSettings")).toMatchObject({ hasKey: false, keyStorage: "session" });
   });
+
+  it("is kept on the disk through a launch where the key store cannot be read", async () => {
+    const safe = fakeSafeStorage();
+    setup([], safe);
+    await saveOne(anthropic());
+    const stored = fs.readFileSync(path.join(dir, KEY_FILE));
+    // The next launch finds no keyring: no key is shown, and saving the settings leaves the file alone.
+    setup([], fakeSafeStorage(true, "basic_text"));
+    expect(await invoke("assistant:getSettings")).toMatchObject({ hasKey: false, keyStorage: "session" });
+    await saveOne(anthropic({ id: lastId, key: undefined, models: ["fixture-model", "fixture-model-2"] }));
+    expect(fs.readFileSync(path.join(dir, KEY_FILE))).toEqual(stored);
+    // With the keyring back, the key is there.
+    setup([], safe);
+    expect(await invoke("assistant:getSettings")).toMatchObject({ hasKey: true, keyStorage: "encrypted" });
+  });
 });
 
 describe("the settings", () => {

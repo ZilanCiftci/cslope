@@ -121,8 +121,11 @@ export async function runTask(task: EvalTask, opts: RunOptions): Promise<TaskRun
     for (const prompt of task.prompts) {
       const before = useAssistantStore.getState().entries.length;
       const timer = setTimeout(() => useAssistantStore.getState().stop(), opts.timeoutMs ?? 300_000);
-      await useAssistantStore.getState().send(prompt);
-      clearTimeout(timer);
+      try {
+        await useAssistantStore.getState().send(prompt);
+      } finally {
+        clearTimeout(timer);
+      }
       const added = useAssistantStore.getState().entries.slice(before);
       answers.push(added.flatMap((e) => (e.kind === "assistant" ? [e.text] : [])).join("\n"));
       await tick();

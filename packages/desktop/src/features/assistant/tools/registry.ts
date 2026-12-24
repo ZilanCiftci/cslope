@@ -3,6 +3,7 @@
  * its schema before anything runs, and after a change the engine's
  * validation of the model, so a language model can correct itself.
  */
+import { undoableState } from "../../../store/app-store";
 import type { AssistantTool as ProtocolTool } from "../protocol";
 import { getResultsTool, runAnalysisTool } from "./analysis";
 import { BASIC_TOOLS } from "./basic";
@@ -135,7 +136,8 @@ const NO_SIGNAL: ToolContext = { signal: new AbortController().signal };
  * Not an undo step of its own: the turn runner (turn.ts) makes it one. A
  * tool that needs the user's approval (`confirm`) runs only with
  * `confirmed`, which the turn runner passes once the user said yes. A tool
- * that waits (`waits`) runs only through `callToolAsync`.
+ * that waits (`waits`) runs only through `callToolAsync`. A tool (or the
+ * validation after it) that throws is answered as a failed call.
  */
 export function callTool(
   name: string,
@@ -147,8 +149,25 @@ export function callTool(
   const tool = checkCall(name, input, tools, confirmed);
   if (!("run" in tool)) return tool;
   if (tool.waits) return { tool: name, ok: false, error: "This tool waits for its outcome; it runs only in a turn.", changes: [] };
-  return answerOf(tool, tool.run((input ?? {}) as Record<string, unknown>, store, NO_SIGNAL) as ToolOutcome, store);
+  const before = tool.mutates ? modelData(store) : "";
+  try {
+    return answerOf(tool, tool.run((input ?? {}) as Record<string, unknown>, store, NO_SIGNAL) as ToolOutcome, store);
+  } catch (err) {
+    // The turn goes on, and what the tool changed before it failed is in
+    // the turn's undo step: the change list says so.
+    const changed = tool.mutates && modelData(store) !== before;
+    return {
+      tool: name,
+      ok: false,
+      error: `${failure(err)}${changed ? " It had changed the model before it failed: read the model again." : ""}`,
+      changes: changed ? [`A change failed before it was complete (${name}); a part of it can be in the model.`] : [],
+    };
+  }
 }
+
+/** The model data the undo history keeps, to tell whether a failed tool changed it. */
+const modelData = (store: ToolStore) => JSON.stringify(undoableState(store.getState()));
+const failure = (err: unknown) => `The tool failed: ${err instanceof Error ? err.message : String(err)}`;
 
 /** Calls one tool as `callTool` does, and waits for a tool that waits. */
 export async function callToolAsync(
@@ -164,6 +183,6 @@ export async function callToolAsync(
   try {
     return answerOf(tool, await tool.run((input ?? {}) as Record<string, unknown>, store, context), store);
   } catch (err) {
-    return { tool: name, ok: false, error: `The tool failed: ${err instanceof Error ? err.message : String(err)}`, changes: [] };
+    return { tool: name, ok: false, error: failure(err), changes: [] };
   }
 }

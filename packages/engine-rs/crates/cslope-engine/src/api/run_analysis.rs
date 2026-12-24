@@ -272,13 +272,18 @@ fn custom_surfaces_message(slope: &Slope) -> String {
 /// exit range (the app's sentence, `limitsDirectionMessage`), or the ground
 /// is higher at the end the model slides towards. Left and right are in
 /// model space.
-fn direction_message(slope: &Slope) -> Option<String> {
+fn direction_words(slope: &Slope) -> (&'static str, &'static str, &'static str) {
     // canonical space slides left to right
-    let (towards, from, sliding) = if slope.mirrored() {
+    if slope.mirrored() {
         ("left", "right", "right to left")
     } else {
         ("right", "left", "left to right")
-    };
+    }
+}
+
+/// The search limits are drawn for the other sliding direction.
+fn limits_direction_message(slope: &Slope) -> Option<String> {
+    let (towards, _, sliding) = direction_words(slope);
     let [entry_left_x, entry_right_x, exit_left_x, exit_right_x] = slope.limits();
     let entry_min = js::math::min(entry_left_x, entry_right_x);
     let exit_max = js::math::max(exit_left_x, exit_right_x);
@@ -287,6 +292,13 @@ fn direction_message(slope: &Slope) -> Option<String> {
             "The entry range lies {towards} of the exit range, but the sliding direction is {sliding}."
         ));
     }
+    None
+}
+
+/// The ground rises in the sliding direction: a guess (a hillside behind a
+/// ditch also does), so it is said only when no other cause is known.
+fn ground_direction_message(slope: &Slope) -> Option<String> {
+    let (towards, from, sliding) = direction_words(slope);
     let ground = slope.surface_line_xy()?;
     let n = ground.x.len();
     if n < 2 {
@@ -358,9 +370,10 @@ pub fn analysis_result(
         });
         return Err(crate::error::EngineError::new(format!(
             "No valid slip surface was found. {}{}",
-            direction_message(slope)
+            limits_direction_message(slope)
                 .or(steep)
                 .or(not_converged)
+                .or_else(|| ground_direction_message(slope))
                 .unwrap_or_else(|| {
                     "Check the search limits, the geometry and the material strengths.".to_string()
                 }),

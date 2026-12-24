@@ -404,6 +404,10 @@ def _cmd_plot(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         return EXIT_INVALID
     except ValueError as e:
         raise _Invalid([{"path": "", "message": "Model {!r}: {}".format(model.name, e)}]) from None
+    except (TimeoutError, MemoryError, RuntimeError) as e:
+        # the drawing itself: its time or memory limit, or a fault in it (TimeoutError is an OSError)
+        err.write("The sheet could not be drawn: {}\n".format(e))
+        return EXIT_ANALYSIS
     except OSError as e:
         raise _Invalid([{"path": "", "message": "Cannot write {}: {}".format(output, e.strerror or e)}]) from None
     out.write("{}\t{}\n".format(output, model.name))

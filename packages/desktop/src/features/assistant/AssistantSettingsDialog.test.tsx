@@ -100,6 +100,15 @@ async function open() {
   return onClose;
 }
 
+/**
+ * The dialog's button with this text. The frame's own close button (an ×)
+ * is named "Close" too, by its label: it has no text.
+ */
+const textButton = (text: string) =>
+  within(screen.getByRole("dialog", { name: "AI assistant" }))
+    .getAllByRole("button", { name: text })
+    .find((b) => b.textContent === text);
+
 const lastSave = () => bridge.assistantSaveSettings.mock.calls.at(-1)![0];
 
 describe("AI assistant settings", () => {
@@ -188,8 +197,7 @@ describe("AI assistant settings", () => {
     expect(await screen.findByRole("checkbox", { name: "local-a" })).not.toBeChecked();
     expect(bridge.assistantSaveSettings).toHaveBeenCalledTimes(1);
     // The settings are saved now: the button no longer offers to cancel them.
-    // (the frame's own close button has no text)
-    expect(screen.getByText("Close")).toHaveClass("btn");
+    expect(textButton("Close")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
     expect(bridge.assistantFetchModels).toHaveBeenCalledWith("p2");
     await user.click(screen.getByRole("checkbox", { name: "local-b" }));
@@ -246,6 +254,33 @@ describe("AI assistant settings", () => {
     expect(confirm).toHaveBeenCalledWith("Remove the key for api.anthropic.com?");
     expect(await screen.findByText("No key is set.")).toBeInTheDocument();
     expect(bridge.assistantRemoveKey).toHaveBeenCalledWith("p1");
+  });
+
+  it("offers Close, not Cancel, once a key was removed: that took effect at once", async () => {
+    settings = { ...EMPTY, providers: [ANTHROPIC], activeProviderId: "p1" };
+    await open();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remove key" }));
+    expect(await screen.findByText("No key is set.")).toBeInTheDocument();
+    expect(textButton("Close")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+  });
+
+  it("removes no key while an answer runs, and asks nothing", async () => {
+    settings = { ...EMPTY, providers: [ANTHROPIC], activeProviderId: "p1" };
+    await open();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    useAssistantStore.setState({ running: true });
+    try {
+      await userEvent.click(screen.getByRole("button", { name: "Remove key" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Wait until the assistant's answer is complete, then remove the key.");
+      expect(confirm).not.toHaveBeenCalled();
+      expect(bridge.assistantRemoveKey).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    } finally {
+      useAssistantStore.setState({ running: false });
+    }
   });
 
   it("says in one sentence when the key is kept for the session only", async () => {

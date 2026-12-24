@@ -15,10 +15,12 @@ import { answer, installScriptedBridge, READY_SETTINGS, removeScriptedBridge, ty
 import { installEngineWorker } from "./tools/engine-worker";
 import { pastSteps, quickSearch, store, syntheticSlope } from "./tools/test-helpers";
 
-const sheet = vi.hoisted(() => ({ png: "data:image/png;base64,iVBORw0KGgo=", saved: [] as string[] }));
+const sheet = vi.hoisted(() => ({ png: "data:image/png;base64,iVBORw0KGgo=", saved: [] as string[], drawn: true, asked: 0 }));
 vi.mock("../export/paper-png", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../export/paper-png")>()),
   paperPngDataUrl: vi.fn(() => sheet.png),
+  // (no result canvas in the test: whether it has drawn the sheet is set here)
+  paperIsDrawn: vi.fn(() => (sheet.asked++, sheet.drawn)),
 }));
 vi.mock("../pdf/pdf-export", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../pdf/pdf-export")>()),
@@ -63,6 +65,8 @@ beforeEach(() => {
   quickSearch();
   worker = installEngineWorker();
   sheet.saved = [];
+  sheet.drawn = true;
+  sheet.asked = 0;
   useAssistantStore.getState().clear();
   useAssistantStore.setState({ open: false, settings: null });
 });
@@ -113,13 +117,20 @@ describe("the assistant and the analysis", () => {
     expect(requests[0].system).toMatch(/Never state a factor of safety F/);
   });
 
-  it("shows the run's error from the app, in red", async () => {
+  it("says that the run failed, without a result, and gives the model the engine's reason", async () => {
     worker.control.fail = "No valid slip surface was found. Check the search limits.";
-    await openPanel([answer("", [call("run_analysis")]), answer("The run failed.")]);
+    const { requests } = await openPanel([answer("", [call("run_analysis")]), answer("The run failed.")]);
     await say("Run it");
     await turnEnded();
     expect(screen.getByRole("alert")).toHaveTextContent(/^Analysis failed\.$/);
     expect(screen.queryByRole("region", { name: "Result" })).toBeNull();
+    // The whole sentence is the banner's; the model gets it with the call's answer.
+    expect(store().errorMessage).toBe("No valid slip surface was found. Check the search limits.");
+    expect(JSON.parse(toolResults(requests[1])[0].content)).toEqual({
+      ok: false,
+      error: "The analysis failed: No valid slip surface was found. Check the search limits.",
+      changes: [],
+    });
   });
 
   it("lists an option it changed in the change list, as a step Undo takes back", async () => {
@@ -179,6 +190,21 @@ describe("the assistant and the analysis", () => {
     await turnEnded();
     expect(sheet.saved).toHaveLength(1);
     expect(within(question).getByText("Allowed.")).toBeInTheDocument();
+  });
+
+  it("exports the PDF only once the result view has drawn the sheet", async () => {
+    await openPanel([answer("", [call("run_analysis"), call("export_pdf")]), answer("Exported.")]);
+    await say("Run and export the PDF");
+    const question = await screen.findByRole("region", { name: /as a PDF\?$/ }, { timeout: 10_000 });
+    sheet.drawn = false;
+    sheet.asked = 0;
+    await userEvent.setup().click(within(question).getByRole("button", { name: "Export" }));
+    // Frame after frame, the sheet is not there yet: nothing is saved.
+    await waitFor(() => expect(sheet.asked).toBeGreaterThan(3));
+    expect(sheet.saved).toEqual([]);
+    sheet.drawn = true;
+    await turnEnded();
+    expect(sheet.saved).toHaveLength(1);
   });
 
   it("exports nothing when the user declines", async () => {

@@ -29,4 +29,5 @@ const result = spawnSync("npx", ["vitest", "run", "--config", "tools/assistant-e
   env: { ...process.env, ...flags },
   shell: process.platform === "win32",
 });
+if (result.error) console.error(`The tests could not be started: ${result.error.message}`);
 process.exit(result.status ?? 1);

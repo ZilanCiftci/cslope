@@ -131,7 +131,7 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
   const [selected, setSelected] = useState(0);
   const [busy, setBusy] = useState(false);
   const [fetching, setFetching] = useState(false);
-  /** Fetching a list saved the settings first: there is nothing left to cancel, only to close. */
+  /** Fetching a list saved the settings first, and removing a key takes effect at once: there is nothing left to cancel, only to close. */
   const [savedByFetch, setSavedByFetch] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ids = useId();
@@ -266,9 +266,18 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
   };
 
   const removeKey = async () => {
-    if (!savedProvider?.host || !window.confirm(`Remove the key for ${savedProvider.host}?`)) return;
+    if (!savedProvider?.host) return;
+    // A running turn's next request would be sent without the key.
+    if (useAssistantStore.getState().running) {
+      setError("Wait until the assistant's answer is complete, then remove the key.");
+      return;
+    }
+    if (!window.confirm(`Remove the key for ${savedProvider.host}?`)) return;
+    setError(null);
     try {
       setSaved(await assistantTransport().removeKey(savedProvider.id));
+      // The key is removed now, whatever is done with the rest: the button no longer offers to cancel.
+      setSavedByFetch(true);
     } catch (err) {
       setError(`Unable to remove the key: ${err instanceof Error ? err.message : String(err)}`);
     }

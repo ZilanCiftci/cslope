@@ -9,13 +9,18 @@ import { call, callAsync, freshModel, modelSnapshot, pastSteps, quickSearch, sto
 import { installEngineWorker } from "./engine-worker";
 import { callTool, callToolAsync, toolSet } from "./registry";
 import { paperPngDataUrl } from "../../export/paper-png";
+import { renderVectorPdf } from "../../pdf/pdf-export";
+import { runTurn } from "./turn";
+import type { AssistantTool } from "./types";
 
 // The sheet is drawn by the result view's canvas, and the PDF saved as a
 // download; neither exists in a test, so both are stand-ins here.
-const sheet = vi.hoisted(() => ({ png: null as string | null, saved: [] as string[] }));
+const sheet = vi.hoisted(() => ({ png: null as string | null, saved: [] as string[], framesUntilDrawn: 0 }));
 vi.mock("../../export/paper-png", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../export/paper-png")>()),
   paperPngDataUrl: vi.fn(() => sheet.png),
+  // (whether the result view has drawn the sheet: after `framesUntilDrawn` more looks)
+  paperIsDrawn: vi.fn(() => sheet.framesUntilDrawn-- <= 0),
 }));
 vi.mock("../../pdf/pdf-export", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../pdf/pdf-export")>();
@@ -63,6 +68,32 @@ describe("the registry", () => {
     expect(r.inputIssues?.map((i) => i.path)).toEqual(["/index", "/extra"]);
     expect(r.validation).toBeUndefined();
     expect(modelSnapshot()).toBe(before);
+  });
+});
+
+describe("a tool that throws", () => {
+  const failing = (change: boolean): AssistantTool => ({
+    name: "fail",
+    description: "Test only.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    mutates: true,
+    run: (_input, s) => {
+      if (change) s.getState().setOptions({ slices: 41 });
+      throw new Error("boom");
+    },
+  });
+
+  it("is answered as a failed call, as a tool that waits is", () => {
+    const r = callTool("fail", {}, useAppStore, [failing(false)]);
+    expect(r).toEqual({ tool: "fail", ok: false, error: "The tool failed: boom", changes: [] });
+  });
+
+  it("says so in the changes when it had changed the model before it failed", () => {
+    const r = callTool("fail", {}, useAppStore, [failing(true)]);
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe("The tool failed: boom It had changed the model before it failed: read the model again.");
+    expect(r.changes).toEqual(["A change failed before it was complete (fail); a part of it can be in the model."]);
+    expect(store().options.slices).toBe(41);
   });
 });
 
@@ -185,6 +216,37 @@ describe(tool("edit_material"), () => {
   });
 });
 
+describe("the parameter expressions of a material", () => {
+  const first = () => store().materials[0];
+  const model = () => first().model as unknown as { cohesion: number; frictionAngle: number };
+  beforeEach(() => {
+    store().updateMaterial(first().id, { modelExpressions: { cohesion: "c0", frictionAngle: "phi0" } });
+    useAppStore.temporal.getState().clear();
+  });
+
+  it("keeps the expression of a field given with the value it has, and names the one a new value replaces", () => {
+    const { cohesion, frictionAngle } = model();
+    const r = call("edit_material", { action: "update", id: first().id, model: { cohesion, frictionAngle: frictionAngle + 1 } });
+    expect(r.changes).toEqual([`Changed material "${first().name}": friction angle from ${frictionAngle} to ${frictionAngle + 1} (replacing the expression "phi0").`]);
+    expect(first().modelExpressions).toEqual({ cohesion: "c0" });
+  });
+
+  it("changes nothing, and makes no undo step, when every value given is the one it has", () => {
+    const before = modelSnapshot();
+    const { cohesion, frictionAngle } = model();
+    const r = runTurn([{ id: "c1", name: "edit_material", input: { action: "update", id: first().id, model: { cohesion, frictionAngle } } }]);
+    expect(r.details[0]).toMatchObject({ ok: true, changes: [] });
+    expect(modelSnapshot()).toBe(before);
+    expect(pastSteps()).toBe(0);
+  });
+
+  it("says that a new kind of model replaces the expressions", () => {
+    const r = call("edit_material", { action: "update", id: first().id, model: { kind: "undrained", undrainedShearStrength: 40 } });
+    expect(r.changes[0]).toContain("model from Mohr-Coulomb to Undrained (replacing its expressions)");
+    expect(first().modelExpressions).toEqual({});
+  });
+});
+
 describe(tool("edit_interior_boundaries"), () => {
   it("adds, assigns, updates and removes a boundary", () => {
     const clay = (call("edit_material", { action: "add", name: "Clay", model: { kind: "undrained", undrainedShearStrength: 30 } }).data as { id: string }).id;
@@ -258,6 +320,47 @@ describe(tool("edit_loads"), () => {
     const before = modelSnapshot();
     expect(call("edit_loads", { kind: "line", action: "add", x1: 3 }).ok).toBe(false);
     expect(modelSnapshot()).toBe(before);
+  });
+});
+
+describe("the parameter expressions of a load", () => {
+  const update = (kind: "distributed" | "line", id: string, fields: object) => ({ id: `c${Math.random()}`, name: "edit_loads", input: { kind, action: "update", id, ...fields } });
+
+  it("keeps the expression of a field given with the value it has, and names the one a new value replaces", () => {
+    call("edit_loads", { kind: "distributed", action: "add", magnitude: 20, x1: 5, x2: 15 });
+    const id = store().udls[0].id;
+    store().updateUdl(id, { expressions: { magnitude: "q0", x1: "a" } });
+    const r = call("edit_loads", { kind: "distributed", action: "update", id, magnitude: 25, x1: 5 });
+    expect(r.changes).toEqual(['Changed distributed load 1: q (kPa) from 20 to 25 (replacing the expression "q0").']);
+    expect(store().udls[0]).toMatchObject({ magnitude: 25, x1: 5, expressions: { x1: "a" } });
+    expect(store().udls[0].expressions).toEqual({ x1: "a" });
+  });
+
+  it("changes nothing, and makes no undo step, when every value given is the one the load has", () => {
+    call("edit_loads", { kind: "distributed", action: "add", magnitude: 20, x1: 5, x2: 15 });
+    call("edit_loads", { kind: "line", action: "add", magnitude: 40, x: 10 });
+    const udl = store().udls[0].id;
+    const line = store().lineLoads[0].id;
+    store().updateUdl(udl, { expressions: { magnitude: "q0" } });
+    store().updateLineLoad(line, { expressions: { magnitude: "p0", x: "b" } });
+    useAppStore.temporal.getState().clear();
+    const before = modelSnapshot();
+    const r = runTurn([update("distributed", udl, { magnitude: 20, x1: 5, x2: 15 }), update("line", line, { magnitude: 40, x: 10, y: null })]);
+    expect(r.details).toMatchObject([{ ok: true, changes: [] }, { ok: true, changes: [] }]);
+    expect(modelSnapshot()).toBe(before);
+    expect(store().udls[0].expressions).toEqual({ magnitude: "q0" });
+    expect(store().lineLoads[0].expressions).toEqual({ magnitude: "p0", x: "b" });
+    expect(pastSteps()).toBe(0);
+    expect(r.turn.hasStep).toBe(false);
+  });
+
+  it("names the replaced expression of a line load too", () => {
+    call("edit_loads", { kind: "line", action: "add", magnitude: 40, x: 10 });
+    const id = store().lineLoads[0].id;
+    store().updateLineLoad(id, { expressions: { magnitude: "p0", x: "b" } });
+    const r = call("edit_loads", { kind: "line", action: "update", id, magnitude: 40, x: 12 });
+    expect(r.changes).toEqual(['Changed line load 1: x (m) from 10 to 12 (replacing the expression "b").']);
+    expect(store().lineLoads[0].expressions).toEqual({ magnitude: "p0" });
   });
 });
 
@@ -457,6 +560,7 @@ describe("the analysis tools", () => {
     quickSearch();
     sheet.png = null;
     sheet.saved = [];
+    sheet.framesUntilDrawn = 0;
   });
   afterEach(() => {
     store().cancelAnalysis();
@@ -512,6 +616,56 @@ describe("the analysis tools", () => {
       // An edit drops the result.
       call("set_analysis_options", { slices: 40 });
       expect(call("get_results").ok).toBe(false);
+    });
+  });
+
+  describe("a run the tools must not take for their own", () => {
+    it("run_analysis is refused while Run all is going on, and starts no run", async () => {
+      worker.control.hold = true;
+      void store().runAllAnalyses();
+      await vi.waitFor(() => expect(store().runAll?.running).toBe(true));
+      const runs = worker.control.runs;
+      const r = await callAsync("run_analysis");
+      expect(r).toMatchObject({ ok: false, error: "Run all is going on; wait until it has ended, then run the analysis." });
+      expect(r.display).toBeUndefined();
+      expect(worker.control.runs).toBe(runs);
+      expect(store().runAll?.running).toBe(true);
+    });
+
+    it("run_analysis reports no result when another model became active while it waited", async () => {
+      // Model B has a result of its own; the run of model A never ends.
+      store().addModel("Model B");
+      await callAsync("run_analysis");
+      const b = store().activeModelId;
+      expect(store().result).not.toBeNull();
+      store().switchModel(store().models.find((m) => m.id !== b)!.id);
+      worker.control.hold = true;
+      const running = callAsync("run_analysis");
+      expect(store().runState).toBe("running");
+      store().switchModel(b);
+      const r = await running;
+      expect(r).toMatchObject({ ok: false, error: "Another model became active while the analysis ran." });
+      expect(r.data).toBeUndefined();
+      expect(r.display).toBeUndefined();
+    });
+
+    it("get_results gives no result while a run is going on", async () => {
+      await callAsync("run_analysis");
+      worker.control.hold = true;
+      store().runAnalysis();
+      expect(store().runState).toBe("running");
+      const r = call("get_results");
+      expect(r).toMatchObject({ ok: false, error: "The analysis is running; call run_analysis to wait for its result." });
+      expect(r.data).toBeUndefined();
+    });
+
+    it("get_results gives the error of a failed run", async () => {
+      await callAsync("run_analysis");
+      worker.control.fail = "No valid slip surface was found.";
+      await callAsync("run_analysis");
+      const r = call("get_results");
+      expect(r).toMatchObject({ ok: false, error: "The last analysis failed: No valid slip surface was found." });
+      expect(r.data).toBeUndefined();
     });
   });
 
@@ -614,6 +768,28 @@ describe("the analysis tools", () => {
     it("asks nothing without a result", () => {
       const tool = ASSISTANT_TOOLS.find((t) => t.name === "export_pdf")!;
       expect(tool.confirmation!({}, useAppStore)).toMatchObject({ ok: false });
+    });
+
+    it("reads the sheet only once the result view has drawn it, as the image does", async () => {
+      await callAsync("run_analysis");
+      store().setMode("edit");
+      sheet.framesUntilDrawn = 4;
+      vi.mocked(renderVectorPdf).mockClear();
+      const exporting = callAsync("export_pdf", {}, true);
+      // The result view is shown, and nothing is built from it before it has drawn.
+      await vi.waitFor(() => expect(store().mode).toBe("result"));
+      expect(renderVectorPdf).not.toHaveBeenCalled();
+      expect((await exporting).ok).toBe(true);
+      expect(sheet.framesUntilDrawn).toBeLessThan(0);
+      expect(sheet.saved).toHaveLength(1);
+    });
+
+    it("exports nothing when the sheet is not drawn in time", async () => {
+      await callAsync("run_analysis");
+      sheet.framesUntilDrawn = Infinity;
+      const r = await callAsync("export_pdf", {}, true);
+      expect(r).toMatchObject({ ok: false, error: "The sheet could not be drawn; try again in the result view." });
+      expect(sheet.saved).toEqual([]);
     });
   });
 });

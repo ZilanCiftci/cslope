@@ -27,6 +27,15 @@ export function setPaperDrawSource(source: DrawSource): () => void {
   };
 }
 
+/**
+ * Whether the result view has drawn its sheet with a result: what an export
+ * reads from the screen (the sheet's plot frame, the view's scale) is there.
+ */
+export function paperIsDrawn(): boolean {
+  const args = drawSource?.();
+  return !!args?.result && args.w > 0 && args.h > 0 && useAppStore.getState().resultViewScale > 0;
+}
+
 /** Light-theme paper colours for the export, white paper and no shadow. */
 const EXPORT_CSS_OVERRIDES: Record<string, string> = {
   "--color-canvas-paper": "#ffffff",

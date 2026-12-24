@@ -209,7 +209,10 @@ export function AssistantPanel({ onCollapse }: { onCollapse: () => void }) {
     if (!ready.ok || running || !draft.trim()) return;
     const text = draft;
     setDraft("");
-    void send(text);
+    // Not taken (the settings read again no longer allow sending): the message stays in the box, under the reason.
+    void send(text).then((sent) => {
+      if (!sent) setDraft((now) => now || text);
+    });
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
