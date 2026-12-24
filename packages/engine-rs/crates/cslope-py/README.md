@@ -151,6 +151,7 @@ m = p.model("Section A")
 print(m.result.fos, m.result_is_current)       # the saved result, without a run
 m.material("Clay").su = 35                      # now out of date
 r = m.analyse(threads=4)                        # run as the app runs it; kept on the model
+                                                # (warnings of the input: cslope.InputWarning)
 print(r.fos, r.fos_label, r.critical_surface["text"])
 r.to_csv("section-a-slices.csv")                # the app's slice table
 p.save()                                        # the app shows the new result as current

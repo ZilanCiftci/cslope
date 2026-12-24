@@ -68,7 +68,7 @@ d.options.slices = 30
 d.save("slope.json")                         # validates, then writes
 ```
 
-- `assign` every region; a region without an assignment is an error.
+- `assign` every region; a region without an assignment is an error. (`cslope.Model` gives it the first material, as the app does, and `analyse()` says so with a `cslope.InputWarning`; read the warnings.)
 - Give `gamma_sat` for every material that can be below the piezometric line.
 - `free_water=True` lets water above the ground (a lake, a ditch) act on the slope; `False` cuts the line at the ground.
 - `d.options` has fixed attributes (`method`, `slices`, `iterations`, `refined_iterations`, `composite_surfaces`, `search_method`, `interslice_function`, `tolerance`, `min_slip_depth`, `tension_crack_depth`, `seismic_horizontal`, `seismic_vertical`, `both_directions`, `partial_factors`). A misspelt one is an `AttributeError`, never a silent default. Its defaults are the app's for a new model.

@@ -113,12 +113,12 @@ pub fn steep_entry_tension_message(slope: &Slope, plane: &SearchPlane, n: usize)
         return None;
     }
     let slices = if n == 1 {
-        "a slice".to_string()
+        "a slice on its steep part relies".to_string()
     } else {
-        format!("{n} slices")
+        format!("{n} slices on its steep part rely")
     };
     Some(format!(
-        "The surface enters the slope at {}° and {slices} on its steep part rely on tension at the base (N′ < 0 or a low m_α), which soil cannot take; the factor of safety is then unreliable (higher or lower than with the steep part cut off). A tension crack cutting off the steep part (Options › Crack at base angle, for example 60–70°) removes it.",
+        "The surface enters the slope at {}° and {slices} on tension at the base (N′ < 0 or a low m_α), which soil cannot take; the factor of safety is then unreliable (higher or lower than with the steep part cut off). A tension crack cutting off the steep part (Options › Crack at base angle, for example 60–70°) removes it.",
         js::num::to_fixed(angle, 0)
     ))
 }
@@ -253,6 +253,71 @@ pub fn search_edge_message(slope: &Slope, crit: &SearchPlane) -> Option<String> 
     ))
 }
 
+/// The critical surface enters or exits at an end of the ground surface,
+/// the model's edge: the mechanism may reach further than the model does,
+/// and a wider model can then have a lower factor of safety. The search
+/// limits cannot be widened there (search_edge_message leaves these ends
+/// out), the model can. Left and right are in model space. None when it
+/// does not apply; not for custom surfaces, as search_edge_message.
+pub fn model_edge_message(slope: &Slope, crit: &SearchPlane) -> Option<String> {
+    if slope.custom_planes_only() || crit.custom_plane.is_some() {
+        return None;
+    }
+    let ground = slope.surface_line_xy()?;
+    if ground.x.len() < 2 {
+        return None;
+    }
+    let key = plane_key(crit);
+    if slope
+        .individual_planes()
+        .iter()
+        .any(|p| plane_key(p) == key)
+    {
+        return None;
+    }
+    let x0 = js::math::min_of(&ground.x);
+    let x1 = js::math::max_of(&ground.x);
+    let tol = SEARCH_EDGE_TOLERANCE * (x1 - x0);
+    if !(tol > 0.0) {
+        return None;
+    }
+    // (canonical left/right to model space)
+    let side = |left: bool| {
+        if left != slope.mirrored() {
+            "left"
+        } else {
+            "right"
+        }
+    };
+    let mut parts: Vec<String> = Vec::new();
+    let mut sides: Vec<&str> = Vec::new();
+    for (what, x) in [("enters", crit.lc[0]), ("exits", crit.rc[0])] {
+        let left = if (x - x0).abs() <= tol {
+            true
+        } else if (x - x1).abs() <= tol {
+            false
+        } else {
+            continue;
+        };
+        parts.push(format!("{what} at the {} edge", side(left)));
+        if !sides.contains(&side(left)) {
+            sides.push(side(left));
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let extend = if sides.len() == 1 {
+        format!("to the {}", sides[0])
+    } else {
+        "on both sides".to_string()
+    };
+    Some(format!(
+        "The critical surface {} of the model, where the ground ends; a wider model may have a lower factor of safety. Extend the model {extend} and run again.",
+        parts.join(" and ")
+    ))
+}
+
 /// The block search's part of search_edge_message: a block surface as drawn
 /// (not optimised) with an end segment at an end of its angle range (not 0°
 /// or 90°), or a base point at an end of a search object that is a line,
@@ -371,6 +436,9 @@ fn block_edge_parts(
 /// - "search-edge": the critical surface lies on the edge of the search
 ///   space, at an end of a search range that could be widened
 ///   (search_edge_message): the minimum may lie outside.
+/// - "model-edge": the critical surface enters or exits at an end of the
+///   ground surface, the model's edge (model_edge_message): a wider model
+///   may have a lower factor.
 ///
 /// Only the critical surface is checked (all surfaces when none solved).
 /// `effective_normals` are its base N′ when the caller already has them
@@ -473,6 +541,9 @@ pub fn analysis_warnings(
     }
     if let Some(m) = crit.and_then(|c| search_edge_message(slope, c)) {
         warnings.push(warn(AnalysisWarningCode::SearchEdge, m));
+    }
+    if let Some(m) = crit.and_then(|c| model_edge_message(slope, c)) {
+        warnings.push(warn(AnalysisWarningCode::ModelEdge, m));
     }
     let Some(crit) = crit else {
         return Ok(warnings);

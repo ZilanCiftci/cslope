@@ -55,7 +55,8 @@
         "shallow-cohesionless-surface",
         "steep-entry-no-equilibrium",
         "steep-entry-tension",
-        "search-edge"
+        "search-edge",
+        "model-edge"
       ],
       "type": "string"
     },

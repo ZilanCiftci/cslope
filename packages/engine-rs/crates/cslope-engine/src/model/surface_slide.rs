@@ -223,6 +223,10 @@ pub fn frictional_surface_slide(slope: &Slope, sliding_only: bool) -> Result<Opt
 /// safety `f`.
 pub fn surface_slide_message(s: &SurfaceSlide, f: f64) -> String {
     let fx = |v: f64| js::num::to_fixed(v, 2);
+    // as many decimals as it takes to tell the two factors apart (three, at most six)
+    let decimals = (3..=6)
+        .find(|&d| js::num::to_fixed(s.factor_of_safety, d) != js::num::to_fixed(f, d))
+        .unwrap_or(6);
     format!(
         "The ground surface from ({}, {}) to ({}, {}) in {} (c′ = 0, {}φ′ = {}°) is inclined at {}°: a shallow slide parallel to it has F = tan φ′/tan β = {}, below {}. The analysis cannot represent so thin a slide; the slope face governs.",
         fx(s.x1),
@@ -233,7 +237,7 @@ pub fn surface_slide_message(s: &SurfaceSlide, f: f64) -> String {
         if s.design { "design " } else { "" },
         js::num::to_fixed(s.friction_angle, 1),
         js::num::to_fixed(s.inclination, 1),
-        js::num::to_fixed(s.factor_of_safety, 3),
-        js::num::to_fixed(f, 3),
+        js::num::to_fixed(s.factor_of_safety, decimals),
+        js::num::to_fixed(f, decimals),
     )
 }

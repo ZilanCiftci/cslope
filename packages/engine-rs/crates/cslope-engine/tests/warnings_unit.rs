@@ -13,7 +13,8 @@ use cslope_engine::model::build_slope::build_slope;
 use cslope_engine::model::canonical::to_canonical_slope_definition;
 use cslope_engine::model::geometry_ops::polygonize_regions_detailed;
 use cslope_engine::model::result_warnings::{
-    analysis_warnings, entry_inclination, shallow_cohesionless_message, M_ALPHA_WARNING_LIMIT,
+    analysis_warnings, entry_inclination, shallow_cohesionless_message,
+    steep_entry_tension_message, M_ALPHA_WARNING_LIMIT,
 };
 use cslope_engine::model::slope::{AnalysisOptionsPatch, SearchPlane, Slope};
 use cslope_engine::model::solvers::{analyse_slope, solved_effective_normals};
@@ -796,4 +797,92 @@ fn warns_when_a_block_surface_is_on_the_edge_of_its_angle_range() {
     );
     let wide = block(json!({ "searchMethod": "block", "blockActiveAngle": [30, 80] }));
     assert!(!wide.is_some_and(|w| w.contains("angle")));
+}
+
+// ── model-edge ─────────────────────────────────────────────────
+
+/// A clay slope (φ = 0) whose crest is `crest` m wide: the deep critical
+/// circle reaches back to the model's edge when the crest is narrow.
+fn narrow_def(orientation: &str, crest: f64) -> Value {
+    let w = crest + 40.0;
+    let mut coordinates = vec![
+        [0.0, 0.0],
+        [0.0, 20.0],
+        [crest, 20.0],
+        [crest + 20.0, 10.0],
+        [w, 10.0],
+        [w, 0.0],
+    ];
+    if orientation == "rtl" {
+        for p in &mut coordinates {
+            p[0] = w - p[0];
+        }
+        coordinates.reverse();
+    }
+    json!({
+        "orientation": orientation,
+        "coordinates": coordinates,
+        "materials": [{ "name": "Clay", "model": { "kind": "undrained", "unitWeight": 17.0, "undrainedShearStrength": 30.0 } }],
+        "materialBoundaries": [],
+    })
+}
+
+fn model_edge(def: Value) -> Option<String> {
+    let (fos, slope) = run_verification(def, "Bishop", json!({}));
+    assert!(fos.is_some());
+    find(&slope, AnalysisWarningCode::ModelEdge).map(|w| w.message)
+}
+
+#[test]
+fn warns_when_the_critical_surface_enters_at_the_models_edge() {
+    assert_eq!(
+        model_edge(narrow_def("ltr", 15.0)).as_deref(),
+        Some("The critical surface enters at the left edge of the model, where the ground ends; a wider model may have a lower factor of safety. Extend the model to the left and run again.")
+    );
+    // the same slope sliding to the left: the edge is the right one
+    let m = model_edge(narrow_def("rtl", 15.0)).expect("a warning");
+    assert!(
+        m.contains("enters at the right edge")
+            && m.ends_with("Extend the model to the right and run again."),
+        "{m}"
+    );
+    // (the search limits cannot be widened there: no search-edge warning)
+    let (_, slope) = run_verification(narrow_def("ltr", 15.0), "Bishop", json!({}));
+    assert!(find(&slope, AnalysisWarningCode::SearchEdge).is_none());
+}
+
+#[test]
+fn no_model_edge_warning_in_a_model_wide_enough_or_for_custom_surfaces() {
+    assert_eq!(model_edge(narrow_def("ltr", 60.0)), None);
+    // a circle from the edge, analysed alone
+    let mut d = narrow_def("ltr", 15.0);
+    d["customSearchPlanes"] = json!([{ "cx": 25.84, "cy": 26.69, "radius": 26.69 }]);
+    d["customPlanesOnly"] = json!(true);
+    assert_eq!(model_edge(d), None);
+}
+
+#[test]
+fn the_slide_message_shows_the_decimals_that_tell_the_factors_apart() {
+    let s = slide(&slide_slope(0.0, 30.0, json!({}))).unwrap();
+    // tan 30° / tan β = 1.1547; an analysis at 1.1548 reads the same at three decimals
+    let m = surface_slide_message(&s, 1.1548);
+    assert!(m.contains("= 1.1547, below 1.1548."), "{m}");
+    let m = surface_slide_message(&s, 1.3);
+    assert!(m.contains("= 1.155, below 1.300."), "{m}");
+}
+
+#[test]
+fn the_steep_entry_message_counts_its_slices_in_words_that_agree() {
+    let (_, slope) = run_verification(steep_def(), "Bishop", json!({}));
+    let crit = slope.search().iter().find(|p| p.fos.is_some()).unwrap();
+    let one = steep_entry_tension_message(&slope, crit, 1).unwrap();
+    assert!(
+        one.contains("and a slice on its steep part relies on tension"),
+        "{one}"
+    );
+    let three = steep_entry_tension_message(&slope, crit, 3).unwrap();
+    assert!(
+        three.contains("and 3 slices on its steep part rely on tension"),
+        "{three}"
+    );
 }
