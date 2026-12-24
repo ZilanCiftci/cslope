@@ -10,5 +10,5 @@ paths:
 - Project files: new fields are optional and read with a normalizer that drops bad values without an error (`store/persistence.ts`); old files must keep opening. A format change updates `docs/file-format.md` and the website's file-format page.
 - The result view and the PDF draw the same layers in the same order (`features/canvas/draw.ts`, `features/pdf/*`); line widths and sizes are constants in `features/rendering/style-spec.ts`.
 - Tests query by role and name (testing-library), never by class or color.
-- Validate: `npx tsc -b --noEmit`, `npx eslint src electron`, `npx vitest run <changed folders>`; the full suite once at the end (`CSLOPE_QUICK_TESTS=1`). See the `verify` skill.
+- Validate: `npx tsc -b --noEmit`, `bun run lint`, `npx vitest run <changed folders>`; the full suite (`CSLOPE_QUICK_TESTS=1`) locally only for a change to what many folders share, otherwise it runs in CI. See the `verify` skill.
 - Look at a changed screen with the design-review runner (`tools/design-review`), light and dark, before calling it done.

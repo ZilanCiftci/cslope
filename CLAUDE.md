@@ -35,6 +35,15 @@ bun scripts/verification-log.ts "Short description of the change"   # compares w
 
 Run generate-data.ts while the machine is otherwise idle (no other test runs or agents working), so the recorded run times are comparable; the log notes the load at the start. Report the summary row to the user.
 
+The full run (generate-data.ts, about 11 min) is not needed for every engine change (decided 2026-12-24). When the Rust tests pass (they hold every search of the verification checks to the golden results) and the change touches neither the finite element code (the engine's fem modules) nor the verification problems, log it without the run:
+
+```
+cd packages/website
+bun scripts/verification-log.ts "Short description of the change" --golden   # runs the golden checks (about 1 min), entry "0 moved"
+```
+
+Do the full run, with the report, when a golden check fails or a golden value is regenerated (a result moved), when the finite element code or the verification problems changed, and before every release.
+
 The home page's example images are exported from the app and also go stale. Recapture them, then update the image sizes:
 
 ```

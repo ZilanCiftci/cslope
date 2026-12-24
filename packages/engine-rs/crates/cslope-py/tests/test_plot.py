@@ -639,10 +639,11 @@ def test_cslope_prints_a_models_name_without_control_characters(tmp_path):
 
 
 def test_a_long_chain_of_parameters_is_drawn_in_a_thread_with_a_small_stack(tmp_path):
-    """#270: 50 000 parameters, each the next one plus 1, were resolved by a
-    function calling itself; in a thread with less stack than the drawing's
-    own limit the process ended with a segmentation fault. In a child
-    process, so that a crash fails this test only."""
+    """#270: a chain of parameters, each the next one plus 1, was resolved
+    by a function calling itself; in a thread with less stack than the
+    drawing's own limit the process ended with a segmentation fault (from
+    500 parameters on, measured with the bundle before the change; 2 000
+    here). In a child process, so that a crash fails this test only."""
     script = tmp_path / "chain.py"
     script.write_text(
         """
@@ -651,7 +652,7 @@ import cslope
 
 p = cslope.Project.open(sys.argv[1])
 m = p.models[0]
-n = 50000
+n = 2000
 m.data["parameters"] = [
     {"id": "p%d" % i, "name": "p%d" % i, "expression": "1" if i == n - 1 else "p%d + 1" % (i + 1)} for i in range(n)
 ]
