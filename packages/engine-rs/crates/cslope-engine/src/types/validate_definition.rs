@@ -283,26 +283,29 @@ fn content_checks(
                 Some(IntersliceDataPointsPatch::Points(p)) => p,
                 _ => &[],
             };
-            let wrong = if points.len() < 2 {
-                Some("it needs at least two points".to_string())
+            // what data_point_specified (math/helpers.rs) does with each
+            let wrong = if points.is_empty() {
+                Some("there are none, so the half-sine function is used".to_string())
+            } else if points.len() < 2 {
+                Some("one point gives a constant function; it needs at least two".to_string())
             } else if let Some(p) = points.iter().find(|p| !(0.0..=1.0).contains(&p[0])) {
                 Some(format!(
-                    "x = {} is outside 0 to 1 (the position between entry and exit)",
+                    "x = {} is outside 0 to 1 (the position between entry and exit) and is moved to the nearest end",
                     fmt(p[0])
                 ))
             } else if points.windows(2).any(|w| w[1][0] <= w[0][0]) {
-                Some("the x values must increase".to_string())
+                Some("the x values must increase; the points are sorted by x".to_string())
             } else {
                 points
                     .iter()
                     .find(|p| p[1] < 0.0)
-                    .map(|p| format!("the value {} is negative", fmt(p[1])))
+                    .map(|p| format!("the value {} is negative and is taken as 0", fmt(p[1])))
             };
             if let Some(wrong) = wrong {
                 issues.push(Issue::warning(
                     format!("{opt_prefix}/intersliceDataPoints"),
                     "interslice-data-points",
-                    format!("The interslice function's data points: {wrong}. The function is read from the points as they are."),
+                    format!("The interslice function's data points: {wrong}."),
                 ));
             }
         }
@@ -1368,12 +1371,14 @@ fn model_rules(def: &SlopeDefinition, pre: &str, out: &mut Vec<Issue>) {
         let (Some(y), Some(ground)) = (l.y, ground_y(coords, l.x)) else {
             continue;
         };
-        if y.is_finite() && y > ground + tol {
+        // y is where the horizontal part acts: it changes nothing for a vertical load
+        let inclined = l.angle.is_some_and(|a| a.is_finite() && a != 0.0);
+        if inclined && y.is_finite() && y > ground + tol {
             out.push(Issue::warning(
                 format!("{pre}/lineLoads/{i}/y"),
                 "above-ground",
                 format!(
-                    "The line load at x = {} acts at y = {}, above the ground there (y = {}): its moment is taken from that point. Leave y out for a load on the ground.",
+                    "The line load at x = {} acts at y = {}, above the ground there (y = {}): the moment of its horizontal part is taken from that point. Leave y out for a load on the ground.",
                     fmt(l.x),
                     fmt(y),
                     fmt(ground)

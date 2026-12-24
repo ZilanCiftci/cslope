@@ -3,10 +3,11 @@
  * exchange about tools, messages, the stream of an answer and the
  * settings. The page builds the tools and runs them (phase 2); the main
  * process turns these types into a provider's wire format and back
- * (electron/assistant). electron/ imports this file's types (type-only
- * imports, erased in the build), so the two sides cannot drift apart.
+ * (electron/assistant). electron/ imports this file's types and its two
+ * limits (`TOOL_NAME`, `MAX_CALL_ID`), so the two sides cannot drift apart.
  *
- * Types only: no code, so the main process never loads page code.
+ * Types and those two constants only: the file imports nothing, so the
+ * main process never loads page code.
  */
 
 /** A JSON Schema object describing a tool's input (`type: "object"` at the top). */

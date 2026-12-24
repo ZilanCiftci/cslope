@@ -25,7 +25,7 @@
  * undo step (it does not change the model's data). The conversation uses
  * those; `run` and `resolve` turn such a call down.
  */
-import { useAppStore } from "../../../store/app-store";
+import { undoableState, useAppStore } from "../../../store/app-store";
 import { asOneUndoStep } from "../../../store/undo-step";
 import { ASSISTANT_TOOLS, callTool, callToolAsync, findTool } from "./registry";
 import { validateInput } from "./schema";
@@ -82,6 +82,9 @@ export function hasRepeatedIds(calls: readonly ToolCall[]): boolean {
   return new Set(calls.map((c) => c.id)).size !== calls.length;
 }
 
+/** The item of a change list after the changes the user undid while the answer was still being written. */
+export const UNDONE_DURING_TURN = "You undid the changes above during this answer.";
+
 const OTHER_MODEL = "Another model became active since this turn began; nothing was changed. The user can ask again on this model.";
 
 export class AssistantTurn {
@@ -96,6 +99,19 @@ export class AssistantTurn {
   private split = false;
   /** Whether the first step is still in the undo history, as far as the turn has seen. */
   private inHistory = false;
+  /**
+   * After an undo took the turn's changes back: the state that undo put on
+   * the redo list (the model with the turn's changes). A redo that takes
+   * it back brings the changes back.
+   */
+  private redoState: unknown = null;
+  /** An undo took the turn's changes back, and no redo has brought them back. */
+  private undone = false;
+  /** How many of `changes` that undo took back. */
+  private undoneCount = 0;
+  /** The turn is recording a step of its own (those changes of the history are not the user's). */
+  private stepping = false;
+  private undoneInTurn: string[] = [];
   private readonly tools: readonly AssistantTool[];
   private readonly waiting = new Map<string, { call: ToolCall; request: ConfirmationRequest }>();
 
@@ -139,7 +155,7 @@ export class AssistantTurn {
           else answered.push([call.id, asked]);
           continue;
         }
-        answered.push([call.id, callTool(call.name, call.input, useAppStore, this.tools)]);
+        answered.push([call.id, this.made(callTool(call.name, call.input, useAppStore, this.tools))]);
       }
     });
     return this.round(answered, pending);
@@ -162,7 +178,7 @@ export class AssistantTurn {
     if (!this.asksTheSame(entry)) return this.round([[id, { tool: call.name, ok: false, error: QUESTION_CHANGED, changes: [] }]], []);
     let result: ToolCallResult | undefined;
     this.inTurnStep(() => {
-      result = callTool(call.name, call.input, useAppStore, this.tools, true);
+      result = this.made(callTool(call.name, call.input, useAppStore, this.tools, true));
     });
     return this.round([[id, result!]], []);
   }
@@ -191,9 +207,9 @@ export class AssistantTurn {
         if ("question" in asked) pending.push(asked);
         else answered.push([call.id, asked]);
       } else if (tool?.waits) {
-        answered.push([call.id, await callToolAsync(call.name, call.input, useAppStore, { signal }, this.tools)]);
+        answered.push([call.id, this.made(await callToolAsync(call.name, call.input, useAppStore, { signal }, this.tools))]);
       } else {
-        this.inTurnStep(() => answered.push([call.id, callTool(call.name, call.input, useAppStore, this.tools)]));
+        this.inTurnStep(() => answered.push([call.id, this.made(callTool(call.name, call.input, useAppStore, this.tools))]));
       }
     }
     return this.round(answered, pending);
@@ -209,7 +225,7 @@ export class AssistantTurn {
     if (!this.onTurnModel()) return this.round([[id, { tool: call.name, ok: false, error: OTHER_MODEL, changes: [] }]], []);
     if (signal.aborted) return this.round([[id, { tool: call.name, ok: false, error: STOPPED, changes: [] }]], []);
     if (!this.asksTheSame(entry)) return this.round([[id, { tool: call.name, ok: false, error: QUESTION_CHANGED, changes: [] }]], []);
-    return this.round([[id, await callToolAsync(call.name, call.input, useAppStore, { signal }, this.tools, true)]], []);
+    return this.round([[id, this.made(await callToolAsync(call.name, call.input, useAppStore, { signal }, this.tools, true))]], []);
   }
 
   /** Whether the turn has an undo step of its own (it changed the model's data). */
@@ -233,6 +249,51 @@ export class AssistantTurn {
     if (!this.inHistory || past.includes(this.firstStep)) return false;
     this.inHistory = false;
     return undo;
+  }
+
+  /**
+   * Called at every change of the undo history, with whether the change
+   * was an undo: what it did to the turn's changes. "undone": an undo took
+   * them back (`leftHistoryBy`). "redone": a redo brought them back; the
+   * step that redo recorded is the turn's from then on, so Undo takes
+   * them back again.
+   */
+  historyChanged(history: { pastStates: readonly unknown[]; futureStates: readonly unknown[] }, undo: boolean): "undone" | "redone" | null {
+    if (this.stepping) return null;
+    const { pastStates: past, futureStates: future } = history;
+    if (this.redoState !== null && !future.includes(this.redoState)) {
+      // The state left the redo list. A redo put it into the store as it
+      // is (the same objects); an edit or a cleared history dropped it.
+      const taken = this.redoState as Record<string, unknown>;
+      const now = undoableState(useAppStore.getState()) as unknown as Record<string, unknown>;
+      const redone = past.length > 0 && Object.keys(now).every((key) => now[key] === taken[key]);
+      this.redoState = null;
+      if (!redone) return null;
+      const top = past[past.length - 1];
+      this.firstStep = top;
+      if (!this.split) this.step = top;
+      this.inHistory = true;
+      this.undone = false;
+      return "redone";
+    }
+    if (!this.leftHistoryBy(past, undo)) return null;
+    this.redoState = future[future.length - 1] ?? null;
+    this.undone = true;
+    this.undoneCount = this.changes.length;
+    return "undone";
+  }
+
+  /** Whether an undo took the turn's changes back and no redo has brought them back. */
+  get takenBack(): boolean {
+    return this.undone;
+  }
+
+  /**
+   * The changes the user undid while the turn was still running, when the
+   * turn changed the model again after that (they are marked in `changes`).
+   */
+  get undoneDuringTurn(): readonly string[] {
+    return this.undoneInTurn;
   }
 
   /** Whether Undo now takes back exactly this turn's changes (its one step is the latest). */
@@ -277,7 +338,21 @@ export class AssistantTurn {
     const history = useAppStore.temporal;
     const pastBefore = history.getState().pastStates;
     const topBefore = pastBefore[pastBefore.length - 1];
-    asOneUndoStep(change);
+    this.stepping = true;
+    try {
+      asOneUndoStep(change);
+    } finally {
+      // (also when `change` threw: what it changed before that is a step)
+      try {
+        this.keepStep(topBefore);
+      } finally {
+        this.stepping = false;
+      }
+    }
+  }
+
+  private keepStep(topBefore: unknown): void {
+    const history = useAppStore.temporal;
     if (!this.onTurnModel()) {
       // (no tool switches models; should one, the step just pushed holds
       // the other model's state: the history belongs to the new model)
@@ -288,6 +363,17 @@ export class AssistantTurn {
     const past = history.getState().pastStates;
     const top = past[past.length - 1];
     if (top !== topBefore && top !== undefined) {
+      if (this.undone) {
+        // The user undid the turn's changes so far while it ran, and it
+        // changed the model again: those are gone for good (the redo list
+        // is empty now), and the turn starts over with this step.
+        this.undoneInTurn.push(...this.changes.slice(0, this.undoneCount));
+        this.changes.splice(this.undoneCount, 0, UNDONE_DURING_TURN);
+        this.redoState = null;
+        this.undone = false;
+        this.step = null;
+        this.split = false;
+      }
       if (this.step !== null && past[past.length - 2] === this.step) {
         // The earlier entry already holds the state before the turn.
         history.setState({ pastStates: past.slice(0, -1) });
@@ -303,10 +389,15 @@ export class AssistantTurn {
     }
   }
 
+  /** Notes the changes of a call that ran, in the turn's list. */
+  private made(result: ToolCallResult): ToolCallResult {
+    this.changes.push(...result.changes);
+    return result;
+  }
+
   private round(answered: [string, ToolCallResult][], pending: PendingConfirmation[]): TurnRound {
     const details = answered.map(([, d]) => d);
     const changes = details.flatMap((d) => d.changes);
-    this.changes.push(...changes);
     return { results: answered.map(([id, d]) => toToolResult(id, d)), details, changes, pending };
   }
 }

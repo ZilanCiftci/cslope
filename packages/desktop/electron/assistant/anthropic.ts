@@ -160,6 +160,9 @@ export function anthropicProvider(config: ProviderConfig, fetchFn: FetchLike): A
       const toolBlocks = new Map<number, { id: string; name: string; json: string }>();
       const thinkingBlocks = new Map<number, AssistantThinking>();
       let reason: AssistantStopReason | null = null;
+      // A tool call whose input did not parse: cut off by the length limit
+      // (the stop reason, which comes after it, says so) or an unreadable answer.
+      let brokenCall = false;
       for await (const sse of readSse(opened.response.body!)) {
         let data: StreamData;
         try {
@@ -206,14 +209,15 @@ export function anthropicProvider(config: ProviderConfig, fetchFn: FetchLike): A
           toolBlocks.delete(data.index);
           const parsed = parseToolInput(block.json);
           if (!parsed.ok) {
-            yield unreadable(config.host);
-            return;
+            brokenCall = true;
+            continue;
           }
           yield { type: "tool_call", call: { id: block.id, name: block.name, input: parsed.input } };
         } else if (type === "message_delta" && data.delta && "stop_reason" in data.delta && data.delta.stop_reason != null) {
           reason = stopReason(data.delta.stop_reason);
         } else if (type === "message_stop") {
-          yield { type: "stop", reason: reason ?? "other" };
+          if (brokenCall && reason !== "max_tokens") yield unreadable(config.host);
+          else yield { type: "stop", reason: reason ?? "other" };
           return;
         } else if (type === "error") {
           const kind = typeof data.error?.type === "string" ? data.error.type : "";
@@ -228,7 +232,7 @@ export function anthropicProvider(config: ProviderConfig, fetchFn: FetchLike): A
         }
         // ping, message_start and events added later: nothing to do.
       }
-      yield endedEarly(config.host);
+      yield brokenCall ? unreadable(config.host) : endedEarly(config.host);
     },
   };
 }

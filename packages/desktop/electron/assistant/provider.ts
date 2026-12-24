@@ -115,6 +115,10 @@ function bodyMessage(body: string): string {
 /** One sentence for an HTTP error answer, saying what to do. */
 export async function httpErrorMessage(response: Response, host: string): Promise<string> {
   const status = response.status;
+  // The body of these is not read: let the connection go.
+  if (status === 401 || status === 403 || status === 404 || status === 429 || status >= 500) {
+    await response.body?.cancel().catch(() => undefined);
+  }
   if (status === 401 || status === 403) return `${host} did not accept the key. Check the key in the AI assistant settings.`;
   if (status === 404) return `${host} has no such endpoint or model. Check the base URL and the model name.`;
   if (status === 429) return `${host} is limiting requests. Wait a moment and try again.`;

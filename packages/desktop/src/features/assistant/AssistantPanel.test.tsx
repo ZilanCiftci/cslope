@@ -1,13 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useAppStore } from "../../store/app-store";
-import { performUndo } from "../../store/selectors";
+import { performRedo, performUndo } from "../../store/selectors";
 import { AssistantPanel } from "./AssistantPanel";
-import { useAssistantStore, withLatestImageOnly } from "./conversation";
+import { MAX_ROUNDS, useAssistantStore, withLatestImageOnly } from "./conversation";
 import { TOOL_NAME, type AssistantMessage, type AssistantToolCall } from "./protocol";
 import { answer, installScriptedBridge, READY_SETTINGS, removeScriptedBridge, type ScriptedAnswer } from "./scripted-bridge";
 import { modelSnapshot, pastSteps, store, syntheticSlope } from "./tools/test-helpers";
+import { AssistantTurn, UNDONE_DURING_TURN } from "./tools/turn";
 
 let n = 0;
 const call = (name: string, input: unknown = {}): AssistantToolCall => ({ id: `toolu_${++n}`, name, input });
@@ -156,6 +157,150 @@ describe("the Assistant panel", () => {
     expect(requests.at(-1)!.messages.at(-1)).toMatchObject({ role: "user", text: expect.stringMatching(/undid these changes[\s\S]*Thanks$/) });
   });
 
+  describe("Redo of an undone turn", () => {
+    it("shows the list as made again, offers Undo again, and sends no note that it was undone", async () => {
+      const { requests } = await openPanel([answer("", [setCohesion(13)]), answer("Done."), answer("Fine.")]);
+      const before = modelSnapshot();
+      await say("Change it");
+      await turnEnded();
+      const after = modelSnapshot();
+      const changes = screen.getByRole("region", { name: "Changes" });
+      const user = userEvent.setup();
+      await user.click(within(changes).getByRole("button", { name: "Undo" }));
+      expect(within(changes).getByText("Undone.")).toBeInTheDocument();
+
+      act(() => performRedo());
+      expect(modelSnapshot()).toBe(after);
+      await waitFor(() => expect(within(changes).queryByText("Undone.")).toBeNull());
+      expect(within(changes).getByRole("button", { name: "Undo" })).toHaveAttribute("aria-disabled", "false");
+
+      await say("Thanks");
+      await turnEnded();
+      expect(requests.at(-1)!.messages.at(-1)).toEqual({ role: "user", text: "Thanks" });
+
+      // Undo takes the turn back again.
+      await user.click(within(changes).getByRole("button", { name: "Undo" }));
+      expect(modelSnapshot()).toBe(before);
+      expect(within(changes).getByText("Undone.")).toBeInTheDocument();
+      expect(within(changes).queryByRole("button", { name: "Undo" })).toBeNull();
+    });
+
+    it("works the same after Edit › Undo, time after time", async () => {
+      await openPanel([answer("", [setCohesion(13)]), answer("Done.")]);
+      const before = modelSnapshot();
+      await say("Change it");
+      await turnEnded();
+      const after = modelSnapshot();
+      for (let i = 0; i < 2; i++) {
+        act(() => performUndo());
+        expect(modelSnapshot()).toBe(before);
+        expect(await screen.findByText("Undone.")).toBeInTheDocument();
+        act(() => performRedo());
+        expect(modelSnapshot()).toBe(after);
+        await waitFor(() => expect(screen.queryByText("Undone.")).toBeNull());
+        expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute("aria-disabled", "false");
+      }
+    });
+
+    it("tells the model that the changes are back when it was already told they were undone", async () => {
+      const { requests } = await openPanel([answer("", [setCohesion(13)]), answer("Done."), answer("Fine."), answer("Good.")]);
+      await say("Change it");
+      await turnEnded();
+      act(() => performUndo());
+      await say("Thanks");
+      await turnEnded();
+      expect(requests.at(-1)!.messages.at(-1)).toMatchObject({ role: "user", text: expect.stringMatching(/undid these changes[\s\S]*Thanks$/) });
+      act(() => performRedo());
+      await say("And now");
+      await turnEnded();
+      const last = requests.at(-1)!.messages.at(-1) as { text: string };
+      expect(last.text).toMatch(/brought these changes of an earlier answer back with Redo[\s\S]*And now$/);
+      expect(last.text).not.toMatch(/undid/);
+    });
+
+    it("does not take a new edit after the undo for the turn's changes", async () => {
+      await openPanel([answer("", [setCohesion(13)]), answer("Done.")]);
+      await say("Change it");
+      await turnEnded();
+      act(() => performUndo());
+      expect(await screen.findByText("Undone.")).toBeInTheDocument();
+      act(() => store().setOptions({ iterations: 1234 }));
+      expect(screen.getByText("Undone.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    });
+  });
+
+  describe("an undo while the answer is still being written", () => {
+    const askToUnlock = () => call("unlock", { objects: [{ kind: "exterior_boundary" }], reason: "To move the crest." });
+    function lockExterior() {
+      store().setObjectLocked({ type: "exterior" }, true);
+      useAppStore.temporal.getState().clear();
+    }
+
+    it("marks the changes it took back in the list, and Undo takes back the later ones", async () => {
+      lockExterior();
+      const before = modelSnapshot();
+      const cohesion = (material().model as unknown as { cohesion: number }).cohesion;
+      const { requests } = await openPanel([
+        answer("", [setCohesion(13)]),
+        answer("", [askToUnlock()]),
+        answer("", [call("set_analysis_options", { slices: 40 })]),
+        answer("Done."),
+        answer("Fine."),
+      ]);
+      await say("Change it");
+      const yes = await screen.findByRole("button", { name: "Unlock" });
+      expect(material().model).toMatchObject({ cohesion: 13 });
+      act(() => performUndo());
+      expect(modelSnapshot()).toBe(before);
+      await userEvent.setup().click(yes);
+      await turnEnded();
+
+      const changes = screen.getByRole("region", { name: "Changes" });
+      const items = within(changes).getAllByRole("listitem").map((i) => i.textContent);
+      expect(items).toEqual([expect.stringMatching(/cohesion from .* to 13/), UNDONE_DURING_TURN, "Unlocked Exterior boundary.", "Changed the analysis option Slices from 30 to 40."]);
+      expect(UNDONE_DURING_TURN).toBe("You undid the changes above during this answer.");
+      expect(within(changes).queryByText("Undone.")).toBeNull();
+      expect(material().model).toMatchObject({ cohesion });
+      expect(pastSteps()).toBe(1);
+
+      const undo = within(changes).getByRole("button", { name: "Undo" });
+      expect(undo).toHaveAttribute("aria-disabled", "false");
+      await userEvent.setup().click(undo);
+      expect(modelSnapshot()).toBe(before);
+
+      await say("Thanks");
+      await turnEnded();
+      const last = requests.at(-1)!.messages.at(-1) as { text: string };
+      expect(last.text).toMatch(/While the last answer was written, the user undid these of its changes with Undo: .*cohesion from .* to 13/);
+    });
+
+    it("shows the list as undone when the turn changed nothing more, and Redo brings it back", async () => {
+      lockExterior();
+      const before = modelSnapshot();
+      const { requests } = await openPanel([answer("", [setCohesion(13)]), answer("", [askToUnlock()]), answer("Done."), answer("Fine.")]);
+      await say("Change it");
+      const no = await screen.findByRole("button", { name: "Keep locked" });
+      const after = modelSnapshot();
+      act(() => performUndo());
+      await userEvent.setup().click(no);
+      await turnEnded();
+      expect(modelSnapshot()).toBe(before);
+      const changes = screen.getByRole("region", { name: "Changes" });
+      expect(within(changes).getAllByRole("listitem")).toHaveLength(1);
+      expect(within(changes).getByText("Undone.")).toBeInTheDocument();
+      expect(within(changes).queryByRole("button", { name: "Undo" })).toBeNull();
+
+      act(() => performRedo());
+      expect(modelSnapshot()).toBe(after);
+      await waitFor(() => expect(within(changes).queryByText("Undone.")).toBeNull());
+      expect(within(changes).getByRole("button", { name: "Undo" })).toHaveAttribute("aria-disabled", "false");
+      await say("Thanks");
+      await turnEnded();
+      expect(requests.at(-1)!.messages.at(-1)).toEqual({ role: "user", text: "Thanks" });
+    });
+  });
+
   it("does not offer Undo for a turn the user edited in the middle of, and says why", async () => {
     const askToUnlock = call("unlock", { objects: [{ kind: "exterior_boundary" }], reason: "To move the crest." });
     store().setObjectLocked({ type: "exterior" }, true);
@@ -176,6 +321,103 @@ describe("the Assistant panel", () => {
     await say("Hello");
     await turnEnded();
     expect(screen.getByRole("alert")).toHaveTextContent("did not accept the key");
+  });
+
+  it("runs no tool call of an answer cut off at the provider's length limit, and says so", async () => {
+    const before = modelSnapshot();
+    const cut = setCohesion(30);
+    const { requests } = await openPanel([{ events: [{ type: "tool_call", call: cut }, { type: "stop", reason: "max_tokens" }] }, answer("Hello again.")]);
+    await say("Raise the cohesion");
+    await turnEnded();
+    expect(modelSnapshot()).toBe(before);
+    expect(pastSteps()).toBe(0);
+    expect(screen.queryByRole("region", { name: "Changes" })).toBeNull();
+    expect(within(log()).getByRole("alert")).toHaveTextContent(/^The answer reached the provider's length limit and was cut off\.$/);
+    expect(requests).toHaveLength(1);
+    // The call is not kept either: without a result, the provider would refuse every later request.
+    await say("Hi");
+    await turnEnded();
+    expect(within(log()).getByText("Hello again.")).toBeInTheDocument();
+    expect(requests).toHaveLength(2);
+    expect(requests[1].messages.filter((m) => m.role === "assistant" && m.toolCalls.length > 0)).toEqual([]);
+    expect(JSON.stringify(requests[1].messages)).not.toContain(cut.id);
+    expect(modelSnapshot()).toBe(before);
+  });
+
+  it("stops a model that keeps calling tools after the most rounds of a turn", async () => {
+    const { requests, remaining } = await openPanel(Array.from({ length: MAX_ROUNDS + 2 }, () => answer("", [call("get_model")])));
+    await say("Read the model");
+    await turnEnded();
+    expect(requests).toHaveLength(MAX_ROUNDS);
+    expect(remaining()).toBe(2);
+    expect(within(log()).getByRole("alert")).toHaveTextContent(/^The assistant kept calling tools, so the turn was stopped\. Ask again in smaller steps\.$/);
+    expect(useAssistantStore.getState().running).toBe(false);
+    expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  describe("a failure in the middle of a turn", () => {
+    /** The ids of the calls the messages keep, and of the results they hold. */
+    const idsIn = (messages: AssistantMessage[]) => ({
+      calls: messages.flatMap((m) => (m.role === "assistant" ? m.toolCalls.map((c) => c.id) : [])),
+      results: messages.flatMap((m) => (m.role === "tool" ? m.results.map((r) => r.id) : [])),
+    });
+
+    it("ends the turn when the second request cannot be sent, and the conversation goes on", async () => {
+      const first = call("get_model");
+      const { bridge, requests } = await openPanel([answer("", [first]), answer("Hello again.")]);
+      const stream = bridge.assistantStream.getMockImplementation()!;
+      bridge.assistantStream.mockImplementationOnce(stream).mockImplementationOnce(() => {
+        throw new Error("The connection to the main process was lost.");
+      });
+      await say("Read the model");
+      await turnEnded();
+      expect(within(log()).getByRole("alert")).toHaveTextContent(/^The assistant stopped unexpectedly: The connection to the main process was lost\.$/);
+      expect(useAssistantStore.getState().running).toBe(false);
+      expect(requests).toHaveLength(1);
+
+      await say("Hi");
+      await turnEnded();
+      expect(within(log()).getByText("Hello again.")).toBeInTheDocument();
+      const sent = idsIn(requests.at(-1)!.messages);
+      expect(sent.calls).toEqual([first.id]);
+      expect(sent.results).toEqual([first.id]);
+    });
+
+    it("answers the calls it kept when the turn fails before their results, so that the next request is accepted", async () => {
+      const calls = [call("get_model"), setCohesion(14)];
+      const { requests } = await openPanel([answer("", calls), answer("Hello again.")]);
+      const failing = vi.spyOn(AssistantTurn.prototype, "runAsync").mockRejectedValueOnce(new Error("The tools could not be run."));
+      try {
+        await say("Read the model");
+        await turnEnded();
+      } finally {
+        failing.mockRestore();
+      }
+      expect(within(log()).getByRole("alert")).toHaveTextContent(/^The assistant stopped unexpectedly: The tools could not be run\.$/);
+      expect(useAssistantStore.getState().running).toBe(false);
+
+      await say("Hi");
+      await turnEnded();
+      const messages = requests.at(-1)!.messages;
+      expect(idsIn(messages)).toEqual({ calls: calls.map((c) => c.id), results: calls.map((c) => c.id) });
+      const results = messages.find((m) => m.role === "tool") as Extract<AssistantMessage, { role: "tool" }>;
+      for (const r of results.results) expect(r).toMatchObject({ isError: true, content: "The call was not completed: the app stopped the turn." });
+    });
+  });
+
+  it("keeps the message in the box when the settings no longer allow sending it", async () => {
+    const { bridge, requests } = await openPanel([answer("Hi")]);
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("textbox", { name: "Message to the assistant" }), "Lower the water table");
+    // The consent was taken back in the settings since the panel read them.
+    bridge.settings = { ...READY_SETTINGS, consentHost: null };
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(await within(log()).findByText("Allow sending to api.anthropic.com in File › AI assistant first.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Message to the assistant" })).toHaveValue("Lower the water table"));
+    expect(within(log()).queryByText("Lower the water table")).toBeNull();
+    expect(requests).toEqual([]);
+    expect(useAssistantStore.getState().running).toBe(false);
   });
 
   describe("Stop", () => {

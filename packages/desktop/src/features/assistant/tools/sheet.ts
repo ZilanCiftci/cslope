@@ -7,7 +7,7 @@
  */
 import { useAppStore } from "../../../store/app-store";
 import { isResultOutOfDate } from "../../../store/out-of-date";
-import { paperPngDataUrl } from "../../export/paper-png";
+import { paperIsDrawn, paperPngDataUrl } from "../../export/paper-png";
 import { pdfUnderlays } from "../../drawings/pdf-underlay";
 import { buildExportFilename, renderVectorPdf, PdfNoResultError } from "../../pdf/pdf-export";
 import { sheetHasUnderlays, sheetPdfData } from "../../pdf/sheet-pdf";
@@ -34,6 +34,7 @@ async function withResultView(ready: () => boolean, signal: AbortSignal): Promis
 }
 
 const NO_RESULT = "There is no result to show on the sheet: call run_analysis first.";
+const NOT_DRAWN = "The sheet could not be drawn; try again in the result view.";
 
 /**
  * get_sheet_image. The placed drawings are never on the image; the project
@@ -60,7 +61,7 @@ function sheetImageTool(withProjectInfo: boolean): AssistantTool {
       );
       if (signal.aborted) return reject("The user stopped the turn.");
       const prefix = "data:image/png;base64,";
-      if (!drawn || !png || !(png as string).startsWith(prefix)) return reject("The sheet could not be drawn; try again in the result view.");
+      if (!drawn || !png || !(png as string).startsWith(prefix)) return reject(NOT_DRAWN);
       return {
         ok: true,
         data: { image: "The sheet is attached as an image.", ...(isResultOutOfDate(s.result) ? { outOfDate: true } : {}) },
@@ -91,9 +92,11 @@ export const exportPdfTool = defineTool<Record<string, never>>({
   run: async (_input, store, { signal }): Promise<ToolOutcome> => {
     const s = store.getState();
     if (!s.result || s.runState === "running") return reject(NO_RESULT);
-    // The sheet's frame on screen sets what the PDF shows, as with the menu.
-    await withResultView(() => store.getState().mode === "result", signal);
+    // The sheet's frame on screen sets what the PDF shows, as with the menu:
+    // it is read once the result view has drawn the sheet, as the image is.
+    const drawn = await withResultView(() => store.getState().mode === "result" && paperIsDrawn(), signal);
     if (signal.aborted) return reject("The user stopped the turn; nothing was exported.");
+    if (!drawn) return reject(NOT_DRAWN);
     const state = store.getState();
     try {
       const underlays = sheetHasUnderlays(state) ? await pdfUnderlays(state.backgrounds) : [];

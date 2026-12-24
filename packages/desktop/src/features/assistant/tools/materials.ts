@@ -62,12 +62,29 @@ function fieldWords(key: string): string {
   return named[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
 }
 
-/** "unit weight from 18 to 19, ..." for the fields of a model that changed. */
-function modelChanges(before: MaterialModel, after: MaterialModel): string[] {
-  if (before.kind !== after.kind) return [`model from ${describeModel(before)} to ${describeModel(after)}`];
+/**
+ * "unit weight from 18 to 19, ..." for the fields of a model that changed;
+ * a field whose expression the new value replaces says so.
+ */
+function modelChanges(before: MaterialModel, after: MaterialModel, expressions: Partial<Record<string, string>> = {}): string[] {
+  if (before.kind !== after.kind) {
+    const dropped = Object.values(expressions).some((e) => !!e);
+    return [`model from ${describeModel(before)} to ${describeModel(after)}${dropped ? " (replacing its expressions)" : ""}`];
+  }
   const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => k !== "kind");
-  const labels = Object.fromEntries(keys.map((k) => [k, fieldWords(k)])) as Partial<Record<keyof MaterialModel, string>>;
-  return changedFields(before, after, labels);
+  return keys.flatMap((key) =>
+    changedFields(before, after, { [key]: fieldWords(key) }).map((part) => {
+      const expression = expressions[key];
+      return expression ? `${part} (replacing the expression ${quoted(expression)})` : part;
+    }),
+  );
+}
+
+/** The model fields whose value differs between two models of one kind. */
+function changedModelKeys(before: MaterialModel, after: MaterialModel): Set<string> {
+  const a = before as unknown as Record<string, unknown>;
+  const b = after as unknown as Record<string, unknown>;
+  return new Set([...Object.keys(a), ...Object.keys(b)].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])));
 }
 
 export const editMaterialTool = defineTool<Input>({
@@ -122,12 +139,14 @@ export const editMaterialTool = defineTool<Input>({
       const errors = newErrorsAt(validateEntry(entry), validateEntry({ ...entry, materials }), [`/materials/${index}`]);
       if (errors.length > 0) return reject("The engine rejects this material model; nothing was changed.", errors.map((e) => ({ path: e.path.replace(`/materials/${index}`, ""), message: e.message })));
     }
-    const parts = [...(name !== item.name ? [`name from ${quoted(item.name)} to ${quoted(name)}`] : []), ...modelChanges(item.model, model)];
+    const parts = [...(name !== item.name ? [`name from ${quoted(item.name)} to ${quoted(name)}`] : []), ...modelChanges(item.model, model, item.modelExpressions)];
     if (parts.length === 0) return { ok: true, changes: [] };
-    // A typed value replaces the field's expression, as in the materials dialog.
-    const changedKeys = new Set(Object.keys(input.model ?? {}));
+    // A typed value replaces the field's expression, as in the materials
+    // dialog; a field given with the value it has keeps its expression.
+    const changedKeys = changedModelKeys(item.model, model);
+    const newKind = model.kind !== item.model.kind;
     const modelExpressions = item.modelExpressions
-      ? Object.fromEntries(Object.entries(item.modelExpressions).filter(([k]) => !changedKeys.has(k) && !(input.model?.kind && input.model.kind !== item.model.kind)))
+      ? Object.fromEntries(Object.entries(item.modelExpressions).filter(([k]) => !changedKeys.has(k) && !newKind))
       : undefined;
     s.updateMaterial(item.id, { name, model, ...(modelExpressions ? { modelExpressions } : {}) });
     return { ok: true, changes: [sentence(`changed material ${quoted(item.name)}: ${listText(parts)}.`)] };

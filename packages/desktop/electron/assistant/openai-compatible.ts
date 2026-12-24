@@ -151,12 +151,17 @@ export function openAiCompatibleProvider(config: ProviderConfig, fetchFn: FetchL
         return;
       }
       const calls = new Map<number, { id: string; name: string; args: string }>();
+      // Where the pieces of the server's index go. Some servers send every
+      // whole call with index 0 or none: a piece with another id starts a new call.
+      const slots = new Map<number, number>();
       let reason: AssistantStopReason | null = null;
       const finish = function* (): Generator<AssistantStreamEvent> {
         for (const index of [...calls.keys()].sort((a, b) => a - b)) {
           const c = calls.get(index)!;
           const parsed = parseToolInput(c.args);
           if (!parsed.ok || !c.id || !c.name) {
+            // Cut off by the length limit: the call is dropped, and the stop reason says why.
+            if (reason === "max_tokens") continue;
             yield unreadable(config.host);
             return;
           }
@@ -186,7 +191,12 @@ export function openAiCompatibleProvider(config: ProviderConfig, fetchFn: FetchL
         const delta = choice.delta;
         if (typeof delta?.content === "string" && delta.content) yield { type: "text", text: delta.content };
         for (const piece of delta?.tool_calls ?? []) {
-          const index = typeof piece.index === "number" ? piece.index : 0;
+          const given = typeof piece.index === "number" ? piece.index : 0;
+          const held = calls.get(slots.get(given) ?? given);
+          if (held?.id && typeof piece.id === "string" && piece.id && piece.id !== held.id) {
+            slots.set(given, Math.max(...calls.keys(), given) + 1);
+          }
+          const index = slots.get(given) ?? given;
           const call = calls.get(index) ?? { id: "", name: "", args: "" };
           if (typeof piece.id === "string" && piece.id) call.id = piece.id;
           if (typeof piece.function?.name === "string" && piece.function.name) call.name = piece.function.name;

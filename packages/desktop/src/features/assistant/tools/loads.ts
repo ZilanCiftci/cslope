@@ -1,6 +1,6 @@
 /** Distributed loads and line loads. */
 import type { AppState, LineLoadRow, UdlRow } from "../../../store/types";
-import { addedId, changedFields, defineTool, findById, listText, num, reject, sentence } from "./model-view";
+import { addedId, changedFields, defineTool, findById, listText, num, quoted, reject, sentence } from "./model-view";
 import { lockedRejection } from "./locks";
 import { idSchema } from "./schema";
 
@@ -36,10 +36,21 @@ function wrongFields(input: Input): string[] {
   return other.filter((f) => record[f] !== undefined);
 }
 
-/** The expressions of the fields not given (a typed value replaces an expression). */
-function keptExpressions<E extends object>(expressions: E | undefined, given: string[]): E | undefined {
+/** The expressions of the fields whose value did not change (a typed value replaces an expression). */
+function keptExpressions<E extends object>(expressions: E | undefined, changed: string[]): E | undefined {
   if (!expressions) return undefined;
-  return Object.fromEntries(Object.entries(expressions).filter(([k]) => !given.includes(k))) as E;
+  return Object.fromEntries(Object.entries(expressions).filter(([k]) => !changed.includes(k))) as E;
+}
+
+/** "q (kPa) from 10 to 12 (replacing the expression "q0")" for each field that changed. */
+function changedParts<T extends { expressions?: object }>(before: T, after: T, labels: Partial<Record<keyof T, string>>): string[] {
+  const expressions = (before.expressions ?? {}) as Record<string, string | undefined>;
+  return (Object.keys(labels) as (keyof T)[]).flatMap((key) =>
+    changedFields(before, after, { [key]: labels[key] } as Partial<Record<keyof T, string>>).map((part) => {
+      const expression = expressions[key as string];
+      return expression ? `${part} (replacing the expression ${quoted(expression)})` : part;
+    }),
+  );
 }
 
 export const editLoadsTool = defineTool<Input>({
@@ -77,13 +88,13 @@ export const editLoadsTool = defineTool<Input>({
     const distributed = input.kind === "distributed";
     const what = distributed ? "distributed load" : "line load";
     const list: readonly { id: string }[] = distributed ? s.udls : s.lineLoads;
-    const { patch, given } = distributed ? fieldsOf(input, UDL_FIELDS) : fieldsOf(input, LINE_FIELDS);
+    const { patch } = distributed ? fieldsOf(input, UDL_FIELDS) : fieldsOf(input, LINE_FIELDS);
     if (input.action === "add") {
       if (distributed) s.addUdl();
       else s.addLineLoad();
       const after = distributed ? store.getState().udls : store.getState().lineLoads;
       const id = addedId(list, after)!;
-      apply(store.getState, distributed, id, patch, given);
+      apply(store.getState, distributed, id, patch);
       const row = (distributed ? store.getState().udls : store.getState().lineLoads).find((l) => l.id === id)!;
       const text = distributed
         ? `Added a distributed load of ${num(row.magnitude)} kPa from x ${num((row as UdlRow).x1)} to ${num((row as UdlRow).x2)} m.`
@@ -102,26 +113,35 @@ export const editLoadsTool = defineTool<Input>({
       return { ok: true, changes: [`Removed ${what} ${number}.`] };
     }
     const before = found.item as UdlRow | LineLoadRow;
-    apply(store.getState, distributed, before.id, patch, given);
+    apply(store.getState, distributed, before.id, patch);
     const after = (distributed ? store.getState().udls : store.getState().lineLoads).find((l) => l.id === before.id)!;
     const parts = distributed
-      ? changedFields(before as UdlRow, after as UdlRow, UDL_LABELS)
-      : changedFields(before as LineLoadRow, after as LineLoadRow, LINE_LABELS);
+      ? changedParts(before as UdlRow, after as UdlRow, UDL_LABELS)
+      : changedParts(before as LineLoadRow, after as LineLoadRow, LINE_LABELS);
     if (parts.length === 0) return { ok: true, changes: [] };
     return { ok: true, changes: [sentence(`changed ${what} ${number}: ${listText(parts)}.`)] };
   },
 });
 
-function apply(get: () => AppState, distributed: boolean, id: string, patch: Record<string, unknown>, given: string[]): void {
-  if (given.length === 0) return;
+/**
+ * Sets the given fields whose value differs from the load's (y null: no
+ * elevation). Nothing differs: the load is left as it is, its expressions
+ * too, and no undo step is made.
+ */
+function apply(get: () => AppState, distributed: boolean, id: string, patch: Record<string, unknown>): void {
   const s = get();
-  if (distributed) {
-    const row = s.udls.find((u) => u.id === id)!;
-    s.updateUdl(id, { ...(patch as Partial<UdlRow>), expressions: keptExpressions(row.expressions, given) });
-  } else {
-    const row = s.lineLoads.find((l) => l.id === id)!;
-    const next: Partial<LineLoadRow> = { ...(patch as Partial<LineLoadRow>), expressions: keptExpressions(row.expressions, given) };
-    if (patch.y === null) next.y = undefined;
-    s.updateLineLoad(id, next);
+  const rows: readonly (UdlRow | LineLoadRow)[] = distributed ? s.udls : s.lineLoads;
+  const row = rows.find((l) => l.id === id);
+  if (!row) return;
+  const current = row as unknown as Record<string, unknown>;
+  const next: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(patch)) {
+    const wanted = value === null ? undefined : value;
+    if (JSON.stringify(wanted) !== JSON.stringify(current[key])) next[key] = wanted;
   }
+  const changed = Object.keys(next);
+  if (changed.length === 0) return;
+  if (row.expressions) next.expressions = keptExpressions(row.expressions, changed);
+  if (distributed) s.updateUdl(id, next);
+  else s.updateLineLoad(id, next);
 }

@@ -118,6 +118,90 @@ describe("the turn runner", () => {
     expect(cleared.leftHistoryBy(past(), true)).toBe(false);
   });
 
+  it("knows when a redo brought its changes back, and its step is the one Undo takes back again", () => {
+    const history = () => useAppStore.temporal.getState();
+    const turn = new AssistantTurn();
+    turn.run([c("set_analysis_options", { slices: 40 })]);
+    const before = 30;
+    expect(turn.undoable).toBe(true);
+    expect(turn.takenBack).toBe(false);
+
+    performUndo();
+    expect(turn.historyChanged(history(), true)).toBe("undone");
+    expect(turn.takenBack).toBe(true);
+    expect(turn.undoable).toBe(false);
+    // (another change of the history that is no redo)
+    expect(turn.historyChanged(history(), false)).toBe(null);
+
+    performRedo();
+    expect(turn.historyChanged(history(), false)).toBe("redone");
+    expect(store().options.slices).toBe(40);
+    expect(turn.takenBack).toBe(false);
+    expect(turn.undoable).toBe(true);
+    // told once
+    expect(turn.historyChanged(history(), false)).toBe(null);
+
+    performUndo();
+    expect(store().options.slices).toBe(before);
+    expect(turn.historyChanged(history(), true)).toBe("undone");
+
+    // An edit after the undo drops the redo list: the changes are not back.
+    store().setOptions({ slices: 40 });
+    expect(turn.historyChanged(history(), false)).toBe(null);
+    expect(turn.takenBack).toBe(true);
+    expect(turn.undoable).toBe(false);
+  });
+
+  it("goes on after a tool that throws, and what it had changed is in the turn's undo step", () => {
+    const failing: AssistantTool = {
+      name: "fail_halfway",
+      description: "Test only.",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      mutates: true,
+      run: (_input, s) => {
+        s.getState().setOptions({ slices: 41 });
+        throw new Error("boom");
+      },
+    };
+    const before = modelSnapshot();
+    const turn = new AssistantTurn([...ASSISTANT_TOOLS, failing]);
+    const r = turn.run([c("fail_halfway"), c("set_analysis_options", { iterations: 1234 })]);
+    expect(r.details.map((d) => d.ok)).toEqual([false, true]);
+    expect(r.results[0].isError).toBe(true);
+    expect(r.details[0].error).toMatch(/^The tool failed: boom/);
+    expect(store().options).toMatchObject({ slices: 41, iterations: 1234 });
+    // The half-made change is listed, and one Undo takes back the whole round.
+    expect(turn.changes).toEqual(["A change failed before it was complete (fail_halfway); a part of it can be in the model.", expect.stringContaining("1234")]);
+    expect(pastSteps()).toBe(1);
+    expect(turn.undoable).toBe(true);
+    performUndo();
+    expect(modelSnapshot()).toBe(before);
+  });
+
+  it("keeps a step for what a round changed before it failed outside a tool", () => {
+    const asking: AssistantTool = {
+      name: "ask_badly",
+      description: "Test only.",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      mutates: false,
+      confirm: true,
+      confirmation: () => {
+        throw new Error("no question");
+      },
+      run: () => ({ ok: true, changes: [] }),
+    };
+    const before = modelSnapshot();
+    const turn = new AssistantTurn([...ASSISTANT_TOOLS, asking]);
+    expect(() => turn.run([c("set_analysis_options", { slices: 41 }), c("ask_badly")])).toThrow("no question");
+    expect(store().options.slices).toBe(41);
+    expect(pastSteps()).toBe(1);
+    expect(turn.hasStep).toBe(true);
+    expect(turn.undoable).toBe(true);
+    expect(turn.changes).toEqual([expect.stringContaining("Slices")]);
+    performUndo();
+    expect(modelSnapshot()).toBe(before);
+  });
+
   it("refuses a round after another model became active, changing nothing", () => {
     const turn = new AssistantTurn();
     turn.run([c("set_analysis_options", { slices: 40 })]);

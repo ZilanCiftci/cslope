@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, dialog, ipcMain, safeStorage, screen, session, shell, type BrowserWindowConstructorOptions } from "electron";
+import { app, BrowserWindow, Menu, dialog, ipcMain, net, safeStorage, screen, session, shell, type BrowserWindowConstructorOptions } from "electron";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import fs from "node:fs";
@@ -1509,6 +1509,9 @@ registerAssistantIpc({
   isAllowedSender: (sender) => !!win && !win.isDestroyed() && sender === win.webContents,
   userDataDir: () => app.getPath("userData"),
   safeStorage: () => safeStorage,
+  // The system's network stack, as the user's browser: its proxy settings and
+  // its certificate store (an office network). No cookies are kept or sent.
+  fetch: (url, init) => net.fetch(url, { ...init, credentials: "omit" }),
 });
 
 // Help › About is a dialog in the main window (AboutDialog.tsx); its links

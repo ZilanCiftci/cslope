@@ -19,7 +19,7 @@ import type { AssistantModelListResult, AssistantStreamEvent } from "../../src/f
 import { anthropicProvider } from "./anthropic";
 import { fetchModelList } from "./models";
 import { openAiCompatibleProvider } from "./openai-compatible";
-import { hostGuardedFetch, isAbort, type FetchLike } from "./provider";
+import { endedEarly, hostGuardedFetch, isAbort, type FetchLike } from "./provider";
 import { AssistantSettingsStore, type SafeStorageLike } from "./settings";
 import { parseStreamRequest } from "./validate";
 
@@ -44,7 +44,7 @@ export interface AssistantIpcDeps {
   isAllowedSender: (sender: unknown) => boolean;
   userDataDir: () => string;
   safeStorage: () => SafeStorageLike;
-  /** Node's fetch by default; a scripted provider in tests. */
+  /** The app passes Electron's net.fetch (the system's proxy and certificates); Node's fetch by default; a scripted provider in tests. */
   fetch?: FetchLike;
   platform?: NodeJS.Platform;
 }
@@ -125,6 +125,8 @@ export function registerAssistantIpc(deps: AssistantIpcDeps) {
         else if (!ended) emit({ type: "error", message: "The answer ended without a reason. Try again." });
       } catch (err) {
         if (isAbort(err, controller.signal)) emit({ type: "stop", reason: "cancelled" });
+        // A connection lost mid-answer makes the reader throw: a TypeError from Node's fetch, a net:: error from Electron's.
+        else if (err instanceof TypeError || (err instanceof Error && err.message.startsWith("net::"))) emit(endedEarly(ready.config.host));
         else emit({ type: "error", message: "The assistant stopped unexpectedly. Try again." });
       } finally {
         running.delete(id);

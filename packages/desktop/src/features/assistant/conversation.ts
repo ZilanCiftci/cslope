@@ -125,8 +125,12 @@ interface AssistantState {
    * in the app's own form and sent in the new provider's format.
    */
   selectModel: (providerId: string, model: string, effort?: AssistantEffort | null) => Promise<string | null>;
-  /** Send a message and run the turn that answers it; resolves when the turn has ended. */
-  send: (text: string) => Promise<void>;
+  /**
+   * Send a message and run the turn that answers it; resolves when the turn
+   * has ended, with false when the message was not taken (the settings no
+   * longer allow sending, or an answer is running).
+   */
+  send: (text: string) => Promise<boolean>;
   /** Stop the running turn: the stream is cancelled and waiting confirmations are declined. */
   stop: () => void;
   /** The user's answer to a call waiting in the conversation. */
@@ -186,12 +190,12 @@ export function withLatestImageOnly(all: readonly AssistantMessage[], sendImage:
 
 /** The provider's messages of the conversation (not shown; kept with it). */
 let messages: AssistantMessage[] = [];
-/** Notes for the model about what the user did in the panel, sent with the next message. */
-let notes: string[] = [];
+/** Notes for the model about what the user did in the panel, sent with the next message (`entry`: the change list a note is about). */
+let notes: { entry?: string; text: string }[] = [];
 /** The turn of each change list, for its Undo. */
 const turns = new Map<string, AssistantTurn>();
 /** The running turn: its cancel, and the answers it waits for. */
-let current: { controller: AbortController; waiting: Map<string, (approved: boolean) => void> } | null = null;
+let current: { controller: AbortController; waiting: Map<string, (approved: boolean) => void>; turn?: AssistantTurn } | null = null;
 /** Bumped by `clear`: a turn of an earlier conversation stops touching the state. */
 let generation = 0;
 
@@ -216,14 +220,16 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
   async function runTurn(text: string): Promise<void> {
     const gen = generation;
     const live = () => gen === generation;
-    const run = { controller: new AbortController(), waiting: new Map<string, (approved: boolean) => void>() };
+    const run: NonNullable<typeof current> = { controller: new AbortController(), waiting: new Map<string, (approved: boolean) => void>() };
     current = run;
     const signal = run.controller.signal;
     const settings = get().settings;
     const basic = !!settings?.basicTools;
     const offered = toolSet({ basic, sendSheetImage: !!settings?.sendSheetImage, sendProjectInfo: !!settings?.sendProjectInfo });
     const turn = new AssistantTurn(offered);
-    const userText = notes.length ? `${notes.join(" ")}\n\n${text}` : text;
+    // (the turn hears of an undo of its changes while it runs, below)
+    run.turn = turn;
+    const userText = notes.length ? `${notes.map((n) => n.text).join(" ")}\n\n${text}` : text;
     notes = [];
     // Thinking blocks are sent back only within the turn that made them
     // (required with its tool results): an earlier turn's blocks are tied
@@ -343,7 +349,11 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
         if (turn.changes.length > 0) {
           const id = newId();
           turns.set(id, turn);
-          add({ id, kind: "changes", changes: [...turn.changes], undone: false, hasStep: turn.hasStep, ...(turn.inSeveralSteps ? { severalSteps: true } : {}) });
+          // An undo while the turn ran: of all its changes (the list says "Undone."), or of those before it changed more (marked in the list).
+          const undone = turn.takenBack;
+          add({ id, kind: "changes", changes: [...turn.changes], undone, hasStep: turn.hasStep, ...(turn.inSeveralSteps ? { severalSteps: true } : {}) });
+          if (undone) notes.push({ entry: id, text: undoNote(turn.changes) });
+          else if (turn.undoneDuringTurn.length > 0) notes.push({ text: `(While the last answer was written, the user undid these of its changes with Undo: ${turn.undoneDuringTurn.join(" ")})` });
         }
         if (current === run) current = null;
         set({ running: false });
@@ -381,18 +391,20 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
     },
     send: async (text) => {
       const message = text.trim();
-      if (!message || get().running) return;
+      if (!message || get().running) return false;
       set({ running: true });
       const gen = generation;
       const ready = readiness(await get().refreshSettings());
       // Cleared meanwhile (another model or project, New conversation): the message belonged to that one.
-      if (gen !== generation) return;
+      if (gen !== generation) return true;
       if (!ready.ok) {
+        // (the panel keeps the message in its box and says what to set up)
         set({ running: false });
-        return;
+        return false;
       }
       add({ id: newId(), kind: "user", text: message });
       await runTurn(message);
+      return true;
     },
     stop: () => current?.controller.abort(),
     answer: (callId, approved) => {
@@ -433,17 +445,36 @@ useAppStore.subscribe((s, prev) => {
 });
 onUndoHistoryCleared(() => useAssistantStore.getState().clear());
 
+const undoNote = (changes: readonly string[]) => `(The user undid these changes of an earlier answer with Undo: ${changes.join(" ")})`;
+
 // A turn's changes taken back, by the panel's Undo or by Edit › Undo: its
-// list says so, and the model is told with the next message.
+// list says so, and the model is told with the next message. Brought back
+// by Edit › Redo: the list is as before the undo and offers Undo again,
+// and the note is dropped (or, when it was sent, the model is told).
 let redoSteps = 0;
 useAppStore.temporal.subscribe((history) => {
   // (an undo moves a step to the redo list; an edit or a cleared history empties that list)
   const undo = history.futureStates.length > redoSteps;
   redoSteps = history.futureStates.length;
+  // The running turn has no list yet: it keeps what happened to its changes (runTurn's end).
+  current?.turn?.historyChanged(history, undo);
   const state = useAssistantStore.getState();
-  const undone = state.entries.filter((e) => e.kind === "changes" && !!turns.get(e.id)?.leftHistoryBy(history.pastStates, undo) && !e.undone);
-  if (undone.length === 0) return;
-  const ids = new Set(undone.map((e) => e.id));
-  useAssistantStore.setState({ entries: state.entries.map((e) => (ids.has(e.id) ? ({ ...e, undone: true } as ConversationEntry) : e)) });
-  for (const e of undone) if (e.kind === "changes") notes.push(`(The user undid these changes of an earlier answer with Undo: ${e.changes.join(" ")})`);
+  const moved = new Map<string, boolean>();
+  for (const e of state.entries) {
+    if (e.kind !== "changes") continue;
+    const turn = turns.get(e.id);
+    if (!turn || turn === current?.turn) continue;
+    const what = turn.historyChanged(history, undo);
+    if (what === "undone" && !e.undone) {
+      moved.set(e.id, true);
+      notes.push({ entry: e.id, text: undoNote(e.changes) });
+    } else if (what === "redone" && e.undone) {
+      moved.set(e.id, false);
+      const queued = notes.findIndex((n) => n.entry === e.id);
+      if (queued >= 0) notes.splice(queued, 1);
+      else notes.push({ text: `(The user brought these changes of an earlier answer back with Redo: ${e.changes.join(" ")})` });
+    }
+  }
+  if (moved.size === 0) return;
+  useAssistantStore.setState({ entries: state.entries.map((e) => (moved.has(e.id) ? ({ ...e, undone: moved.get(e.id)! } as ConversationEntry) : e)) });
 });

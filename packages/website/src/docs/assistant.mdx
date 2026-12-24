@@ -24,6 +24,8 @@ To remove a provider, click the × at the end of its row and save: its key is re
 
 The base URL must start with `https://`. Plain `http://` is accepted only for a server on this computer (`localhost`, `127.0.0.1` or `[::1]`), so that the key and the model never cross a network unencrypted; a model server elsewhere in your network needs https.
 
+The requests go through the operating system's network settings, as a web browser's do: its proxy, and the certificates installed on the computer (an office network that inspects traffic). No cookies are kept or sent.
+
 ## Choose the model and the effort
 
 The selector at the bottom of the panel, beside **Send**, shows the model the next answer comes from, with its provider. Click it to choose another of the models you ticked, grouped by provider; **Manage models** opens *File › AI assistant*. The choice is kept for the next time cSlope starts.
@@ -58,7 +60,7 @@ File paths, attachments and placed drawings are never sent. Nothing is sent unti
 ## The key
 
 - Each provider has its own key. The keys are encrypted by the operating system's key store and kept in a file on this computer. cSlope never shows a key again; the settings say only whether one is set.
-- When the operating system has no key store (some Linux desktops), the keys are kept only until cSlope closes, and the settings say so. Enter them again after the next start.
+- When the operating system has no key store (some Linux desktops), the keys are kept only until cSlope closes, and the settings say so. Enter them again after the next start. Keys saved at an earlier start stay in their file and are there again at a start where the key store can be read.
 - A key belongs to its provider and the host it was given for, and is sent only there. Saving another host for the provider removes it; **Remove key** removes it at once, and removing the provider removes its key.
 - The requests, the lists of models included, are made by the app's main process, which alone holds the keys. They go only to the provider's own host; a redirect to another address is refused.
 - Settings from an earlier version, with one provider, open as the first provider in the list, with its key.
@@ -69,7 +71,7 @@ Sending needs your consent for the host shown: check **Allow sending to** *host*
 
 ## Changes, undo and locks
 
-- After an answer that changed the model, a **Changes** box lists each change. All changes of one answer are one undo step: **Undo** in the box, or *Undo* on the toolbar, takes them back together; either way the box then says **Undone** and the assistant is told with your next message. If you edit the model yourself while an answer waits for you (a question to unlock, or an analysis), the answer's changes become more than one undo step: the box's **Undo** is then off, and *Undo* on the toolbar takes the steps back one at a time.
+- After an answer that changed the model, a **Changes** box lists each change. All changes of one answer are one undo step: **Undo** in the box, or *Undo* on the toolbar, takes them back together; either way the box then says **Undone** and the assistant is told with your next message. *Redo* brings them back, and the box offers **Undo** again. If you edit the model yourself while an answer waits for you (a question to unlock, or an analysis), the answer's changes become more than one undo step: the box's **Undo** is then off, and *Undo* on the toolbar takes the steps back one at a time.
 - **Stop** ends an answer at once; the changes made so far stay, as one undo step.
 - The assistant leaves [locked](/docs/interface#editing-on-the-canvas) objects alone. When your request needs one changed, it asks in the conversation, with its reason: **Unlock** lets it go on, **Keep locked** leaves the object as it is. It asks for each unlock, and a yes covers only the objects the question names.
 - It changes the analysis options, the method, the slices, partial factors or the search only when you ask for it, and lists every such change.

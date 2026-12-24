@@ -578,12 +578,15 @@ fn objects_that_cannot_act_are_named() {
         warning_message(&d, None, "/materialBoundaries/1", "outside-model")
             .ends_with("lies outside the model: it divides nothing.")
     );
-    // a line load in the air; on or below the ground it is not reported
+    // an inclined line load in the air; a vertical one (y changes nothing
+    // for it), and one on or below the ground, are not reported
     let mut d = base();
     d["lineLoads"][0]["y"] = json!(6.0);
+    assert!(!validate(&d, None).iter().any(|i| i.code == "above-ground"));
+    d["lineLoads"][0]["angle"] = json!(30.0);
     assert_eq!(
         warning_message(&d, None, "/lineLoads/0/y", "above-ground"),
-        "The line load at x = 2 acts at y = 6, above the ground there (y = 0): its moment is taken from that point. Leave y out for a load on the ground."
+        "The line load at x = 2 acts at y = 6, above the ground there (y = 0): the moment of its horizontal part is taken from that point. Leave y out for a load on the ground."
     );
     d["lineLoads"][0]["y"] = json!(-1.0);
     assert!(!validate(&d, None).iter().any(|i| i.code == "above-ground"));
@@ -608,14 +611,20 @@ fn interslice_data_points_that_make_no_function_are_named() {
     let d = base();
     let with = |points: Value| json!({"intersliceFunction": "data-point-specified", "intersliceDataPoints": points});
     for (points, part) in [
-        (json!([]), "it needs at least two points"),
-        (json!([[0.0, 1.0]]), "it needs at least two points"),
-        (json!([[-3.0, 1.0], [7.0, 1.0]]), "x = -3 is outside 0 to 1"),
+        (json!([]), "so the half-sine function is used"),
+        (json!([[0.0, 1.0]]), "it needs at least two"),
+        (
+            json!([[-3.0, 1.0], [7.0, 1.0]]),
+            "x = -3 is outside 0 to 1 (the position between entry and exit) and is moved to the nearest end",
+        ),
         (
             json!([[0.5, 1.0], [0.2, 0.5]]),
-            "the x values must increase",
+            "the points are sorted by x",
         ),
-        (json!([[0.0, -1.0], [1.0, 2.0]]), "the value -1 is negative"),
+        (
+            json!([[0.0, -1.0], [1.0, 2.0]]),
+            "the value -1 is negative and is taken as 0",
+        ),
     ] {
         let m = warning_message(
             &d,

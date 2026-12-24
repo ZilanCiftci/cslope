@@ -335,6 +335,15 @@ pub fn local_surface_message(slope: &Slope, crit: &SearchPlane) -> Option<String
     if ground.x.len() < 2 {
         return None;
     }
+    // a surface added as an individual plane through the API: given on purpose
+    let key = plane_key(crit);
+    if slope
+        .individual_planes()
+        .iter()
+        .any(|p| plane_key(p) == key)
+    {
+        return None;
+    }
     let length = js::math::max_of(&ground.x) - js::math::min_of(&ground.x);
     let dist = js::math::hypot(&[crit.rc[0] - crit.lc[0], crit.rc[1] - crit.lc[1]]);
     if !(length > 0.0) || !(dist < LOCAL_SURFACE_SHARE * length) {
