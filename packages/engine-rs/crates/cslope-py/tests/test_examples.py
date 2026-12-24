@@ -80,7 +80,7 @@ def test_the_examples_in_order(tmp_path, monkeypatch, capsys):
         rows = list(csv.reader(f))
     assert len(rows) > 30 and rows[0] == ["Model", "Section A"]
 
-    # plot_sheet.py: the sheet with its summary pages, the drawing alone, and page 1 as PNG (with the plot extra)
+    # plot_sheet.py: the sheet with its summary pages, the drawing alone, and page 1 as PNG
     assert out["plot_sheet.py"].rstrip().endswith("wrote sheet.pdf, drawing.pdf")
     sheet, drawing = (tmp_path / "sheet.pdf").read_bytes(), (tmp_path / "drawing.pdf").read_bytes()
     assert sheet.startswith(b"%PDF-") and drawing.startswith(b"%PDF-") and len(sheet) > len(drawing)
@@ -89,7 +89,7 @@ def test_the_examples_in_order(tmp_path, monkeypatch, capsys):
 
         assert (tmp_path / "sheet.png").read_bytes().startswith(b"\x89PNG")
     except ImportError:
-        assert 'pip install "cslope[plot]"' in out["plot_sheet.py"]
+        assert "pip install pypdfium2 pillow" in out["plot_sheet.py"]
 
     # parameter_study.py: a table of F against phi'
     assert "Morgenstern-Price" in out["parameter_study.py"]

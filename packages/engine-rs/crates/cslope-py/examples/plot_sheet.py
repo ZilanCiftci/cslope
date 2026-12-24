@@ -17,7 +17,7 @@ m.plot("sheet.pdf")  # the drawing and the summary pages, as the app exports the
 m.plot("drawing.pdf", summary_pages=False)  # the drawing alone
 
 try:
-    m.result.plot("sheet.png", dpi=150)  # page 1 as an image: pip install "cslope[plot]"
+    m.result.plot("sheet.png", dpi=150)  # page 1 as an image
 except ImportError as e:
     print(e)
 print("wrote sheet.pdf, drawing.pdf")

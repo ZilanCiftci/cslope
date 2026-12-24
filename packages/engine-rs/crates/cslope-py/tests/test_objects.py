@@ -596,3 +596,51 @@ def test_the_unit_weight_of_water_is_an_option_of_the_model(tmp_path):
     m.options.water_unit_weight = None
     assert "waterUnitWeight" not in m.data["options"]
     assert Options(water_unit_weight=9.82).to_dict()["waterUnitWeight"] == 9.82
+
+
+def test_analyse_passes_on_the_inputs_warnings():
+    """(#254) Warnings of the validation, and a region left to the first
+    material, are Python warnings of the package's own category."""
+    import warnings
+
+    def slope():
+        m = cslope.Model("x")
+        m.exterior = [(0, 0), (0, 10), (10, 10), (20, 5), (30, 5), (30, 0)]
+        m.options.iterations = 500
+        m.options.refined_iterations = 0
+        return m
+
+    m = slope()
+    a = m.add_material("A", c=1, phi=30, gamma=18)
+    m.add_material("B", su=200, gamma=18)
+    m.add_interior_boundary([(0, 3), (30, 3)])
+    m.assign(a, at=(5, 8))  # the lower region is left out
+    m.add_piezometric_line([(0, 8), (30, 5)])  # and no gamma_sat
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        m.analyse()
+    messages = [str(w.message) for w in caught if issubclass(w.category, cslope.InputWarning)]
+    assert len(messages) == 2, messages
+    assert sum("has no unitWeightSat" in t for t in messages) == 1  # (B is in no region)
+    region = [t for t in messages if "no material assigned" in t]
+    assert region == [
+        "Model 'x': the region at (15, 1.5) has no material assigned and takes the first material, 'A', "
+        "as in the app. Assign it: model.assign(material, at=(x, y))."
+    ]
+    # they can stop a script
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", cslope.InputWarning)
+        with pytest.raises(cslope.InputWarning):
+            m.analyse()
+    # one material and no assignment: nothing to choose, nothing said
+    m = slope()
+    m.add_material("A", c=1, phi=30, gamma=18)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        m.analyse()
+
+
+def test_a_value_the_app_does_not_keep_is_shown_as_the_app_holds_it():
+    m = cslope.Model("x")
+    with pytest.raises(ValueError, match=r"the app takes 500 to 100000; it would hold 100000\)$"):
+        m.options.iterations = 2000000

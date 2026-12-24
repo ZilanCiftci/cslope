@@ -25,13 +25,25 @@ No trial surface gave a factor of safety. Every surface was skipped for one of t
 
 With Morgenstern-Price (or Spencer) and surfaces entering steeper than 70°, the moment and force factors never meet. Set **Crack at base angle** in the options, for example 60–70°, so that the steep part of each surface is cut off at a vertical crack ([Tension crack](/docs/analysis#tension-crack)).
 
+### No surface reached equilibrium
+
+> No valid slip surface was found. … surfaces were tried, and none reached equilibrium: the solver did not converge. Try another method (Janbu or Bishop).
+
+Surfaces were found and analyzed, but the method did not converge on any of them; the limits, the geometry and the strengths are then not what to look at. It happens mostly with Morgenstern-Price on angular surfaces, such as those of a block search through a single search object. Run Janbu or Bishop to see the surfaces. For a block search the message adds *or give the block search more search objects or other end angles*: a base between two objects is less angular than a V through one.
+
 ## Critical surface at a search limit
 
 > The critical surface lies on the edge of the search limits (exit at the right end of its range); the minimum may lie outside. Widen the search limits.
 
 The search only tries surfaces whose entry and exit lie within the ranges. When the critical surface enters or exits at the end of a range, a surface just beyond it may have a lower factor. Widen that range and run again until the critical surface lies inside both ([Search limits](/docs/search#search-limits)). With the block search the warning also names an end angle at the end of its range, or a base point at the end of a search object that is a line.
 
-The warning is only given for an end the search could go past. An end on the model's edge, on a corner of the ground (the toe, the crest, the bottom of a trench) or at the edge of a load is not reported, nor is a range of a single point: the critical surface often lies exactly there for a reason.
+The warning is only given for an end the search could go past. An end on the model's edge has a warning of its own ([below](#critical-surface-at-the-edge-of-the-model)); an end on a corner of the ground (the toe, the crest, the bottom of a trench) or at the edge of a load is not reported, nor is a range of a single point: the critical surface often lies exactly there for a reason.
+
+## Critical surface at the edge of the model
+
+> The critical surface enters at the left edge of the model, where the ground ends; a wider model may have a lower factor of safety. Extend the model to the left and run again.
+
+The critical surface starts or ends where the ground surface ends. The slide may then reach further than the model does: the search could not try surfaces beyond the edge, and the one it found is only the lowest inside the model. Extend the exterior on that side and run again until the critical surface lies inside the model. Custom surfaces are not reported.
 
 ## Shallow slides in cohesionless soil
 

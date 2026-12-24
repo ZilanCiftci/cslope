@@ -703,6 +703,7 @@ pub enum AnalysisWarningCode {
     SteepEntryNoEquilibrium,
     SteepEntryTension,
     SearchEdge,
+    ModelEdge,
 }
 
 /// Something about the input or the critical surface that the factor of
