@@ -151,6 +151,7 @@ m = p.model("Section A")
 print(m.result.fos, m.result_is_current)       # the saved result, without a run
 m.material("Clay").su = 35                      # now out of date
 r = m.analyse(threads=4)                        # run as the app runs it; kept on the model
+                                                # (warnings of the input: cslope.InputWarning)
 print(r.fos, r.fos_label, r.critical_surface["text"])
 r.to_csv("section-a-slices.csv")                # the app's slice table
 p.save()                                        # the app shows the new result as current
@@ -210,6 +211,7 @@ reinforcement), kN/m³, degrees (also a slice's base angle). Points are
 | `data` | the model's dict (the app's JSON shape): the way to what has no method (title block, waternet, earlier stage, rapid drawdown, parameters) |
 | `Result`: `fos`, `fos_label`, `method`, `critical_surface`, `warnings`, `summary`, `slices`, `to_csv(path=None, decimal_comma=False)`, `data`, `saved`, `is_current` | `slices` are dicts with the slice table's columns |
 | `plot(path=None, *, format=, summary_pages=True, title_line=, fit=, dpi=150, date=)` on a `Model` or a `Result` | the app's PDF sheet (bytes, or written to `path`); PNG for a path named `.png` |
+| `show(*, title_line=, fit=, dpi=150)` on a `Model` or a `Result` | the sheet's drawing in a window: a temporary PNG opened in the system's image program (its path is returned; the call does not wait), or under the cell in a notebook |
 
 The lists `materials`, `interior_boundaries`, `piezometric_lines`,
 `distributed_loads`, `line_loads`, `reinforcements`, `piles`,

@@ -63,6 +63,7 @@ A saved result carries a hash of the input it was computed for. When a model cha
 <Figure src="/media/python/sheet.png" alt="The result sheet of the model Section A: the slope in two materials with a piezometric line, a distributed load, the search limits, the critical circle with its slices and F 1.140, and the material table" caption="The sheet of the model from Build a project, drawn by m.plot() as PNG." />
 
 - **Format.** `plot(path)` writes the file and returns its bytes; without a path it returns the bytes. The format follows the extension (`.pdf` or `.png`) or `format="png"`; a `format` that contradicts a path named `.pdf` or `.png` raises `ValueError`, while a path with another or no extension takes either. A PNG is the drawing alone (page 1) at `dpi` (150 by default), rasterized with PDFium and Pillow; a model with a result, or the result, shows as its sheet in a notebook.
+- **In a window.** `m.show()` and `r.show()` show the drawing without naming a file: it is written to a temporary PNG and opened in the program your system shows images with (the call returns the file's path and does not wait for the window). In a notebook the sheet is shown under the cell instead. `title_line`, `fit` and `dpi` as for `plot`.
 - **The sheet.** A model of a project file is drawn with its sheet as saved: paper, view, layers, title block and annotations. A model built in Python, or read from an analysis document (`Model.from_definition`, and `cslope plot slope.json`), has the app's sheet for a new model, with the model's name as its title, and is fitted to the paper (`fit=True`): the model's exterior together with the critical circle's center and its F label, where those layers are on. `fit=False` keeps the sheet's view.
 - **Pages.** `summary_pages=False` leaves out the summary pages, `title_line=False` the line above the drawing; by default they follow the sheet's settings (the PDF button's menu in the app).
 - **Out of date.** A result computed for other input than the model's is drawn with the app's note that it is out of date.
@@ -81,7 +82,9 @@ cslope schema analysis-document                # the JSON schema of a document
 cslope plot site.cslp --model "Section A" -o section-a.pdf   # the result sheet (.png: the drawing as an image)
 ```
 
-The exit status is 0 when the analysis ran, 1 when it failed and 2 when the input is not valid (each issue is printed with its path). `--threads N` limits the threads; the result is the same for any number.
+The exit status is 0 when the analysis ran, 1 when it failed and 2 when the input is not valid (each issue is printed with its path). `--threads N` limits the threads; the result is the same for any number. `python -m cslope …` runs the same command, for where the `cslope` script is not on the path.
+
+`Model.analyse()` raises for input the engine would not run, and passes on what it ran with all the same as Python warnings of the class `cslope.InputWarning`: each warning of the validation (a material below the water without `gamma_sat`, for example) and, in a model with more than one material, each region that got the first material because none was assigned to it. `warnings.simplefilter("error", cslope.InputWarning)` makes a script stop on them.
 
 ## Analysis documents (JSON)
 

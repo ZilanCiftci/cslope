@@ -299,6 +299,52 @@ def test_png_is_page_one_and_needs_its_dependencies(tmp_path):
         assert m._repr_png_() is None
 
 
+@pytest.mark.skipif(not HAS_PNG, reason="a PNG needs pypdfium2 and Pillow (dependencies)")
+def test_show_opens_the_sheet_as_a_png(monkeypatch):
+    from cslope import plot as plotting
+
+    opened = []
+    monkeypatch.setattr(plotting, "_open_file", opened.append)
+    m = project.open(SHEETS).model("Synthetic sheet")
+    path = m.show(dpi=50)
+    try:
+        assert opened == [path] and path.endswith(".png")
+        assert Path(path).read_bytes() == m.plot(format="png", dpi=50)
+    finally:
+        Path(path).unlink()
+    # a result shows its own sheet
+    path = m.result.show(dpi=50)
+    try:
+        assert opened[-1] == path and Path(path).read_bytes().startswith(b"\x89PNG")
+    finally:
+        Path(path).unlink()
+    # in a notebook the sheet is shown under the cell, and no file is written
+    shown = []
+    fake = type(sys)("IPython")
+    fake.get_ipython = lambda: type("Shell", (), {"kernel": object()})()
+    fake.display = type(sys)("IPython.display")
+    fake.display.Image = lambda data: ("image", data)
+    fake.display.display = shown.append
+    monkeypatch.setitem(sys.modules, "IPython", fake)
+    monkeypatch.setitem(sys.modules, "IPython.display", fake.display)
+    count = len(opened)
+    assert m.show(dpi=50) is None and len(opened) == count
+    assert shown == [("image", m.plot(format="png", dpi=50))]
+
+
+def test_show_says_where_the_file_is_when_nothing_can_show_it(monkeypatch):
+    from cslope import plot as plotting
+
+    monkeypatch.setattr(plotting.sys, "platform", "linux")
+    monkeypatch.setattr(plotting.shutil, "which", lambda name: None)
+    with pytest.raises(RuntimeError, match=r"written to (\S+\.png), but there is no program to show it with \(xdg-open") as e:
+        plotting._open_file("/tmp/sheet.png")
+    assert "/tmp/sheet.png" in str(e.value)
+    # a model without a result has nothing to show
+    with pytest.raises(ValueError, match="no result"):
+        new_model().show()
+
+
 def test_format_and_arguments_are_checked(tmp_path):
     m = project.open(SHEETS).model("T-ACADS Simple")
     with pytest.raises(ValueError, match="format"):

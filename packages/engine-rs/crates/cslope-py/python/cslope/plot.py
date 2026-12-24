@@ -34,6 +34,10 @@ from __future__ import annotations
 import datetime
 import io
 import os
+import shutil
+import subprocess
+import sys
+import tempfile
 from typing import TYPE_CHECKING, Any, Dict, Optional, Union
 
 from . import _native  # type: ignore[attr-defined]
@@ -42,7 +46,7 @@ if TYPE_CHECKING:
     from .model import Model
     from .result import Result
 
-__all__ = ["sheet_pdf", "pdf_to_png", "plot"]
+__all__ = ["sheet_pdf", "pdf_to_png", "plot", "show"]
 
 PathLike = Union[str, "os.PathLike[str]"]
 
@@ -191,12 +195,55 @@ def plot(
 
 
 def repr_png(model: "Model", result: Optional["Result"] = None) -> Optional[bytes]:
-    """The sheet as PNG for a notebook, or None (no result, the ``plot``
-    extra not installed, or a sheet that cannot be drawn: a notebook's
-    display must not raise)."""
+    """The sheet as PNG for a notebook, or None (no result, or a sheet that
+    cannot be drawn: a notebook's display must not raise)."""
     if (result is None and model.result is None) or not model._ready():
         return None
     try:
         return plot(model, result, format="png", dpi=96)
     except Exception:  # noqa: BLE001 - see above
         return None
+
+
+def _in_notebook() -> bool:
+    """Whether the code runs in a notebook's kernel (which shows images itself)."""
+    ipython = sys.modules.get("IPython")
+    if ipython is None:
+        return False
+    shell = ipython.get_ipython()
+    return shell is not None and hasattr(shell, "kernel")
+
+
+def _open_file(path: str) -> None:
+    """Open ``path`` in the program the system shows such a file with."""
+    if sys.platform == "win32":
+        os.startfile(path)  # type: ignore[attr-defined,unused-ignore]  # noqa: S606 - a file written here
+        return
+    opener = "open" if sys.platform == "darwin" else "xdg-open"
+    if shutil.which(opener) is None:
+        raise RuntimeError("The sheet is written to {}, but there is no program to show it with ({} is not installed)".format(path, opener))
+    subprocess.Popen([opener, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # noqa: S603
+
+
+def show(
+    model: "Model",
+    result: Optional["Result"] = None,
+    *,
+    title_line: Optional[bool] = None,
+    fit: Optional[bool] = None,
+    dpi: int = DEFAULT_DPI,
+) -> Optional[str]:
+    """Show the sheet of ``model`` with ``result`` in a window; see
+    ``Model.show``."""
+    png = plot(model, result, format="png", title_line=title_line, fit=fit, dpi=dpi)
+    if _in_notebook():
+        from IPython.display import Image, display  # type: ignore[import-not-found,unused-ignore]
+
+        display(Image(data=png))
+        return None
+    # (kept: the program that shows it reads the file after this returns)
+    handle, path = tempfile.mkstemp(prefix="cslope-", suffix=".png")
+    with os.fdopen(handle, "wb") as f:
+        f.write(png)
+    _open_file(path)
+    return path

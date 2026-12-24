@@ -44,6 +44,7 @@ from . import _native  # type: ignore[attr-defined]
 from .build import (
     _ALL_OPTION_FIELDS,
     _OPTION_KEYS,
+    InputWarning,
     InvalidDefinition,
     Options,
     _distance_to_segment,
@@ -765,6 +766,24 @@ class BlockSearchObject(_Item):
 # ── the model ───────────────────────────────────────────────────────────
 
 
+def _left_to_the_first_material(model: Dict[str, Any], definition: Dict[str, Any]) -> List[Tuple[Tuple[float, float], str]]:
+    """The regions of ``definition`` that ``model`` assigns no material to
+    (a point in each, and the material it takes), for a model with more
+    than one material: with one there is nothing to choose."""
+    if len(model.get("materials") or []) < 2:
+        return []
+    assigned = [tuple(a.get("point") or ()) for a in model.get("regionMaterials") or []]
+
+    def by_the_model(p: Sequence[float]) -> bool:
+        return any(len(q) == 2 and abs(q[0] - p[0]) < 1e-9 and abs(q[1] - p[1]) < 1e-9 for q in assigned)
+
+    return [
+        ((float(a["point"][0]), float(a["point"][1])), str(a.get("materialName")))
+        for a in definition.get("regionAssignments") or []
+        if not by_the_model(a["point"])
+    ]
+
+
 class Model:
     """One model: the exterior, materials, water, loads, support, search and
     options, its result and its run (see the module's docs).
@@ -855,8 +874,12 @@ class Model:
             option = _ALL_OPTION_FIELDS.get(what[len("options."):]) if what.startswith("options.") else None
             allowed = _OPTION_RANGES.get(option[0]) if option else None
             raise ValueError(
-                "{} = {!r} is not a value the app keeps ({}it would hold {!r})".format(
-                    what, value, "the app takes {}; ".format(allowed) if allowed else "", got
+                "{} = {!r} is not a value the app keeps ({}it would hold {})".format(
+                    what,
+                    value,
+                    "the app takes {}; ".format(allowed) if allowed else "",
+                    # (a whole number the app holds as a float: 100000, not 100000.0)
+                    repr(int(got)) if isinstance(got, float) and got.is_integer() and abs(got) < 1e15 else repr(got),
                 )
             )
 
@@ -1293,8 +1316,11 @@ class Model:
         self._change(lambda d: d.__setitem__("customPlanesOnly", value))
 
     def add_block_search_object(self, points: Any) -> BlockSearchObject:
-        """A polyline (m) along which a block search
-        (``options.search_method = "block"``) places the block's base."""
+        """A search object of a block search (``options.search_method =
+        "block"``): one point is a fixed point, two a line, three or more a
+        window. Each trial surface takes one point of every object, joined
+        from left to right as the block's base, so a base along a layer
+        takes two objects (one under the crest, one under the toe)."""
         rows = self.data.get("blockSearchObjects") or []
         row = {"id": self._new_id("bso", rows), "points": _pts(_points(points, "block search object", 1))}
         self._change(lambda d: d.__setitem__("blockSearchObjects", list(d.get("blockSearchObjects") or []) + [row]))
@@ -1400,6 +1426,17 @@ class Model:
         errors = [i for i in issues if i.get("severity", "error") == "error"]
         if errors:
             raise InvalidDefinition(errors)
+        # what the run goes on with, said rather than dropped
+        for issue in issues:
+            if issue.get("severity") == "warning":
+                warnings.warn("Model {!r}: {}".format(self.name, issue.get("message")), InputWarning, stacklevel=2)
+        for point, material in _left_to_the_first_material(snapshot, doc["definition"]):
+            warnings.warn(
+                "Model {!r}: the region at ({:g}, {:g}) has no material assigned and takes the first material, {!r}, "
+                "as in the app. Assign it: model.assign(material, at=(x, y)).".format(self.name, point[0], point[1], material),
+                InputWarning,
+                stacklevel=2,
+            )
         data: Dict[str, Any] = cast(Any, cslope.analyse(cast(Any, doc), threads=threads, progress=cast(Any, progress), cancel=cancel))
         if (doc["options"].get("fem") or {}).get("enabled") is True:
             warnings.warn(
@@ -1477,8 +1514,21 @@ class Model:
             date=date,
         )
 
+    def show(self, *, title_line: Optional[bool] = None, fit: Optional[bool] = None, dpi: int = 150) -> Optional[str]:
+        """Show the result sheet in a window: the drawing (page 1, as
+        ``plot(format="png")``) is written to a temporary PNG, opened in
+        the program the system shows images with, and its path returned;
+        the call does not wait for the window. In a notebook the sheet is
+        shown under the cell instead (returns None). ``title_line``,
+        ``fit`` and ``dpi`` as ``plot``. Raises ``ValueError`` without a
+        result, and ``RuntimeError`` (naming the file written) where there
+        is nothing to show an image with."""
+        from .plot import show
+
+        return show(self, None, title_line=title_line, fit=fit, dpi=dpi)
+
     def _repr_png_(self) -> Optional[bytes]:
-        """The sheet in a notebook (with the ``plot`` extra and a result)."""
+        """The sheet in a notebook (for a model with a result)."""
         from .plot import repr_png
 
         return repr_png(self)

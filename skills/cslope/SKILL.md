@@ -68,7 +68,7 @@ d.options.slices = 30
 d.save("slope.json")                         # validates, then writes
 ```
 
-- `assign` every region; a region without an assignment is an error.
+- `assign` every region; a region without an assignment is an error. (`cslope.Model` gives it the first material, as the app does, and `analyse()` says so with a `cslope.InputWarning`; read the warnings.)
 - Give `gamma_sat` for every material that can be below the piezometric line.
 - `free_water=True` lets water above the ground (a lake, a ditch) act on the slope; `False` cuts the line at the ground.
 - `d.options` has fixed attributes (`method`, `slices`, `iterations`, `refined_iterations`, `composite_surfaces`, `search_method`, `interslice_function`, `tolerance`, `min_slip_depth`, `tension_crack_depth`, `seismic_horizontal`, `seismic_vertical`, `both_directions`, `partial_factors`). A misspelt one is an `AttributeError`, never a silent default. Its defaults are the app's for a new model.
@@ -136,6 +136,7 @@ png = m.plot(format="png", dpi=150)          # page 1 as PNG bytes
 - From the command line: `cslope plot slope.json -o sheet.png` (or a `.cslp` with `--model NAME`); it runs the model first if it has no result. `--no-summary` leaves out the summary pages.
 - The format follows the file's extension (`.pdf` or `.png`) or `format=`; a `format` that contradicts a `.pdf` or `.png` name raises `ValueError` (the command: exit code 2).
 - PNG needs nothing extra: pypdfium2 and Pillow come with the package.
+- `m.show()` / `r.show()` opens the drawing in a window on the machine the code runs on (in a notebook: under the cell). Use it only when the person runs the code at their own screen; otherwise write a file with `plot` and give its path.
 - A model from a project is drawn with the sheet the person set up in the app (paper, view, labels); a model built in Python or read from an analysis document has no sheet of its own: it is fitted to the paper, with the model's name as the sheet's title.
 - A result that is out of date is drawn with the app's out-of-date note: run the model again first.
 - Placed drawings (attachments) are not drawn.

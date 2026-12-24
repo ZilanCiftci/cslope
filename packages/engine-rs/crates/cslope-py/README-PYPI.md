@@ -54,6 +54,7 @@ r = m.analyze()                                 # as the app runs it
 print(r.fos, r.fos_label, r.critical_surface["text"])
 r.to_csv("slices.csv")                          # the app's slice table
 r.plot("sheet.pdf")                             # the app's PDF sheet (or "sheet.png")
+r.show()                                        # the sheet in a window
 p.save()
 
 p = cslope.Project()
@@ -229,6 +230,8 @@ cslope plot site.cslp [--model NAME] [-o PATH] [--format pdf|png] [--no-summary]
 cslope schema [name]
 cslope info
 ```
+
+`python -m cslope ...` runs the same command.
 
 `cslope analyze site.cslp` analyzes models of a project file as the app
 runs them (the active model by default); with `--write` it saves the results

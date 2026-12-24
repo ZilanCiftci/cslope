@@ -286,9 +286,36 @@ pub fn analysis_result(
             })
             .collect();
         let steep = steep_entry_message(slope, &candidates);
+        // Surfaces were tried, and each failed in the solver: the limits,
+        // the geometry and the strengths are then not what to check.
+        let tried = slope
+            .search()
+            .iter()
+            .filter(|p| p.below_min_size != Some(true))
+            .count();
+        let not_converged = (!candidates.is_empty() && candidates.len() == tried).then(|| {
+            format!(
+                "{} tried, and {} equilibrium: the solver did not converge. Try another method (Janbu or Bishop){}.",
+                if tried == 1 {
+                    "One surface was".to_string()
+                } else {
+                    format!("{tried} surfaces were")
+                },
+                if tried == 1 {
+                    "it did not reach"
+                } else {
+                    "none reached"
+                },
+                if slope.block_search_objects().is_empty() {
+                    ""
+                } else {
+                    ", or give the block search more search objects or other end angles"
+                }
+            )
+        });
         return Err(crate::error::EngineError::new(format!(
             "No valid slip surface was found. {}{}",
-            steep.unwrap_or_else(|| {
+            steep.or(not_converged).unwrap_or_else(|| {
                 "Check the search limits, the geometry and the material strengths.".to_string()
             }),
             custom_surfaces_message(slope)

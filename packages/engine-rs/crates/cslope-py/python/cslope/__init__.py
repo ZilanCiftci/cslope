@@ -48,6 +48,7 @@ from ._native import (
 )
 
 __all__ = [
+    "InputWarning",
     "Model",
     "Project",
     "Result",
@@ -255,6 +256,7 @@ class Slope(_native.Slope):
 
 
 # The objects (after the functions above, which they use).
+from .build import InputWarning  # noqa: E402
 from .model import Model  # noqa: E402
 from .project import Project  # noqa: E402
 from .result import Result  # noqa: E402
