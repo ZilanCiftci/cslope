@@ -26,7 +26,11 @@ The drawing is bounded: Ctrl-C stops it (KeyboardInterrupt), it may use
 256 MB (MemoryError past that; a sheet takes about 16 MB) and five minutes
 (TimeoutError; a sheet takes a fraction of a second, but a view locked on a
 few centimeters of a model can take without end), and its input may nest
-200 levels (ValueError).
+200 levels (ValueError). Ctrl-C and the time limit act between the
+drawing's steps: one step, the division of a model with hundreds of crossing
+material boundaries into regions, can itself take most of a minute, and
+runs to its end first. A PNG may have 200 million pixels (ValueError past
+that, with the dpi that fits).
 """
 
 from __future__ import annotations
@@ -108,6 +112,12 @@ def sheet_pdf(
     return bytes(_native.sheet_pdf(doc))
 
 
+#: The most pixels of a PNG: a large sheet at a high dpi (A0 at 1200 dpi is
+#: 2 200 million pixels, 9 GB as a bitmap) would take the machine's memory.
+#: A0 at 300 dpi is 139 million.
+MAX_PNG_PIXELS = 200_000_000
+
+
 def _check_dpi(dpi: Any) -> None:
     if not isinstance(dpi, (int, float)) or isinstance(dpi, bool) or not 10 <= dpi <= 1200:
         raise ValueError("dpi is a number from 10 to 1200, not {!r}".format(dpi))
@@ -123,7 +133,17 @@ def pdf_to_png(pdf: bytes, dpi: int = DEFAULT_DPI) -> bytes:
     _check_dpi(dpi)
     document = pdfium.PdfDocument(pdf)
     try:
-        bitmap = document[0].render(scale=dpi / 72)
+        page = document[0]
+        width, height = page.get_size()  # in points (1/72 in)
+        pixels = (width * dpi / 72) * (height * dpi / 72)
+        if pixels > MAX_PNG_PIXELS:
+            fits = int(72 * (MAX_PNG_PIXELS / (width * height)) ** 0.5)
+            raise ValueError(
+                "A PNG of this sheet at {:g} dpi would have {:.0f} million pixels (the most is {:.0f} million): use dpi {} or less, or write a PDF.".format(
+                    dpi, pixels / 1e6, MAX_PNG_PIXELS / 1e6, fits
+                )
+            )
+        bitmap = page.render(scale=dpi / 72)
         image = bitmap.to_pil()
         buffer = io.BytesIO()
         image.save(buffer, format="PNG", dpi=(dpi, dpi))

@@ -3,7 +3,7 @@
  * beside Send (issue #240): a compact button with the active model's name
  * and its provider, opening a `Menu` of the ticked models grouped by
  * provider, the effort levels of the active model where it takes them,
- * and "Manage models" (File › AI assistant). The choice is kept in the
+ * and "Manage models" (File › Assistant settings). The choice is kept in the
  * settings by the main process; the conversation stays when it changes.
  */
 import { Fragment, useRef, useState } from "react";
@@ -38,6 +38,8 @@ export function ModelSelector({
   const model = provider?.models.find((m) => m.id === settings.model) ?? null;
   const withModels = settings.providers.filter((p) => p.models.length > 0);
   const effortText = model?.effort ? EFFORT_LABEL[model.effort] : null;
+  // The button's name ends with the text it shows (the effort without the word).
+  const summaryShown = model ? [model.name, provider?.name, effortText].filter(Boolean).join(" · ") : "Choose a model";
   const summary = model ? [model.name, provider?.name, effortText && `${effortText} effort`].filter(Boolean).join(" · ") : null;
 
   const openMenu = () => {
@@ -59,13 +61,13 @@ export function ModelSelector({
       <button
         ref={buttonRef}
         type="button"
-        aria-label="Assistant model"
+        aria-label={`Assistant model: ${summaryShown}`}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
         title={disabled ? "The model stays until the answer is complete" : summary ? `Model: ${summary}` : "Choose the model"}
         onClick={() => (open ? close(false) : openMenu())}
-        className="h-[22px] min-w-0 max-w-full flex items-center gap-1 pl-1.5 pr-1 rounded-xs text-[11px] cursor-pointer hover:bg-(--color-vsc-list-hover) disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent"
+        className="h-[22px] min-w-0 max-w-full flex items-center gap-1 pl-1.5 pr-1 rounded-xs text-[11px] cursor-pointer hover:bg-(--color-vsc-list-hover) disabled:cursor-default disabled:hover:bg-transparent"
         style={{ color: "var(--color-vsc-text)", background: open ? "var(--color-vsc-list-hover)" : undefined }}
       >
         <span className="truncate">{model ? model.name : "Choose a model"}</span>
@@ -74,7 +76,14 @@ export function ModelSelector({
             {`· ${[provider?.name, effortText].filter(Boolean).join(" · ")}`}
           </span>
         )}
-        <ChevronDown size={12} strokeWidth={1.75} className="shrink-0" style={{ color: "var(--color-vsc-text-muted)" }} aria-hidden />
+        {/* Locked while an answer runs: the name keeps its contrast, the chevron fades. */}
+        <ChevronDown
+          size={12}
+          strokeWidth={1.75}
+          className="shrink-0"
+          style={{ color: "var(--color-vsc-text-muted)", opacity: disabled ? 0.4 : undefined }}
+          aria-hidden
+        />
       </button>
       {open && (
         <Menu
@@ -142,7 +151,7 @@ export function ModelSelector({
           )}
           {withModels.length > 0 && <MenuSeparator />}
           <MenuItem
-            title="Providers, keys and the models in this list (File › AI assistant)"
+            title="Providers, keys and the models in this list (File › Assistant settings)"
             onClick={() => {
               close(false);
               onManage();

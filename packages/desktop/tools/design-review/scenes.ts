@@ -1664,24 +1664,24 @@ const dialogs: Scene[] = [
   },
   {
     id: "dlg-assistant-settings",
-    title: "AI assistant settings (File › AI assistant)",
+    title: "Assistant settings (File › Assistant settings)",
     area: "dialogs",
     open: async (ctx) => {
       await ctx.tab("File");
-      await ctx.click("AI assistant");
-      const dialog = ctx.page.getByRole("dialog", { name: "AI assistant" });
+      await ctx.click("Assistant settings");
+      const dialog = ctx.page.getByRole("dialog", { name: "Assistant settings" });
       await dialog.getByRole("grid", { name: "Providers" }).waitFor({ timeout: 10_000 });
       return { focus: dialog };
     },
   },
   {
     id: "dlg-assistant-settings-local",
-    title: "AI assistant settings, an OpenAI-compatible server on this computer (not saved)",
+    title: "Assistant settings, an OpenAI-compatible server on this computer (not saved)",
     area: "dialogs",
     open: async (ctx) => {
       await ctx.tab("File");
-      await ctx.click("AI assistant");
-      const dialog = ctx.page.getByRole("dialog", { name: "AI assistant" });
+      await ctx.click("Assistant settings");
+      const dialog = ctx.page.getByRole("dialog", { name: "Assistant settings" });
       await dialog.getByRole("button", { name: "+ Add OpenAI-compatible" }).click();
       await dialog.getByLabel("Base URL", { exact: true }).fill("http://localhost:11434/v1");
       await dialog.getByRole("textbox", { name: "Model name" }).fill("local-model");
@@ -1692,13 +1692,13 @@ const dialogs: Scene[] = [
   },
   {
     id: "dlg-assistant-settings-two",
-    title: "AI assistant settings with two providers, the model server's fetched list ticked in part (scripted, nothing sent)",
+    title: "Assistant settings with two providers, the model server's fetched list ticked in part (scripted, nothing sent)",
     area: "dialogs",
     open: async (ctx) => {
       await scriptedAssistant(ctx, true);
       await ctx.tab("File");
-      await ctx.click("AI assistant");
-      const dialog = ctx.page.getByRole("dialog", { name: "AI assistant" });
+      await ctx.click("Assistant settings");
+      const dialog = ctx.page.getByRole("dialog", { name: "Assistant settings" });
       await dialog.getByRole("grid", { name: "Providers" }).getByText("Model server").click();
       await dialog.getByRole("button", { name: "Refresh" }).or(dialog.getByRole("button", { name: "Fetch models" })).click();
       await dialog.getByRole("checkbox", { name: "local-coder" }).waitFor({ timeout: 5000 });
@@ -1954,12 +1954,12 @@ const assistantScenes: Scene[] = [
   },
   {
     id: "assistant-setup",
-    title: "Assistant panel without a provider (points to File › AI assistant)",
+    title: "Assistant panel without a provider (points to File › Assistant settings)",
     area: "sidebar",
     open: async (ctx) => {
       await scriptedAssistant(ctx, false);
       await ctx.page.getByRole("button", { name: "Open assistant" }).click();
-      await ctx.page.getByText("Set up a provider in File › AI assistant to use the assistant.").waitFor({ timeout: 5000 });
+      await ctx.page.getByText("Set up a provider in File › Assistant settings to use the assistant.").waitFor({ timeout: 5000 });
       return { focus: assistantPanel(ctx) };
     },
   },
@@ -1998,10 +1998,10 @@ const assistantScenes: Scene[] = [
       await scriptedAssistant(ctx, true);
       await ctx.page.getByRole("button", { name: "Open assistant" }).click();
       await ctx.page.getByText("Sends to localhost:11434").waitFor({ timeout: 5000 });
-      await ctx.page.getByRole("button", { name: "Assistant model", exact: true }).click();
+      await ctx.page.getByRole("button", { name: /^Assistant model/ }).click();
       await ctx.page.getByRole("menuitemradio", { name: "Fixture large" }).click();
       await ctx.page.getByText("Sends to api.anthropic.com").waitFor({ timeout: 5000 });
-      await ctx.page.getByRole("button", { name: "Assistant model", exact: true }).click();
+      await ctx.page.getByRole("button", { name: /^Assistant model/ }).click();
       await ctx.page.getByRole("menu", { name: "Assistant model" }).waitFor({ timeout: 5000 });
       await ctx.wait(200);
     },

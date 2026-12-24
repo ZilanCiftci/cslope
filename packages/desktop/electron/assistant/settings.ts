@@ -490,7 +490,7 @@ export class AssistantSettingsStore {
     const s = this.load();
     const provider = s.providers.find((p) => p.id === u.providerId);
     const model = provider?.models.find((m) => m.id === u.model);
-    if (!provider || !model) return fail("That model is not in the list. Tick it in File › AI assistant.");
+    if (!provider || !model) return fail("That model is not in the list. Tick it in File › Assistant settings.");
     if (u.effort !== undefined) {
       if (u.effort !== null && !(isEffort(u.effort) && model.efforts.includes(u.effort))) {
         return fail(`${model.name} does not take that effort level.`);
@@ -526,18 +526,18 @@ export class AssistantSettingsStore {
   /** What a request needs, or why there may be none: a provider, a model, a consent naming its host, and a key where one is needed. */
   requestConfig(): RequestConfig {
     const s = this.load();
-    if (!s.providers.length) return { ok: false, error: "Set up a provider in the AI assistant settings first." };
+    if (!s.providers.length) return { ok: false, error: "Set up a provider in the assistant settings first." };
     const p = s.providers.find((q) => q.id === s.active?.providerId);
     const model = p?.models.find((m) => m.id === s.active?.model);
-    if (!p || !model) return { ok: false, error: "Tick a model in the AI assistant settings first." };
+    if (!p || !model) return { ok: false, error: "Tick a model in the assistant settings first." };
     const endpoint = resolveEndpoint(p.kind, p.baseUrl);
     if (!endpoint.ok) return { ok: false, error: endpoint.error };
     if (!s.consentHosts.includes(endpoint.host)) {
-      return { ok: false, error: `Allow sending to ${endpoint.host} in the AI assistant settings first.` };
+      return { ok: false, error: `Allow sending to ${endpoint.host} in the assistant settings first.` };
     }
     const key = this.key(p.id, endpoint.host);
     if (p.kind === "anthropic" && !key) {
-      return { ok: false, error: `Enter a key for ${endpoint.host} in the AI assistant settings first.` };
+      return { ok: false, error: `Enter a key for ${endpoint.host} in the assistant settings first.` };
     }
     const effort = model.effort && model.efforts.includes(model.effort) ? model.effort : undefined;
     const maxTokens = model.thinking ? Math.min(model.maxTokens ?? THINKING_MAX_TOKENS, THINKING_MAX_TOKENS) : Math.min(model.maxTokens ?? DEFAULT_MAX_TOKENS, DEFAULT_MAX_TOKENS);

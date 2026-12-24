@@ -45,7 +45,7 @@ export const ASSISTANT_TOOLS: readonly AssistantTool[] = [
 
 /** What the tool set offered in a conversation depends on. */
 export interface ToolSetOptions {
-  /** The basic tool set (File › AI assistant), for small models. */
+  /** The basic tool set (File › Assistant settings), for small models. */
   basic: boolean;
   /** The user turned on sending the sheet as an image. */
   sendSheetImage: boolean;

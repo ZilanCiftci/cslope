@@ -67,6 +67,13 @@ def _read(path: str) -> Dict[str, Any]:
     return doc
 
 
+def _plain(text: Any) -> str:
+    """A name from a file as one line of plain text for the output: without
+    the characters that are not printable (line breaks, tabs, the escape
+    character that starts a terminal's control sequences)."""
+    return "".join(c for c in str(text) if c.isprintable())
+
+
 def _print_issues(issues: List[Dict[str, Any]], out: TextIO) -> None:
     for i in issues:
         severity = i.get("severity", "error")
@@ -285,7 +292,7 @@ def _analyse_project(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
             listed.append({"id": m.id, "name": m.name, "summary": summary, "result": result})
         else:
             if len(p.models) > 1 or args.all:
-                out.write("{}:\n".format(m.name))
+                out.write("{}:\n".format(_plain(m.name)))
             out.write(format_summary(summary))
         if args.write:
             if fem:
@@ -345,7 +352,7 @@ def _cmd_export(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
                 target = os.path.join(args.output, _file_name(m.id, i, used))
                 with open(target, "w", encoding="utf-8", newline="\n") as f:
                     f.write(dumps(doc))
-                out.write("{}\t{}\n".format(target, m.name))
+                out.write("{}\t{}\n".format(target, _plain(m.name)))
             return EXIT_OK
         if args.all:
             listed = [{"id": m.id, "name": m.name, "document": d} for m, d in docs]
@@ -410,7 +417,7 @@ def _cmd_plot(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         return EXIT_ANALYSIS
     except OSError as e:
         raise _Invalid([{"path": "", "message": "Cannot write {}: {}".format(output, e.strerror or e)}]) from None
-    out.write("{}\t{}\n".format(output, model.name))
+    out.write("{}\t{}\n".format(output, _plain(model.name)))
     return EXIT_OK
 
 

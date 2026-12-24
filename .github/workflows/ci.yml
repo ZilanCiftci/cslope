@@ -184,6 +184,13 @@ jobs:
         run: |
           bun packages/desktop/scripts/project-corpus.ts
           git diff --exit-code -- packages/engine-rs/golden/project-corpus.json
+      # The sheet's bundle in the Python package (crates/cslope-py/sheet) is
+      # the code that draws the sheet there: built again from packages/render
+      # and compared, so that the committed file is what its sources give.
+      - name: Sheet bundle is built from its sources
+        run: |
+          bun packages/render/scripts/build.ts
+          git diff --exit-code -- packages/engine-rs/crates/cslope-py/sheet
       # The .cslp format and project schema versions are the same in the app
       # and in the Rust reader and writer (cslope-project, the Python
       # package's); a change to one without the other fails here.
@@ -249,7 +256,8 @@ jobs:
   # engine (internal functions the tests call): the quick set.
   engine:
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    # Runs also when the changes job failed: a skipped job counts as passed.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -305,7 +313,8 @@ jobs:
   # (its generated glue must match the committed one; size budget).
   rust:
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    # Runs also when the changes job failed: a skipped job counts as passed.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -401,7 +410,8 @@ jobs:
   # a py-v* tag. Not a required check yet (#86).
   python:
     needs: changes
-    if: needs.changes.outputs.python == 'true'
+    # Runs also when the changes job failed: a skipped job counts as passed.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

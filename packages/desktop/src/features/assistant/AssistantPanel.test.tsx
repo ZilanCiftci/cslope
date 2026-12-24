@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useAppStore } from "../../store/app-store";
 import { performRedo, performUndo } from "../../store/selectors";
 import { AssistantPanel } from "./AssistantPanel";
-import { MAX_ROUNDS, useAssistantStore, withLatestImageOnly } from "./conversation";
+import { MAX_CALLS_PER_ROUND, MAX_COPIES_PER_TURN, MAX_ROUNDS, useAssistantStore, withLatestImageOnly } from "./conversation";
 import { TOOL_NAME, type AssistantMessage, type AssistantToolCall } from "./protocol";
 import { answer, installScriptedBridge, READY_SETTINGS, removeScriptedBridge, type ScriptedAnswer } from "./scripted-bridge";
 import { modelSnapshot, pastSteps, store, syntheticSlope } from "./tools/test-helpers";
@@ -53,18 +53,18 @@ describe("the Assistant panel", () => {
 
   it("sends nothing until a provider is set up, and points to the settings", async () => {
     const { bridge, requests } = await openPanel([answer("Hi")], { ...READY_SETTINGS, provider: null, host: null, consentHost: null, hasKey: false });
-    expect(within(log()).getByText("Set up a provider in File › AI assistant to use the assistant.")).toBeInTheDocument();
+    expect(within(log()).getByText("Set up a provider in File › Assistant settings to use the assistant.")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Message to the assistant" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     await useAssistantStore.getState().send("Hello");
     expect(bridge.assistantStream).not.toHaveBeenCalled();
     expect(requests).toEqual([]);
-    expect(screen.getByRole("button", { name: "Open the AI assistant settings" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Assistant settings" })).toBeInTheDocument();
   });
 
   it("sends nothing without the consent for the host", async () => {
     const { bridge } = await openPanel([answer("Hi")], { ...READY_SETTINGS, consentHost: null });
-    expect(within(log()).getByText("Allow sending to api.anthropic.com in File › AI assistant first.")).toBeInTheDocument();
+    expect(within(log()).getByText("Allow sending to api.anthropic.com in File › Assistant settings first.")).toBeInTheDocument();
     await useAssistantStore.getState().send("Hello");
     expect(bridge.assistantStream).not.toHaveBeenCalled();
   });
@@ -142,7 +142,7 @@ describe("the Assistant panel", () => {
     expect(requests.at(-1)!.messages.at(-1)).toMatchObject({ role: "user", text: expect.stringMatching(/undid these changes[\s\S]*Thanks$/) });
   });
 
-  it("marks a turn undone, and tells the model, when the user undid it with Edit › Undo", async () => {
+  it("marks a turn undone, and tells the model, when the user undid it with Undo on the toolbar", async () => {
     const { requests } = await openPanel([answer("", [setCohesion(13)]), answer("Done."), answer("Fine.")]);
     const before = modelSnapshot();
     await say("Change it");
@@ -185,7 +185,7 @@ describe("the Assistant panel", () => {
       expect(within(changes).queryByRole("button", { name: "Undo" })).toBeNull();
     });
 
-    it("works the same after Edit › Undo, time after time", async () => {
+    it("works the same after Undo on the toolbar, time after time", async () => {
       await openPanel([answer("", [setCohesion(13)]), answer("Done.")]);
       const before = modelSnapshot();
       await say("Change it");
@@ -317,7 +317,7 @@ describe("the Assistant panel", () => {
   });
 
   it("shows the provider's error and ends the turn", async () => {
-    await openPanel([{ events: [{ type: "error", message: "api.anthropic.com did not accept the key. Check the key in the AI assistant settings." }] }]);
+    await openPanel([{ events: [{ type: "error", message: "api.anthropic.com did not accept the key. Check the key in the assistant settings." }] }]);
     await say("Hello");
     await turnEnded();
     expect(screen.getByRole("alert")).toHaveTextContent("did not accept the key");
@@ -332,7 +332,7 @@ describe("the Assistant panel", () => {
     expect(modelSnapshot()).toBe(before);
     expect(pastSteps()).toBe(0);
     expect(screen.queryByRole("region", { name: "Changes" })).toBeNull();
-    expect(within(log()).getByRole("alert")).toHaveTextContent(/^The answer reached the provider's length limit and was cut off\.$/);
+    expect(within(log()).getByRole("alert")).toHaveTextContent(/^The answer reached the provider's length limit and was cut off\. Ask for the rest, or ask in smaller steps\.$/);
     expect(requests).toHaveLength(1);
     // The call is not kept either: without a result, the provider would refuse every later request.
     await say("Hi");
@@ -372,7 +372,7 @@ describe("the Assistant panel", () => {
       });
       await say("Read the model");
       await turnEnded();
-      expect(within(log()).getByRole("alert")).toHaveTextContent(/^The assistant stopped unexpectedly: The connection to the main process was lost\.$/);
+      expect(within(log()).getByRole("alert")).toHaveTextContent(/^The assistant stopped unexpectedly: The connection to the main process was lost\. Send the message again\.$/);
       expect(useAssistantStore.getState().running).toBe(false);
       expect(requests).toHaveLength(1);
 
@@ -394,7 +394,7 @@ describe("the Assistant panel", () => {
       } finally {
         failing.mockRestore();
       }
-      expect(within(log()).getByRole("alert")).toHaveTextContent(/^The assistant stopped unexpectedly: The tools could not be run\.$/);
+      expect(within(log()).getByRole("alert")).toHaveTextContent(/^The assistant stopped unexpectedly: The tools could not be run\. Send the message again\.$/);
       expect(useAssistantStore.getState().running).toBe(false);
 
       await say("Hi");
@@ -413,7 +413,7 @@ describe("the Assistant panel", () => {
     // The consent was taken back in the settings since the panel read them.
     bridge.settings = { ...READY_SETTINGS, consentHost: null };
     await user.click(screen.getByRole("button", { name: "Send" }));
-    expect(await within(log()).findByText("Allow sending to api.anthropic.com in File › AI assistant first.")).toBeInTheDocument();
+    expect(await within(log()).findByText("Allow sending to api.anthropic.com in File › Assistant settings first.")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Message to the assistant" })).toHaveValue("Lower the water table"));
     expect(within(log()).queryByText("Lower the water table")).toBeNull();
     expect(requests).toEqual([]);
@@ -473,6 +473,8 @@ describe("the Assistant panel", () => {
       expect(requests).toHaveLength(1);
 
       await userEvent.setup().click(within(question).getByRole("button", { name: "Unlock" }));
+      // The button that held the focus is gone with the answer: the focus goes to the message box.
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Message to the assistant" })).toHaveFocus());
       await turnEnded();
       expect(within(question).getByText("Unlocked.")).toBeInTheDocument();
       expect(store().coordinates[2]).toEqual([21, 10]);
@@ -494,10 +496,24 @@ describe("the Assistant panel", () => {
       await userEvent.setup().click(within(question).getByRole("button", { name: "Keep locked" }));
       await turnEnded();
       expect(within(question).getByText("Kept locked.")).toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Message to the assistant" })).toHaveFocus();
       expect(modelSnapshot()).toBe(before);
       expect(pastSteps()).toBe(0);
       expect(JSON.stringify(requests[1].messages.at(-1))).toMatch(/The user declined/);
       expect(screen.queryByRole("region", { name: "Changes" })).toBeNull();
+    });
+
+    it("leaves the focus where the user put it when a question is answered", async () => {
+      lockExterior();
+      await openPanel([answer("", [unlock()]), answer("I left it as it is.")]);
+      await say("Move the crest");
+      await screen.findByRole("region", { name: "Unlock Exterior boundary?" });
+      const settings = screen.getByRole("button", { name: "Assistant settings" });
+      settings.focus();
+      act(() => useAssistantStore.getState().stop());
+      await turnEnded();
+      expect(screen.getByText("Kept locked.")).toBeInTheDocument();
+      expect(settings).toHaveFocus();
     });
 
     it("declines a waiting unlock when the user stops the turn", async () => {
@@ -563,7 +579,7 @@ describe("the Assistant panel", () => {
     ]);
     await say("Move the crest");
     await turnEnded();
-    expect(within(log()).getByRole("alert")).toHaveTextContent(/could not be used.*Nothing was run\.$/);
+    expect(within(log()).getByRole("alert")).toHaveTextContent(/could not be used.*Nothing was run\. Ask again, or choose another model\.$/);
     expect(screen.queryByRole("region", { name: "Unlock Exterior boundary?" })).toBeNull();
     expect(modelSnapshot()).toBe(before);
     expect(requests).toHaveLength(1);
@@ -603,6 +619,82 @@ describe("the Assistant panel", () => {
     const sent = JSON.stringify(requests);
     expect(sent.includes("Road embankment")).toBe(sendProjectInfo);
     expect(sent.includes("A synthetic client")).toBe(sendProjectInfo);
+  });
+
+  describe("the limits of one answer", () => {
+    const toolResultsOf = (m: AssistantMessage | undefined) => (m?.role === "tool" ? m.results : []);
+
+    it("runs nothing of a round with more tool calls than the most of one round, and tells the model", async () => {
+      const before = modelSnapshot();
+      const many = Array.from({ length: MAX_CALLS_PER_ROUND + 1 }, (_, i) => setCohesion(20 + i));
+      const { requests } = await openPanel([answer("", many), answer("Too many, sorry.")]);
+      await say("Raise the cohesion");
+      await turnEnded();
+      expect(modelSnapshot()).toBe(before);
+      expect(pastSteps()).toBe(0);
+      expect(screen.queryByRole("region", { name: "Changes" })).toBeNull();
+      expect(requests).toHaveLength(2);
+      const results = toolResultsOf(requests[1].messages.at(-1));
+      expect(results.map((r) => r.id)).toEqual(many.map((c) => c.id));
+      for (const r of results) {
+        expect(r).toEqual({ id: r.id, content: "Not run: an answer may call at most 64 tools at a time. Call fewer.", isError: true });
+      }
+      expect(within(log()).getByText("Too many, sorry.")).toBeInTheDocument();
+    });
+
+    it("runs a round with exactly the most tool calls", async () => {
+      const most = Array.from({ length: MAX_CALLS_PER_ROUND }, (_, i) => setCohesion(20 + i));
+      await openPanel([answer("", most), answer("Done.")]);
+      await say("Raise the cohesion");
+      await turnEnded();
+      expect(material().model).toMatchObject({ cohesion: 20 + MAX_CALLS_PER_ROUND - 1 });
+    });
+
+    it("copies the model at most three times in one answer, and tells the model", async () => {
+      const copy = () => call("duplicate_model");
+      const rounds = Array.from({ length: MAX_COPIES_PER_TURN }, () => answer("", [copy()]));
+      // The fourth copy comes with an edit: nothing of that round runs.
+      const over = [setCohesion(31), copy()];
+      const { requests } = await openPanel([...rounds, answer("", over), answer("Three copies made.")]);
+      const before = modelSnapshot();
+      await say("Keep copies");
+      await turnEnded();
+      expect(MAX_COPIES_PER_TURN).toBe(3);
+      expect(store().models).toHaveLength(1 + MAX_COPIES_PER_TURN);
+      expect(modelSnapshot()).toBe(before);
+      expect(requests).toHaveLength(MAX_COPIES_PER_TURN + 2);
+      const results = toolResultsOf(requests.at(-1)!.messages.at(-1));
+      expect(results).toEqual(over.map((c) => ({ id: c.id, content: "Not run: one answer may copy the model at most 3 times.", isError: true })));
+    });
+
+    it("refuses a single round that copies the model more than three times", async () => {
+      const copies = Array.from({ length: MAX_COPIES_PER_TURN + 1 }, () => call("duplicate_model"));
+      const { requests } = await openPanel([answer("", copies), answer("No copies.")]);
+      await say("Keep copies");
+      await turnEnded();
+      expect(store().models).toHaveLength(1);
+      expect(toolResultsOf(requests[1].messages.at(-1)).map((r) => r.content)).toEqual(
+        copies.map(() => "Not run: one answer may copy the model at most 3 times."),
+      );
+    });
+  });
+
+  describe("New conversation", () => {
+    it("waits for the running answer: its change list would be lost", async () => {
+      await openPanel([answer("", [setCohesion(22)]), { events: [{ type: "text", text: "Working on it" }], hang: true }]);
+      await say("Raise the cohesion");
+      await waitFor(() => expect(within(log()).getByText("Working on it")).toBeInTheDocument());
+      const fresh = screen.getByRole("button", { name: "New conversation" });
+      expect(fresh).toBeDisabled();
+      expect(fresh).toHaveAttribute("title", "Wait until the answer is complete, or stop it, before starting a new conversation");
+      await userEvent.setup().click(screen.getByRole("button", { name: "Stop" }));
+      await turnEnded();
+      expect(fresh).toBeEnabled();
+      expect(fresh).toHaveAttribute("title", "Start a new conversation (the changes stay in the model)");
+      expect(screen.getByRole("region", { name: "Changes" })).toBeInTheDocument();
+      await userEvent.setup().click(fresh);
+      expect(screen.queryByRole("region", { name: "Changes" })).toBeNull();
+    });
   });
 
   it("says when the assistant ended its answer without a word", async () => {

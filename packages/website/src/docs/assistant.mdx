@@ -11,12 +11,12 @@ The assistant is an optional chat panel in the desktop app that changes the acti
 
 ## Set up a provider
 
-Open *File › AI assistant* (or the gear in the panel's header). You can set up several providers, each with its own key:
+Open *File › Assistant settings* (or the gear in the panel's header). You can set up several providers, each with its own key:
 
 1. Under **Providers**, click **+ Add Anthropic** for the Anthropic API, or **+ Add OpenAI-compatible** for any endpoint that speaks the OpenAI chat completions format. Give it a **Name** if you like; the selector in the panel shows it.
 2. For an OpenAI-compatible endpoint, enter its **Base URL**, the address before `/chat/completions`, for example `https://<host>/v1`. The Anthropic API's address is fixed.
 3. Paste the **Key** the provider gave you.
-4. Under **What is sent**, read what the assistant sends and check **Allow sending to** *host*.
+4. Under **What is sent**, read what the assistant sends; then, in the provider's section under the key, check **Allow sending to** *host*.
 5. Under the provider's models, click **Fetch models**. cSlope saves the settings and asks the provider for its list of models, from its own host; the settings are saved from then on, so the dialog's **Cancel** becomes **Close**. Tick the models you want in the panel's selector; the others stay out of it. **Refresh** asks again. If the list cannot be fetched (some servers have none), type a model's name as the provider gives it and click **Add model**. Choose models that can call tools.
 6. Click **Save**.
 
@@ -28,7 +28,7 @@ The requests go through the operating system's network settings, as a web browse
 
 ## Choose the model and the effort
 
-The selector at the bottom of the panel, beside **Send**, shows the model the next answer comes from, with its provider. Click it to choose another of the models you ticked, grouped by provider; **Manage models** opens *File › AI assistant*. The choice is kept for the next time cSlope starts.
+The selector at the bottom of the panel, beside **Send**, shows the model the next answer comes from, with its provider. Click it to choose another of the models you ticked, grouped by provider; **Manage models** opens *File › Assistant settings*. The choice is kept for the next time cSlope starts.
 
 For a model that takes it, the selector also has an **Effort** row: **Low**, **Medium** or **High**, or **Default** for the model's own level. Higher effort lets the model think longer before it answers and costs more; lower effort is faster and cheaper. The level is kept for each model. cSlope offers it where the provider's list of models says the model takes it: for the Anthropic API, the models whose list entry has effort levels. An OpenAI-compatible list does not say which models take an effort, so the selector shows none for them.
 
@@ -39,7 +39,7 @@ You can switch the model in the middle of a conversation: the conversation stays
 The assistant also works with a language model that runs on this computer, so that nothing leaves it:
 
 1. Install a model server that offers an OpenAI-compatible chat completions endpoint with tool calls, and start it with a model that supports tool calls.
-2. In *File › AI assistant*, click **+ Add OpenAI-compatible** and enter the server's address as the base URL, for example `http://localhost:<port>/v1` with the port the server uses. A server on this computer usually needs no key; leave the key empty.
+2. In *File › Assistant settings*, click **+ Add OpenAI-compatible** and enter the server's address as the base URL, for example `http://localhost:<port>/v1` with the port the server uses. A server on this computer usually needs no key; leave the key empty.
 3. Allow sending to `localhost:<port>`, then fetch the server's models and tick the ones to use, or type a model's name as the server lists it.
 4. Save.
 
@@ -67,7 +67,7 @@ File paths, attachments and placed drawings are never sent. Nothing is sent unti
 
 ## Consent per host
 
-Sending needs your consent for the host shown: check **Allow sending to** *host* in the settings. The consent names the host and is asked once for each host: a second provider on the same host shares it, a provider on a new host asks again, and so does changing a provider's base URL to another host. The list of models is fetched only from a host you allowed. Until there is a provider, a ticked model, a key where one is needed and a consent for its host, the panel says what is missing and nothing is sent.
+Sending needs your consent for the host shown: check **Allow sending to** *host* in the provider's section of the settings, under the key. The consent names the host and is asked once for each host: a second provider on the same host shares it, a provider on a new host asks again, and so does changing a provider's base URL to another host. The list of models is fetched only from a host you allowed. Until there is a provider, a ticked model, a key where one is needed and a consent for its host, the panel says what is missing and nothing is sent.
 
 ## Changes, undo and locks
 
@@ -98,7 +98,7 @@ It cannot open, save or delete projects and models, or switch to another model: 
 
 ## The basic tool set for small models
 
-A small model on this computer follows long tool descriptions poorly. Check **Basic tool set** in *File › AI assistant* (off by default) to give it six tools instead of the full set, with a short description of the model:
+A small model on this computer follows long tool descriptions poorly. Check **Basic tool set** in *File › Assistant settings* (off by default) to give it six tools instead of the full set, with a short description of the model:
 
 - describe the model;
 - set a material field;

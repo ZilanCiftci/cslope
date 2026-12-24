@@ -67,7 +67,7 @@ export function FileMenu({
   const [summary, setSummary] = useState<{ title: string; text: string } | null>(null);
   // File > Save as anonymized: the project it anonymizes, while its dialog is open.
   const [anonymizing, setAnonymizing] = useState<ProjectFile | null>(null);
-  // File > AI assistant (desktop app only): its settings dialog is open.
+  // File > Assistant settings (desktop app only): its settings dialog is open.
   const [assistantSettingsOpen, setAssistantSettingsOpen] = useState(false);
   const failure = (what: string, err: unknown) =>
     // The title says what failed; the text says why.
@@ -265,7 +265,7 @@ export function FileMenu({
                   <RibbonStack>
                     <RibbonSmallButton
                       icon={<SettingsIcon {...SMALL_ICON} />}
-                      label="AI assistant"
+                      label="Assistant settings"
                       title="Settings of the experimental AI assistant: provider, model, key and what is sent"
                       onClick={() => setAssistantSettingsOpen(true)}
                     />

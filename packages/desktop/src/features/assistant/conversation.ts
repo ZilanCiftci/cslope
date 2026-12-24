@@ -68,6 +68,10 @@ export const assistantTransport = (): Required<AssistantTransport> => ({ ...MAIN
 
 /** The most rounds of tool calls in one turn; a model that keeps calling tools is stopped there. */
 export const MAX_ROUNDS = 20;
+/** The most tool calls of one round that are run; a round with more is answered with an error, none of it run. */
+export const MAX_CALLS_PER_ROUND = 64;
+/** The most copies of the model (duplicate_model) one turn may make. */
+export const MAX_COPIES_PER_TURN = 3;
 
 export type ConversationEntry =
   | { id: string; kind: "user"; text: string }
@@ -101,10 +105,10 @@ export type Readiness = { ok: true; host: string } | { ok: false; reason: string
 
 export function readiness(s: AssistantSettingsView | null): Readiness {
   if (!s) return { ok: false, reason: "Reading the settings." };
-  if (!s.provider || !s.host) return { ok: false, reason: "Set up a provider in File › AI assistant to use the assistant." };
-  if (!s.model) return { ok: false, reason: "Tick a model in File › AI assistant to use the assistant." };
-  if (s.consentHost !== s.host) return { ok: false, reason: `Allow sending to ${s.host} in File › AI assistant first.` };
-  if (s.provider === "anthropic" && !s.hasKey) return { ok: false, reason: `Enter a key for ${s.host} in File › AI assistant.` };
+  if (!s.provider || !s.host) return { ok: false, reason: "Set up a provider in File › Assistant settings to use the assistant." };
+  if (!s.model) return { ok: false, reason: "Tick a model in File › Assistant settings to use the assistant." };
+  if (s.consentHost !== s.host) return { ok: false, reason: `Allow sending to ${s.host} in File › Assistant settings first.` };
+  if (s.provider === "anthropic" && !s.hasKey) return { ok: false, reason: `Enter a key for ${s.host} in File › Assistant settings.` };
   return { ok: true, host: s.host };
 }
 
@@ -240,6 +244,8 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
     const showDisplays = (details: ToolCallResult[]) => {
       for (const d of details) if (d.display && live()) add({ id: newId(), kind: "result", display: d.display });
     };
+    /** The duplicate_model calls of the turn so far. */
+    let copies = 0;
     try {
       for (let round = 0; ; round++) {
         if (round >= MAX_ROUNDS) {
@@ -277,7 +283,7 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
         // answer whose calls share an id, or have none that can be sent back,
         // is not run and not kept.
         if (!cancelled && end.type === "stop" && unusableIds(calls)) {
-          add({ id: newId(), kind: "notice", tone: "error", text: "The provider's answer could not be used: its tool calls have no ids that tell them apart. Nothing was run." });
+          add({ id: newId(), kind: "notice", tone: "error", text: "The provider's answer could not be used: its tool calls have no ids that tell them apart. Nothing was run. Ask again, or choose another model." });
           break;
         }
         const runCalls = !cancelled && end.type === "stop" && end.reason !== "max_tokens" && calls.length > 0;
@@ -298,7 +304,7 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
           break;
         }
         if (end.type === "stop" && end.reason === "max_tokens") {
-          add({ id: newId(), kind: "notice", tone: "error", text: "The answer reached the provider's length limit and was cut off." });
+          add({ id: newId(), kind: "notice", tone: "error", text: "The answer reached the provider's length limit and was cut off. Ask for the rest, or ask in smaller steps." });
           break;
         }
         if (!runCalls) {
@@ -306,6 +312,22 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
           if (!answerText) add({ id: newId(), kind: "notice", tone: "muted", text: "The assistant gave no answer." });
           break;
         }
+
+        // A model led astray (by a text in the model, a tool's result) is held to a
+        // bounded amount of work: a round over a limit is answered, none of it run.
+        // (a refused round's copies were not made, so they are not counted; a later round without a copy runs)
+        const copying = calls.filter((c) => c.name === "duplicate_model").length;
+        const refusal =
+          calls.length > MAX_CALLS_PER_ROUND
+            ? `Not run: an answer may call at most ${MAX_CALLS_PER_ROUND} tools at a time. Call fewer.`
+            : copying > 0 && copies + copying > MAX_COPIES_PER_TURN
+              ? `Not run: one answer may copy the model at most ${MAX_COPIES_PER_TURN} times.`
+              : null;
+        if (refusal) {
+          messages.push({ role: "tool", results: calls.map((c) => ({ id: c.id, content: refusal, isError: true })) });
+          continue;
+        }
+        copies += copying;
 
         const result = await turn.runAsync(calls, signal);
         if (!live()) return;
@@ -343,7 +365,10 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
       if (last?.role === "assistant" && last.toolCalls.length > 0) {
         messages.push({ role: "tool", results: last.toolCalls.map((call) => ({ id: call.id, content: "The call was not completed: the app stopped the turn.", isError: true })) });
       }
-      if (live()) add({ id: newId(), kind: "notice", tone: "error", text: `The assistant stopped unexpectedly: ${err instanceof Error ? err.message : String(err)}` });
+      if (live()) {
+        const message = (err instanceof Error ? err.message : String(err)).trim();
+        add({ id: newId(), kind: "notice", tone: "error", text: `The assistant stopped unexpectedly: ${message}${/[.!?]$/.test(message) ? "" : "."} Send the message again.` });
+      }
     } finally {
       if (live()) {
         if (turn.changes.length > 0) {
@@ -447,9 +472,9 @@ onUndoHistoryCleared(() => useAssistantStore.getState().clear());
 
 const undoNote = (changes: readonly string[]) => `(The user undid these changes of an earlier answer with Undo: ${changes.join(" ")})`;
 
-// A turn's changes taken back, by the panel's Undo or by Edit › Undo: its
+// A turn's changes taken back, by the panel's Undo or by Undo on the toolbar: its
 // list says so, and the model is told with the next message. Brought back
-// by Edit › Redo: the list is as before the undo and offers Undo again,
+// by Redo: the list is as before the undo and offers Undo again,
 // and the note is dropped (or, when it was sent, the model is told).
 let redoSteps = 0;
 useAppStore.temporal.subscribe((history) => {

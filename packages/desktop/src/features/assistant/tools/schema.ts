@@ -48,6 +48,11 @@ const KEYWORDS = new Set([
   "exclusiveMinimum",
 ]);
 
+/** The longest string any tool input may hold (a name, a text), whatever its schema says. */
+export const MAX_TEXT = 2000;
+/** The most items any array of a tool input may hold, whatever its schema says. */
+export const MAX_ITEMS = 5000;
+
 /** One problem with a tool's input: where (a JSON pointer) and what. */
 export interface InputIssue {
   path: string;
@@ -94,6 +99,22 @@ function describeValue(value: unknown): string {
   return String(value);
 }
 
+/** A string or an array over the size every tool input is held to. */
+function sizeIssue(value: unknown, at: string): InputIssue | null {
+  if (typeof value === "string" && value.length > MAX_TEXT) return { path: at, message: `Must have at most ${MAX_TEXT} characters, got ${value.length}.` };
+  if (Array.isArray(value) && value.length > MAX_ITEMS) return { path: at, message: `Must have at most ${MAX_ITEMS} items, got ${value.length}.` };
+  return null;
+}
+
+/** The size limits in a part of the input that no schema describes (a free object, an array without `items`). */
+function sizeIssues(value: unknown, path: string): InputIssue[] {
+  const own = sizeIssue(value, path || "/");
+  if (own) return [own];
+  if (Array.isArray(value)) return value.flatMap((item, i) => sizeIssues(item, `${path}/${i}`));
+  if (value !== null && typeof value === "object") return Object.entries(value).flatMap(([key, item]) => sizeIssues(item, `${path}/${key}`));
+  return [];
+}
+
 /**
  * The problems of `value` against `schema`; empty when it is valid. Paths
  * are JSON pointers from the input's root ("" for the root itself).
@@ -105,6 +126,10 @@ export function validateInput(schema: JsonSchema, value: unknown, path = ""): In
   const types = Array.isArray(schema.type) ? schema.type : [schema.type];
   const type = types.find((t) => matchesType(value, t));
   const at = path || "/";
+  // The size limits come first, whatever the schema says: the other messages quote the value,
+  // and an array's items would each get an issue.
+  const tooLarge = sizeIssue(value, at);
+  if (tooLarge) return [tooLarge];
   if (!type) {
     return [{ path: at, message: value === undefined ? `Missing ${describeType(schema.type)}.` : `Expected ${describeType(schema.type)}, got ${describeValue(value)}.` }];
   }
@@ -125,6 +150,7 @@ export function validateInput(schema: JsonSchema, value: unknown, path = ""): In
     if (schema.minItems !== undefined && a.length < schema.minItems) issues.push({ path: at, message: `Must have at least ${schema.minItems} item${schema.minItems === 1 ? "" : "s"}, got ${a.length}.` });
     if (schema.maxItems !== undefined && a.length > schema.maxItems) issues.push({ path: at, message: `Must have at most ${schema.maxItems} item${schema.maxItems === 1 ? "" : "s"}, got ${a.length}.` });
     if (schema.items) a.forEach((item, i) => issues.push(...validateInput(schema.items!, item, `${path}/${i}`)));
+    else a.forEach((item, i) => issues.push(...sizeIssues(item, `${path}/${i}`)));
   } else if (type === "object") {
     const o = value as Record<string, unknown>;
     const properties = schema.properties ?? {};
@@ -138,7 +164,7 @@ export function validateInput(schema: JsonSchema, value: unknown, path = ""): In
       } else if (schema.additionalProperties === false) {
         const known = Object.keys(properties);
         issues.push({ path: `${path}/${key}`, message: `Unknown key "${key}". Known keys: ${known.join(", ")}.` });
-      }
+      } else issues.push(...sizeIssues(item, `${path}/${key}`));
     }
   }
   return issues;

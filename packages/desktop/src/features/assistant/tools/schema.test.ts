@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateInput, type JsonSchema } from "./schema";
+import { MAX_ITEMS, MAX_TEXT, validateInput, type JsonSchema } from "./schema";
 
 const schema: JsonSchema = {
   type: "object",
@@ -41,6 +41,41 @@ describe("validateInput", () => {
 
   it("rejects a value that is not an object at the root", () => {
     expect(validateInput(schema, [1])).toEqual([{ path: "/", message: "Expected an object, got an array." }]);
+  });
+
+  describe("the size limits of every input, whatever its schema says", () => {
+    it("refuses a string over the limit, without quoting it", () => {
+      expect(MAX_TEXT).toBe(2000);
+      expect(validateInput(schema, { action: "add", name: "x".repeat(MAX_TEXT) })).toEqual([]);
+      expect(validateInput(schema, { action: "add", name: "x".repeat(MAX_TEXT + 1) })).toEqual([
+        { path: "/name", message: "Must have at most 2000 characters, got 2001." },
+      ]);
+      // Also where the schema expects something else: the usual message would quote the whole text.
+      expect(validateInput(schema, { action: "y".repeat(3000) })).toEqual([{ path: "/action", message: "Must have at most 2000 characters, got 3000." }]);
+      expect(validateInput(schema, { action: "add", count: "9".repeat(2001) })).toEqual([
+        { path: "/count", message: "Must have at most 2000 characters, got 2001." },
+      ]);
+    });
+
+    it("refuses an array over the limit with one issue, not one for each item", () => {
+      expect(MAX_ITEMS).toBe(5000);
+      const point = [0, 1];
+      expect(validateInput(schema, { action: "add", points: Array.from({ length: MAX_ITEMS }, () => point) })).toEqual([]);
+      // (every item is wrong too)
+      expect(validateInput(schema, { action: "add", points: Array.from({ length: MAX_ITEMS + 1 }, () => "no point") })).toEqual([
+        { path: "/points", message: "Must have at most 5000 items, got 5001." },
+      ]);
+      expect(validateInput({ type: "array", items: { type: "number" }, maxItems: 10_000 }, Array.from({ length: 6000 }, () => 1))).toEqual([
+        { path: "/", message: "Must have at most 5000 items, got 6000." },
+      ]);
+    });
+
+    it("holds the parts no schema describes to them too", () => {
+      expect(validateInput(schema, { action: "add", free: { note: "z".repeat(2001), list: [new Array(5001).fill(0)] } })).toEqual([
+        { path: "/free/note", message: "Must have at most 2000 characters, got 2001." },
+        { path: "/free/list/0", message: "Must have at most 5000 items, got 5001." },
+      ]);
+    });
   });
 
   it("throws on a keyword it does not check", () => {

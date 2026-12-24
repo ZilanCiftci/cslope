@@ -46,6 +46,8 @@ export function AnalysisErrorBanner() {
 
   const noSurface = isNoSlipSurfaceError(errorMessage);
   const drawnFor = noSurface ? limitsDirectionMismatch(limits, orientation) : null;
+  // (the engine's message names the direction too: said once; nothing left of it, no empty line)
+  const rest = (drawnFor ? (errorMessage ?? "").replace(limitsDirectionMessage(drawnFor), "").replace(/\s{2,}/g, " ") : (errorMessage ?? "")).trim();
 
   return (
     <div
@@ -78,10 +80,7 @@ export function AnalysisErrorBanner() {
             {limitsDirectionMessage(drawnFor)}
           </div>
         )}
-        {/* (the engine's message names the direction too: said once) */}
-        <div className="mt-0.5 break-words">
-          {drawnFor ? (errorMessage ?? "").replace(limitsDirectionMessage(drawnFor), "").replace(/\s{2,}/g, " ").trim() : errorMessage}
-        </div>
+        {rest && <div className="mt-0.5 break-words">{rest}</div>}
       </div>
       {drawnFor && (
         <button

@@ -7,9 +7,9 @@
  * run of the analysis, its F is shown from the app's result (never from the
  * model's text). Nothing is
  * sent until a provider is set up and the user allowed sending to its host
- * (File › AI assistant). Desktop app only.
+ * (File › Assistant settings). Desktop app only.
  */
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useStore } from "zustand";
 import { MessageSquarePlus, Settings } from "lucide-react";
 import { PanelHeaderRow } from "../../components/SidePanelChrome";
@@ -64,8 +64,8 @@ function ChangeList({ entry }: { entry: Extract<ConversationEntry, { kind: "chan
                 undoable
                   ? "Undo every change of this answer (one undo step)"
                   : entry.severalSteps
-                    ? "You edited the model during this answer, so its changes are more than one undo step: undo them with Edit › Undo."
-                    : "Later changes come first: undo them with Edit › Undo, or undo this one there."
+                    ? "You edited the model during this answer, so its changes are more than one undo step: take them back with Undo on the toolbar (Ctrl+Z)."
+                    : "Later changes come first: take them back with Undo on the toolbar (Ctrl+Z), or undo this one there."
               }
               onClick={() => undoable && undoTurn(entry.id)}
             >
@@ -113,8 +113,15 @@ function ResultLine({ entry }: { entry: Extract<ConversationEntry, { kind: "resu
   );
 }
 
-function Confirmation({ entry }: { entry: Extract<ConversationEntry, { kind: "confirm" }> }) {
+function Confirmation({ entry, onAnswered }: { entry: Extract<ConversationEntry, { kind: "confirm" }>; onAnswered: () => void }) {
   const answer = useAssistantStore((s) => s.answer);
+  // The buttons leave with the answer: the focus they held would fall to the page.
+  const answered = entry.answer !== null;
+  const wasAnswered = useRef(answered);
+  useEffect(() => {
+    if (answered && !wasAnswered.current) onAnswered();
+    wasAnswered.current = answered;
+  }, [answered, onAnswered]);
   const unlock = entry.tool === "unlock";
   const exportPdf = entry.tool === "export_pdf";
   const yes = unlock ? "Unlock" : exportPdf ? "Export" : "Allow";
@@ -142,14 +149,24 @@ function Confirmation({ entry }: { entry: Extract<ConversationEntry, { kind: "co
         </div>
       ) : (
         <p role="status" className="text-[11px] mt-1" style={MUTED}>
-          {entry.answer === "approved" ? (unlock ? "Unlocked." : "Allowed.") : unlock ? "Kept locked." : "Declined."}
+          {entry.answer === "approved"
+            ? unlock
+              ? "Unlocked."
+              : exportPdf
+                ? "Export approved."
+                : "Allowed."
+            : unlock
+              ? "Kept locked."
+              : exportPdf
+                ? "Canceled."
+                : "Declined."}
         </p>
       )}
     </section>
   );
 }
 
-function Entry({ entry }: { entry: ConversationEntry }) {
+function Entry({ entry, onAnswered }: { entry: ConversationEntry; onAnswered: () => void }) {
   switch (entry.kind) {
     case "user":
       return (
@@ -166,7 +183,7 @@ function Entry({ entry }: { entry: ConversationEntry }) {
         </div>
       );
     case "confirm":
-      return <Confirmation entry={entry} />;
+      return <Confirmation entry={entry} onAnswered={onAnswered} />;
     case "changes":
       return <ChangeList entry={entry} />;
     case "result":
@@ -197,6 +214,11 @@ export function AssistantPanel({ onCollapse }: { onCollapse: () => void }) {
   const [selectError, setSelectError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
+  const messageRef = useRef<HTMLTextAreaElement>(null);
+  // A question answered: its buttons are gone, so the focus they held goes to the message box (not when the user moved it elsewhere).
+  const focusMessage = useCallback(() => {
+    if (document.activeElement === document.body) messageRef.current?.focus();
+  }, []);
   const ready = readiness(settings);
   const waitingForUser = entries.some((e) => e.kind === "confirm" && e.answer === null);
 
@@ -240,8 +262,13 @@ export function AssistantPanel({ onCollapse }: { onCollapse: () => void }) {
           className={ICON_BUTTON}
           style={MUTED}
           aria-label="New conversation"
-          title="Start a new conversation (the changes stay in the model)"
-          disabled={entries.length === 0}
+          title={
+            running
+              ? "Wait until the answer is complete, or stop it, before starting a new conversation"
+              : "Start a new conversation (the changes stay in the model)"
+          }
+          // (while an answer runs its change list, with its Undo, would be lost)
+          disabled={entries.length === 0 || running}
           onClick={() => clear()}
         >
           <MessageSquarePlus size={13} strokeWidth={1.75} aria-hidden="true" />
@@ -250,8 +277,8 @@ export function AssistantPanel({ onCollapse }: { onCollapse: () => void }) {
           type="button"
           className={ICON_BUTTON}
           style={MUTED}
-          aria-label="AI assistant settings"
-          title="Providers, models, keys and what is sent (File › AI assistant)"
+          aria-label="Assistant settings"
+          title="Providers, models, keys and what is sent (File › Assistant settings)"
           onClick={() => setSettingsOpen(true)}
         >
           <Settings size={13} strokeWidth={1.75} aria-hidden="true" />
@@ -269,7 +296,7 @@ export function AssistantPanel({ onCollapse }: { onCollapse: () => void }) {
                 style={{ color: "var(--color-vsc-link)" }}
                 onClick={() => setSettingsOpen(true)}
               >
-                Open the AI assistant settings
+                Open Assistant settings
               </button>
             )}
           </div>
@@ -277,7 +304,7 @@ export function AssistantPanel({ onCollapse }: { onCollapse: () => void }) {
           <p style={MUTED}>Ask for a change to the active model, for example: lower the water table by 1 m and run the analysis.</p>
         ) : null}
         {entries.map((e) => (
-          <Entry key={e.id} entry={e} />
+          <Entry key={e.id} entry={e} onAnswered={focusMessage} />
         ))}
         {running && !waitingForUser && (
           <p role="status" className="text-[11px]" style={MUTED}>
@@ -288,6 +315,7 @@ export function AssistantPanel({ onCollapse }: { onCollapse: () => void }) {
 
       <div className="p-3 flex flex-col gap-2" style={{ borderTop: "1px solid var(--color-vsc-border)" }}>
         <textarea
+          ref={messageRef}
           aria-label="Message to the assistant"
           rows={3}
           className="w-full resize-none"

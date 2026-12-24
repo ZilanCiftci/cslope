@@ -49,6 +49,14 @@ describe("latest release", () => {
     expect(await latestRelease({ VERCEL_ENV: "production" }, answer(200, []), cacheFile())).toBeNull();
   });
 
+  it("takes the highest version, not the release made last, and only a tag that is exactly v1.2.3", () => {
+    const rel = (tag_name: string, more: object = {}) => ({ tag_name, html_url: "", assets: [], ...more });
+    // GitHub lists the releases by when they were made: a fix of an older version comes first.
+    expect(latestAppRelease([rel("v0.1.9"), rel("v0.10.0"), rel("v0.2.0")])?.tag_name).toBe("v0.10.0");
+    expect(latestAppRelease([rel("v9.0.0-rc.1"), rel("v9"), rel("v9.0.0x"), rel("v0.2.0")])?.tag_name).toBe("v0.2.0");
+    expect(latestAppRelease([rel("v1.0.0", { draft: true }), rel("v0.9.0", { prerelease: true }), rel("v0.2.0")])?.tag_name).toBe("v0.2.0");
+  });
+
   it("fails a production build when GitHub cannot be asked (#63)", async () => {
     const cache = cacheFile();
     await expect(latestRelease({ VERCEL_ENV: "production" }, answer(401), cache)).rejects.toThrow(/GitHub answered 401/);

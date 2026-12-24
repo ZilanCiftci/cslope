@@ -76,6 +76,8 @@ export function LongTitleTooltip() {
   }, []);
 
   // Below the pointer, moved left or above when it would leave the window.
+  // The box is measured at the window's corner (see its style): at the
+  // pointer, the window's right edge would squeeze it into a narrow column.
   useEffect(() => {
     if (!tip || !boxRef.current) {
       setPos(null);
@@ -96,10 +98,11 @@ export function LongTitleTooltip() {
       role="tooltip"
       className="fixed z-[1000] pointer-events-none rounded px-2 py-1.5 text-[12px] leading-snug shadow-lg"
       style={{
+        width: "max-content",
         maxWidth: MAX_WIDTH,
         whiteSpace: "pre-line",
-        left: pos?.left ?? tip.x,
-        top: pos?.top ?? tip.y,
+        left: pos?.left ?? 0,
+        top: pos?.top ?? 0,
         visibility: pos ? "visible" : "hidden",
         background: "var(--color-vsc-bg)",
         color: "var(--color-vsc-text)",

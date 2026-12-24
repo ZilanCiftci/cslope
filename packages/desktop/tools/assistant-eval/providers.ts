@@ -110,7 +110,7 @@ export function meteredFetch(inner: FetchLike, meter: UsageMeter, askForUsage = 
 export interface EvalEndpoint {
   provider: AssistantProviderKind;
   config: ProviderConfig;
-  /** The basic tool set for small models (File › AI assistant › Basic tool set). */
+  /** The basic tool set for small models (File › Assistant settings › Basic tool set). */
   basicTools?: boolean;
 }
 

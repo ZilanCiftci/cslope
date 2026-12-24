@@ -63,6 +63,17 @@ describe("AnalysisErrorBanner", () => {
     expect(screen.queryByTestId("limits-direction-hint")).toBeNull();
   });
 
+  it("has no empty line under the heading when the run failed without a message", () => {
+    render(<AnalysisErrorBanner />);
+    fail("Coordinates must have at least 3 points");
+    expect(screen.getByText("Analysis failed").nextElementSibling).toHaveTextContent("Coordinates must have at least 3 points");
+    act(() => useAppStore.setState({ runState: "error", errorMessage: null }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Analysis failed$/);
+    expect(screen.getByText("Analysis failed").nextElementSibling).toBeNull();
+    fail("   ");
+    expect(screen.getByText("Analysis failed").nextElementSibling).toBeNull();
+  });
+
   it("opens the search limits when no slip surface was found, and selects them on the canvas", () => {
     useAppStore.getState().setAnalysisLimits({ enabled: true });
     render(<AnalysisErrorBanner />);

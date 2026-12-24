@@ -135,7 +135,7 @@ export interface AssistantModelView {
   effort: AssistantEffort | null;
 }
 
-/** A provider set up in File › AI assistant, as the page sees it (never its key). */
+/** A provider set up in File › Assistant settings, as the page sees it (never its key). */
 export interface AssistantProviderView {
   /** Given by the main process; stable while the provider exists. */
   id: string;
