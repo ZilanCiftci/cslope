@@ -136,6 +136,7 @@ png = m.plot(format="png", dpi=150)          # page 1 as PNG bytes
 - From the command line: `cslope plot slope.json -o sheet.png` (or a `.cslp` with `--model NAME`); it runs the model first if it has no result. `--no-summary` leaves out the summary pages.
 - The format follows the file's extension (`.pdf` or `.png`) or `format=`; a `format` that contradicts a `.pdf` or `.png` name raises `ValueError` (the command: exit code 2).
 - PNG needs nothing extra: pypdfium2 and Pillow come with the package.
+- `m.show()` / `r.show()` opens the drawing in a window on the machine the code runs on (in a notebook: under the cell). Use it only when the person runs the code at their own screen; otherwise write a file with `plot` and give its path.
 - A model from a project is drawn with the sheet the person set up in the app (paper, view, labels); a model built in Python or read from an analysis document has no sheet of its own: it is fitted to the paper, with the model's name as the sheet's title.
 - A result that is out of date is drawn with the app's out-of-date note: run the model again first.
 - Placed drawings (attachments) are not drawn.

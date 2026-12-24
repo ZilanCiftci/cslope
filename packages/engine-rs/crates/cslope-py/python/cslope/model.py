@@ -1477,8 +1477,21 @@ class Model:
             date=date,
         )
 
+    def show(self, *, title_line: Optional[bool] = None, fit: Optional[bool] = None, dpi: int = 150) -> Optional[str]:
+        """Show the result sheet in a window: the drawing (page 1, as
+        ``plot(format="png")``) is written to a temporary PNG, opened in
+        the program the system shows images with, and its path returned;
+        the call does not wait for the window. In a notebook the sheet is
+        shown under the cell instead (returns None). ``title_line``,
+        ``fit`` and ``dpi`` as ``plot``. Raises ``ValueError`` without a
+        result, and ``RuntimeError`` (naming the file written) where there
+        is nothing to show an image with."""
+        from .plot import show
+
+        return show(self, None, title_line=title_line, fit=fit, dpi=dpi)
+
     def _repr_png_(self) -> Optional[bytes]:
-        """The sheet in a notebook (with the ``plot`` extra and a result)."""
+        """The sheet in a notebook (for a model with a result)."""
         from .plot import repr_png
 
         return repr_png(self)

@@ -185,8 +185,17 @@ class Result:
             date=date,
         )
 
+    def show(self, *, title_line: Optional[bool] = None, fit: Optional[bool] = None, dpi: int = 150) -> Optional[str]:
+        """Show the result sheet of this result and its model in a window;
+        as ``Model.show``."""
+        from .plot import show
+
+        if self._model is None:
+            raise ValueError("This result has no model to draw it on: use Model.analyse() and its result")
+        return show(self._model, self, title_line=title_line, fit=fit, dpi=dpi)
+
     def _repr_png_(self) -> Optional[bytes]:
-        """The sheet in a notebook (with the ``plot`` extra)."""
+        """The sheet in a notebook."""
         from .plot import repr_png
 
         return repr_png(self._model, self) if self._model is not None else None
