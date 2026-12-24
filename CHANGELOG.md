@@ -9,6 +9,10 @@ All notable changes to cSlope. Versions follow [semantic versioning](https://sem
 - Python: `Model.analyse()` passes on the warnings of the input as `cslope.InputWarning` (a material below the water without `gamma_sat`; a region that takes the first material because none was assigned) instead of dropping them, and `python -m cslope` runs the command.
 - Results: a warning when the critical surface enters or exits at the edge of the model, where a wider model may have a lower factor of safety.
 - A run in which every trial surface failed to converge says so, instead of asking to check the search limits, the geometry and the strengths.
+- A run that finds no surface because the sliding direction is the wrong way round says so (the ground rises in the sliding direction, or the entry range lies on the toe side of the exit range).
+- Results: a warning when the critical surface is shorter from entry to exit than 2 % of the ground's length (a local failure under a line load, for example), pointing to the minimum sizes.
+- Validation (the `cslope` command and Python): warnings for a reinforcement element, a pile or a material boundary outside the model, an element of no length, a line load that acts above the ground, interslice data points that make no function, and a minimum entry–exit distance longer than the engine uses (0.9 × the length of the ground).
+- Python: `add_material` and `add_distributed_load` refuse values the app would drop (a unit weight over 500 kN/m³, an excess pore pressure ratio over 1) instead of dropping them; `options.interslice_data_points` checks its points; `threads` never starts more threads than the machine has cores.
 - Help › About has a link **Ask a question**, to the forum for questions and ideas (Discussions on GitHub).
 
 ## [0.2.0] - 2026-12-20

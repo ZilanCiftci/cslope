@@ -318,6 +318,34 @@ pub fn model_edge_message(slope: &Slope, crit: &SearchPlane) -> Option<String> {
     ))
 }
 
+/// Share of the ground's length below which the critical surface's
+/// entry–exit distance counts as local (local_surface_message).
+pub const LOCAL_SURFACE_SHARE: f64 = 0.02;
+
+/// The critical surface is very short against the model: from entry to exit
+/// less than LOCAL_SURFACE_SHARE of the ground's length, as under a line
+/// load or at a small step in the ground. Its factor is that of a local
+/// failure there, not of the slope. None when it does not apply; not for
+/// custom surfaces.
+pub fn local_surface_message(slope: &Slope, crit: &SearchPlane) -> Option<String> {
+    if slope.custom_planes_only() || crit.custom_plane.is_some() {
+        return None;
+    }
+    let ground = slope.surface_line_xy()?;
+    if ground.x.len() < 2 {
+        return None;
+    }
+    let length = js::math::max_of(&ground.x) - js::math::min_of(&ground.x);
+    let dist = js::math::hypot(&[crit.rc[0] - crit.lc[0], crit.rc[1] - crit.lc[1]]);
+    if !(length > 0.0) || !(dist < LOCAL_SURFACE_SHARE * length) {
+        return None;
+    }
+    Some(format!(
+        "The critical surface is only {} m from entry to exit: a local failure (under a load, at a step in the ground), not the slope's. For the stability of the slope, set a minimum entry–exit distance or slip depth (Options › Search).",
+        js::num::to_fixed(dist, 2)
+    ))
+}
+
 /// The block search's part of search_edge_message: a block surface as drawn
 /// (not optimised) with an end segment at an end of its angle range (not 0°
 /// or 90°), or a base point at an end of a search object that is a line,
@@ -436,6 +464,10 @@ fn block_edge_parts(
 /// - "search-edge": the critical surface lies on the edge of the search
 ///   space, at an end of a search range that could be widened
 ///   (search_edge_message): the minimum may lie outside.
+/// - "local-surface": the critical surface is shorter from entry to exit
+///   than LOCAL_SURFACE_SHARE of the ground's length
+///   (local_surface_message). Not beside "frictional-surface-slide" or
+///   "shallow-cohesionless-surface", which say the same of their case.
 /// - "model-edge": the critical surface enters or exits at an end of the
 ///   ground surface, the model's edge (model_edge_message): a wider model
 ///   may have a lower factor.
@@ -636,6 +668,19 @@ pub fn analysis_warnings(
             count: Some(entry_count),
             ..warn(AnalysisWarningCode::SteepEntryTension, t)
         });
+    }
+    let named = warnings.iter().any(|w| {
+        matches!(
+            w.code,
+            AnalysisWarningCode::FrictionalSurfaceSlide
+                | AnalysisWarningCode::ShallowCohesionlessSurface
+        )
+    });
+    if let Some(m) = (!named)
+        .then(|| local_surface_message(slope, crit))
+        .flatten()
+    {
+        warnings.push(warn(AnalysisWarningCode::LocalSurface, m));
     }
     Ok(warnings)
 }

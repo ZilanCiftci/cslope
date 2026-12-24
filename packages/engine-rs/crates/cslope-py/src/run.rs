@@ -118,6 +118,13 @@ impl Threads {
             )),
             Some(1) => Ok(Threads::Serial),
             Some(n) => {
+                // No more threads than the machine has cores: the result is
+                // the same for any number, and more only take memory.
+                let cores = std::thread::available_parallelism().map_or(1, |c| c.get());
+                let n = n.min(cores);
+                if n == 1 {
+                    return Ok(Threads::Serial);
+                }
                 let mut pools = pools().lock().unwrap_or_else(|p| p.into_inner());
                 if let Some(p) = pools.get(&n) {
                     return Ok(Threads::Pool(p.clone()));

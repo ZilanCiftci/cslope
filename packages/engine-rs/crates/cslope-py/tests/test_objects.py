@@ -644,3 +644,74 @@ def test_a_value_the_app_does_not_keep_is_shown_as_the_app_holds_it():
     m = cslope.Model("x")
     with pytest.raises(ValueError, match=r"the app takes 500 to 100000; it would hold 100000\)$"):
         m.options.iterations = 2000000
+
+
+def _sweep_model():
+    m = cslope.Model("s")
+    m.exterior = [(0, 0), (0, 12), (15, 12), (35, 4), (55, 4), (55, 0)]
+    m.add_material("Soil", c=5, phi=28, gamma=18, gamma_sat=20)
+    m.options.iterations = 500
+    m.options.refined_iterations = 0
+    return m
+
+
+def test_adding_refuses_values_the_app_does_not_keep():
+    """(#259) add_material and add_distributed_load as their setters."""
+    m = _sweep_model()
+    with pytest.raises(ValueError, match="up to 500"):
+        m.add_material("X", c=5, phi=28, gamma=18, gamma_sat=1e6)
+    with pytest.raises(ValueError, match="at most 500"):
+        m.add_material("X", c=5, phi=28, gamma=1e6)
+    with pytest.raises(ValueError, match="from 0 to 1, not 5"):
+        m.add_distributed_load((2, 14), 40, excess_pore_pressure={"Soil": 5})
+    assert [x.name for x in m.materials] == ["Soil"] and m.distributed_loads == []
+    load = m.add_distributed_load((2, 14), 40, excess_pore_pressure={"Soil": 1})
+    assert load.excess_pore_pressure == {"Soil": 1.0}
+
+
+def test_interslice_data_points_are_checked():
+    """(#260)"""
+    m = _sweep_model()
+    for points, message in [
+        ([(0, 1)], "at least 2 points"),
+        ([(-3, 1), (7, 1)], "between entry"),
+        ([(0.5, 1), (0.2, 0.5)], "must increase"),
+        ([(0, -1), (1, 2)], "cannot be negative"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            m.options.interslice_data_points = points
+    m.options.interslice_data_points = [(0, 0.5), (0.5, 1), (1, 0.5)]
+    m.options.interslice_data_points = []  # the default
+
+
+def test_threads_are_never_more_than_the_machine_has_cores():
+    """(#262)"""
+    import os
+
+    def os_threads():
+        try:
+            with open("/proc/self/status") as f:
+                return next(int(line.split()[1]) for line in f if line.startswith("Threads"))
+        except OSError:
+            return None
+
+    m = _sweep_model()
+    one = m.analyse(threads=1).fos
+    start = os_threads()
+    assert m.analyse(threads=5000).fos == one
+    if start is not None:
+        assert os_threads() - start <= (os.cpu_count() or 1)
+
+
+def test_analyse_names_a_capped_minimum_distance_and_objects_that_cannot_act():
+    """(#258, #263) through the validation's warnings."""
+    import warnings
+
+    m = _sweep_model()
+    m.options.min_failure_dist = 1e6
+    m.add_reinforcement((100, 8), (120, 4))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        m.analyse()
+    text = " | ".join(str(w.message) for w in caught if issubclass(w.category, cslope.InputWarning))
+    assert "49.5 m is used" in text and "lies outside the model: it has no effect" in text

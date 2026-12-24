@@ -252,6 +252,40 @@ fn no_valid_surface_says_when_every_surface_failed_in_the_solver() {
 }
 
 #[test]
+fn no_valid_surface_names_the_sliding_direction_when_it_is_the_cause() {
+    // (#264) the crest is on the left: the model slides left to right
+    let mut v = json!({
+        "coordinates": [[0, 0], [0, 12], [15, 12], [35, 4], [55, 4], [55, 0]],
+        "materials": [{ "name": "M1", "unitWeight": 18, "frictionAngle": 28, "cohesion": 5 }],
+        "orientation": "rtl",
+    });
+    let fails = |v: &Value| {
+        let canonical =
+            cslope_engine::model::canonical::to_canonical_slope_definition(&def(v.clone()), None)
+                .unwrap();
+        let o = AnalysisOptionsPatch {
+            iterations: Some(500.0),
+            ..options()
+        };
+        run_analysis(&canonical, &o, &mut RunCtx::default())
+            .unwrap_err()
+            .message
+    };
+    assert_eq!(
+        fails(&v),
+        "No valid slip surface was found. The ground is higher at the left end of the model than at the right end, but the sliding direction is right to left: if the slope faces the other way, change the sliding direction."
+    );
+    // the entry range on the toe side of the exit range
+    v["orientation"] = json!("ltr");
+    v["analysisLimits"] =
+        json!({ "entryLeftX": 30, "entryRightX": 50, "exitLeftX": 2, "exitRightX": 10 });
+    assert_eq!(
+        fails(&v),
+        "No valid slip surface was found. The entry range lies right of the exit range, but the sliding direction is left to right."
+    );
+}
+
+#[test]
 fn both_directions_keep_the_custom_surfaces_of_the_own_direction() {
     let d = definition(json!({ "customSearchPlanes": [{ "cx": 28, "cy": 25, "radius": 35 }] }));
     let r = run(

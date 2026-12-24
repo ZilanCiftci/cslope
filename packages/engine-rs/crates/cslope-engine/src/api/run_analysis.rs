@@ -267,6 +267,49 @@ fn custom_surfaces_message(slope: &Slope) -> String {
         .collect()
 }
 
+/// Why no surface slides the way the model says, when the sliding direction
+/// is the likely cause: the entry range lies wholly on the toe side of the
+/// exit range (the app's sentence, `limitsDirectionMessage`), or the ground
+/// is higher at the end the model slides towards. Left and right are in
+/// model space.
+fn direction_message(slope: &Slope) -> Option<String> {
+    // canonical space slides left to right
+    let (towards, from, sliding) = if slope.mirrored() {
+        ("left", "right", "right to left")
+    } else {
+        ("right", "left", "left to right")
+    };
+    let [entry_left_x, entry_right_x, exit_left_x, exit_right_x] = slope.limits();
+    let entry_min = js::math::min(entry_left_x, entry_right_x);
+    let exit_max = js::math::max(exit_left_x, exit_right_x);
+    if entry_min >= exit_max && entry_min.is_finite() && exit_max.is_finite() {
+        return Some(format!(
+            "The entry range lies {towards} of the exit range, but the sliding direction is {sliding}."
+        ));
+    }
+    let ground = slope.surface_line_xy()?;
+    let n = ground.x.len();
+    if n < 2 {
+        return None;
+    }
+    let (mut lo, mut hi) = (0, 0);
+    for i in 1..n {
+        if ground.x[i] < ground.x[lo] {
+            lo = i;
+        }
+        if ground.x[i] > ground.x[hi] {
+            hi = i;
+        }
+    }
+    let rise = ground.y[hi] - ground.y[lo];
+    let relief = js::math::max_of(&ground.y) - js::math::min_of(&ground.y);
+    (rise > 0.5 * relief && relief > 0.0).then(|| {
+        format!(
+            "The ground is higher at the {towards} end of the model than at the {from} end, but the sliding direction is {sliding}: if the slope faces the other way, change the sliding direction."
+        )
+    })
+}
+
 /// The result of an analysed slope (canonical space). The slope is changed
 /// only as TypeScript changes it: the flags of the critical slices that the
 /// solve of their normal forces writes. `elapsed_ms`: the analysis's time.
@@ -315,9 +358,12 @@ pub fn analysis_result(
         });
         return Err(crate::error::EngineError::new(format!(
             "No valid slip surface was found. {}{}",
-            steep.or(not_converged).unwrap_or_else(|| {
-                "Check the search limits, the geometry and the material strengths.".to_string()
-            }),
+            direction_message(slope)
+                .or(steep)
+                .or(not_converged)
+                .unwrap_or_else(|| {
+                    "Check the search limits, the geometry and the material strengths.".to_string()
+                }),
             custom_surfaces_message(slope)
         )));
     };

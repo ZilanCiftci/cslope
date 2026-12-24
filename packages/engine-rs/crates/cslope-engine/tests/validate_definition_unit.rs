@@ -522,3 +522,119 @@ fn further_water_lines_take_the_main_lines_free_water() {
         serde_json::from_value(json!({"mode": "height", "value": 1, "freeWater": true})).unwrap();
     assert_eq!(main.follows_boundary(), Some(false));
 }
+
+fn warning_message(def: &Value, options: Option<&Value>, path: &str, code: &str) -> String {
+    let issues = validate(def, options);
+    let i = issues
+        .iter()
+        .find(|i| i.path == path && i.code == code)
+        .unwrap_or_else(|| panic!("no {code} at {path}:\n{}", show(&issues)));
+    assert_eq!(i.severity, Severity::Warning);
+    i.message.clone()
+}
+
+#[test]
+fn objects_that_cannot_act_are_named() {
+    // (#263) the base model has none
+    let mut d = base();
+    assert!(!validate(&d, None)
+        .iter()
+        .any(|i| ["zero-length", "above-ground"].contains(&i.code.as_str())));
+    d["reinforcements"] = json!([
+        {"type": "anchor", "x1": 60.0, "y1": -2.0, "x2": 80.0, "y2": -5.0, "tensileCapacity": 100.0, "spacing": 2.0},
+        {"type": "anchor", "x1": 14.0, "y1": -2.0, "x2": 14.0, "y2": -2.0, "tensileCapacity": 100.0, "spacing": 2.0},
+        {"type": "anchor", "x1": 14.0, "y1": -2.0, "x2": 4.0, "y2": -5.0, "tensileCapacity": 100.0, "spacing": 2.0},
+        // both ends outside, crossing the model
+        {"type": "anchor", "x1": -5.0, "y1": -6.0, "x2": 40.0, "y2": -6.0, "tensileCapacity": 100.0, "spacing": 2.0}
+    ]);
+    assert_eq!(
+        warning_message(&d, None, "/reinforcements/0", "outside-model"),
+        "The reinforcement element from (60, -2) to (80, -5) lies outside the model: it has no effect."
+    );
+    assert_eq!(
+        warning_message(&d, None, "/reinforcements/1", "zero-length"),
+        "The reinforcement element from (14, -2) to (14, -2) has no length: it has no effect."
+    );
+    let issues = validate(&d, None);
+    for i in [2, 3] {
+        assert!(
+            !issues
+                .iter()
+                .any(|x| x.path == format!("/reinforcements/{i}")),
+            "{}",
+            show(&issues)
+        );
+    }
+    let mut d = base();
+    d["piles"] = json!([{"type": "pile", "x1": 60.0, "y1": 0.0, "x2": 60.0, "y2": -8.0, "mode": "user-force", "force": 50.0, "spacing": 2.0}]);
+    assert!(warning_message(&d, None, "/piles/0", "outside-model")
+        .starts_with("The pile from (60, 0) to (60, -8) lies outside the model"));
+    let mut d = base();
+    d["materialBoundaries"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"coordinates": [[0.0, 5.0], [34.0, 5.0]]}));
+    assert!(
+        warning_message(&d, None, "/materialBoundaries/1", "outside-model")
+            .ends_with("lies outside the model: it divides nothing.")
+    );
+    // a line load in the air; on or below the ground it is not reported
+    let mut d = base();
+    d["lineLoads"][0]["y"] = json!(6.0);
+    assert_eq!(
+        warning_message(&d, None, "/lineLoads/0/y", "above-ground"),
+        "The line load at x = 2 acts at y = 6, above the ground there (y = 0): its moment is taken from that point. Leave y out for a load on the ground."
+    );
+    d["lineLoads"][0]["y"] = json!(-1.0);
+    assert!(!validate(&d, None).iter().any(|i| i.code == "above-ground"));
+}
+
+#[test]
+fn a_minimum_distance_longer_than_the_engine_uses_is_named() {
+    // (#258) the ground is 34 m long: more than 30.6 m is cut to it
+    let d = base();
+    assert_eq!(
+        warning_message(&d, Some(&json!({"minFailureDist": 1000.0})), "/options/minFailureDist", "min-distance-capped"),
+        "The minimum entry–exit distance 1000 m is longer than 0.9 × the length of the ground: 30.6 m is used."
+    );
+    assert!(!validate(&d, Some(&json!({"minFailureDist": 30.0})))
+        .iter()
+        .any(|i| i.code == "min-distance-capped"));
+}
+
+#[test]
+fn interslice_data_points_that_make_no_function_are_named() {
+    // (#260)
+    let d = base();
+    let with = |points: Value| json!({"intersliceFunction": "data-point-specified", "intersliceDataPoints": points});
+    for (points, part) in [
+        (json!([]), "it needs at least two points"),
+        (json!([[0.0, 1.0]]), "it needs at least two points"),
+        (json!([[-3.0, 1.0], [7.0, 1.0]]), "x = -3 is outside 0 to 1"),
+        (
+            json!([[0.5, 1.0], [0.2, 0.5]]),
+            "the x values must increase",
+        ),
+        (json!([[0.0, -1.0], [1.0, 2.0]]), "the value -1 is negative"),
+    ] {
+        let m = warning_message(
+            &d,
+            Some(&with(points)),
+            "/options/intersliceDataPoints",
+            "interslice-data-points",
+        );
+        assert!(m.contains(part), "{m}");
+    }
+    let fine = validate(&d, Some(&with(json!([[0.0, 0.5], [0.5, 1.0], [1.0, 0.5]]))));
+    assert!(
+        !fine.iter().any(|i| i.code == "interslice-data-points"),
+        "{}",
+        show(&fine)
+    );
+    // not for another function, whatever the points
+    let other = validate(
+        &d,
+        Some(&json!({"intersliceFunction": "half-sine", "intersliceDataPoints": []})),
+    );
+    assert!(!other.iter().any(|i| i.code == "interslice-data-points"));
+}

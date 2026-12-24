@@ -55,6 +55,9 @@ describe("AnalysisErrorBanner", () => {
     // The specific cause comes before the general message.
     const text = screen.getByRole("alert").textContent ?? "";
     expect(text.indexOf("left of the exit range")).toBeLessThan(text.indexOf("No valid slip surface"));
+    // The engine's message names the direction too: the banner says it once.
+    fail("No valid slip surface was found. The entry range lies left of the exit range, but the sliding direction is right to left.");
+    expect((screen.getByRole("alert").textContent ?? "").split("left of the exit range").length).toBe(2);
     fireEvent.click(screen.getByRole("button", { name: "Use left to right" }));
     expect(useAppStore.getState().orientation).toBe("ltr");
     expect(screen.queryByTestId("limits-direction-hint")).toBeNull();

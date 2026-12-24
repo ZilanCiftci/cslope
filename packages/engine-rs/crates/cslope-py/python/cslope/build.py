@@ -426,7 +426,19 @@ def _check_option(attr: str, v: Any) -> Any:
         a, b = _range(v, attr)
         return [a, b]
     if attr == "interslice_data_points":
-        return [list(p) for p in _points(v, attr, 0)]
+        pts = _points(v, attr, 0)
+        # (none: the default, for the other functions)
+        if pts:
+            if len(pts) < 2:
+                raise ValueError("interslice_data_points needs at least 2 points (x, f), got 1")
+            for (x, f) in pts:
+                if not 0 <= x <= 1:
+                    raise ValueError("interslice_data_points: x is the position between entry (0) and exit (1), not {!r}".format(x))
+                if f < 0:
+                    raise ValueError("interslice_data_points: the function's value cannot be negative, not {!r}".format(f))
+            if any(b[0] <= a[0] for a, b in zip(pts, pts[1:])):
+                raise ValueError("interslice_data_points: the x values must increase")
+        return [list(p) for p in pts]
     if attr in ("fem", "sgi3d"):
         if not isinstance(v, dict):
             raise TypeError("{} must be a dict (the engine's settings) or None, not {!r}".format(attr, v))

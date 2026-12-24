@@ -270,9 +270,69 @@ fn content_checks(
             ));
         }
     }
+    // The interslice function by data points: points that make no function.
+    if let Some(o) = opts.as_ref() {
+        use crate::model::slope::IntersliceDataPointsPatch;
+        use crate::types::IntersliceFunctionType;
+        let by_points = matches!(
+            &o.interslice_function,
+            Some(f) if f.known() == Some(&IntersliceFunctionType::DataPointSpecified)
+        );
+        if by_points {
+            let points: &[[f64; 2]] = match &o.interslice_data_points {
+                Some(IntersliceDataPointsPatch::Points(p)) => p,
+                _ => &[],
+            };
+            let wrong = if points.len() < 2 {
+                Some("it needs at least two points".to_string())
+            } else if let Some(p) = points.iter().find(|p| !(0.0..=1.0).contains(&p[0])) {
+                Some(format!(
+                    "x = {} is outside 0 to 1 (the position between entry and exit)",
+                    fmt(p[0])
+                ))
+            } else if points.windows(2).any(|w| w[1][0] <= w[0][0]) {
+                Some("the x values must increase".to_string())
+            } else {
+                points
+                    .iter()
+                    .find(|p| p[1] < 0.0)
+                    .map(|p| format!("the value {} is negative", fmt(p[1])))
+            };
+            if let Some(wrong) = wrong {
+                issues.push(Issue::warning(
+                    format!("{opt_prefix}/intersliceDataPoints"),
+                    "interslice-data-points",
+                    format!("The interslice function's data points: {wrong}. The function is read from the points as they are."),
+                ));
+            }
+        }
+    }
     let Some(def) = def else {
         return issues;
     };
+    // A minimum entry–exit distance longer than the engine uses.
+    if let Some(d) = opts.as_ref().and_then(|o| o.min_failure_dist) {
+        let xs = def
+            .coordinates
+            .iter()
+            .map(|p| p[0])
+            .filter(|x| x.is_finite());
+        let (lo, hi) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| {
+            (crate::js::math::min(lo, x), crate::js::math::max(hi, x))
+        });
+        let cap = 0.9 * (hi - lo);
+        if d.is_finite() && cap.is_finite() && cap > 0.0 && d > cap {
+            issues.push(Issue::warning(
+                format!("{opt_prefix}/minFailureDist"),
+                "min-distance-capped",
+                format!(
+                    "The minimum entry–exit distance {} m is longer than 0.9 × the length of the ground: {} m is used.",
+                    fmt(d),
+                    fmt(cap)
+                ),
+            ));
+        }
+    }
     model_rules(&def, def_prefix, &mut issues);
     let blocked = blocked || issues.iter().any(|i| i.severity == Severity::Error);
     if !blocked {
@@ -837,6 +897,54 @@ fn line_y(points: &[Pt], x: f64) -> Option<f64> {
     Some(right[1])
 }
 
+/// y of the ground (the top of the outline) at x; None outside its x range.
+fn ground_y(ring: &[Pt], x: f64) -> Option<f64> {
+    let mut top: Option<f64> = None;
+    for i in 0..ring.len() {
+        let ([x0, y0], [x1, y1]) = (ring[i], ring[(i + 1) % ring.len()]);
+        let (lo, hi) = (crate::js::math::min(x0, x1), crate::js::math::max(x0, x1));
+        if x < lo || x > hi {
+            continue;
+        }
+        let y = if hi > lo {
+            y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+        } else {
+            crate::js::math::max(y0, y1)
+        };
+        top = Some(top.map_or(y, |t| crate::js::math::max(t, y)));
+    }
+    top
+}
+
+/// Whether segments a–b and c–d cross or touch.
+fn segments_meet(a: Pt, b: Pt, c: Pt, d: Pt) -> bool {
+    let side = |p: Pt, q: Pt, r: Pt| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    let within = |p: Pt, q: Pt, r: Pt| {
+        r[0] >= crate::js::math::min(p[0], q[0])
+            && r[0] <= crate::js::math::max(p[0], q[0])
+            && r[1] >= crate::js::math::min(p[1], q[1])
+            && r[1] <= crate::js::math::max(p[1], q[1])
+    };
+    let (d1, d2, d3, d4) = (side(c, d, a), side(c, d, b), side(a, b, c), side(a, b, d));
+    if ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0))
+        && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0))
+    {
+        return true;
+    }
+    (d1 == 0.0 && within(c, d, a))
+        || (d2 == 0.0 && within(c, d, b))
+        || (d3 == 0.0 && within(a, b, c))
+        || (d4 == 0.0 && within(a, b, d))
+}
+
+/// Whether a polyline has a point in or on the ring.
+fn polyline_touches_ring(line: &[Pt], ring: &[Pt]) -> bool {
+    line.iter().any(|&p| point_in_ring(p, ring))
+        || line.windows(2).any(|w| {
+            (0..ring.len()).any(|i| segments_meet(w[0], w[1], ring[i], ring[(i + 1) % ring.len()]))
+        })
+}
+
 fn fmt(x: f64) -> String {
     crate::js::num::to_string(crate::js::math::round(x * 1000.0) / 1000.0)
 }
@@ -1252,6 +1360,85 @@ fn model_rules(def: &SlopeDefinition, pre: &str, out: &mut Vec<Issue>) {
                 format!(
                     "The line load at x = {} lies outside the model (x {range}).",
                     fmt(l.x)
+                ),
+            ));
+        }
+    }
+    for (i, l) in def.line_loads.iter().flatten().enumerate() {
+        let (Some(y), Some(ground)) = (l.y, ground_y(coords, l.x)) else {
+            continue;
+        };
+        if y.is_finite() && y > ground + tol {
+            out.push(Issue::warning(
+                format!("{pre}/lineLoads/{i}/y"),
+                "above-ground",
+                format!(
+                    "The line load at x = {} acts at y = {}, above the ground there (y = {}): its moment is taken from that point. Leave y out for a load on the ground.",
+                    fmt(l.x),
+                    fmt(y),
+                    fmt(ground)
+                ),
+            ));
+        }
+    }
+
+    // Reinforcement, piles and boundaries that cannot act: of no length, or
+    // with no point in the model.
+    let mut elements: Vec<(String, &str, Pt, Pt)> = Vec::new();
+    for (i, r) in def.reinforcements.iter().flatten().enumerate() {
+        elements.push((
+            format!("{pre}/reinforcements/{i}"),
+            "reinforcement element",
+            [r.x1, r.y1],
+            [r.x2, r.y2],
+        ));
+    }
+    for (i, r) in def.piles.iter().flatten().enumerate() {
+        elements.push((
+            format!("{pre}/piles/{i}"),
+            "pile",
+            [r.x1, r.y1],
+            [r.x2, r.y2],
+        ));
+    }
+    for (path, what, a, b) in elements {
+        if ![a[0], a[1], b[0], b[1]].iter().all(|v| v.is_finite()) {
+            continue;
+        }
+        let ends = format!(
+            "({}, {}) to ({}, {})",
+            fmt(a[0]),
+            fmt(a[1]),
+            fmt(b[0]),
+            fmt(b[1])
+        );
+        if (a[0] - b[0]).abs() <= tol && (a[1] - b[1]).abs() <= tol {
+            out.push(Issue::warning(
+                path,
+                "zero-length",
+                format!("The {what} from {ends} has no length: it has no effect."),
+            ));
+        } else if !polyline_touches_ring(&[a, b], coords) {
+            out.push(Issue::warning(
+                path,
+                "outside-model",
+                format!("The {what} from {ends} lies outside the model: it has no effect."),
+            ));
+        }
+    }
+    for (i, b) in boundaries.iter().enumerate() {
+        let line = &b.coordinates;
+        if line.len() >= 2
+            && line.iter().all(|p| p[0].is_finite() && p[1].is_finite())
+            && !polyline_touches_ring(line, coords)
+        {
+            out.push(Issue::warning(
+                format!("{pre}/materialBoundaries/{i}"),
+                "outside-model",
+                format!(
+                    "The material boundary from ({}, {}) lies outside the model: it divides nothing.",
+                    fmt(line[0][0]),
+                    fmt(line[0][1])
                 ),
             ));
         }
