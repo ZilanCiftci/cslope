@@ -704,6 +704,7 @@ pub enum AnalysisWarningCode {
     SteepEntryTension,
     SearchEdge,
     ModelEdge,
+    LocalSurface,
 }
 
 /// Something about the input or the critical surface that the factor of

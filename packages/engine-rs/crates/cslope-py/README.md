@@ -105,7 +105,7 @@ Notes:
 - **Threads**: `threads=None` evaluates the trial surfaces (and Monte Carlo
   samples) on rayon's global pool (every core, or `RAYON_NUM_THREADS`),
   `threads=1` on the calling thread, `threads=n` on a pool of n threads
-  (kept for later calls). The results are identical bit for bit (the
+  (kept for later calls; never more threads than the machine has cores). The results are identical bit for bit (the
   engine's `Evaluator` contract; tested). The finite element trials run one
   after another.
 - **Progress**: the callback gets a dict per event: `{"kind": "search",

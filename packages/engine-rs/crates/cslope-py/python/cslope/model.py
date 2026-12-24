@@ -1027,6 +1027,7 @@ class Model:
             if gamma is None:
                 raise ValueError("{!r} needs gamma (the unit weight, kN/m³)".format(name))
             model = _material_model(name, gamma, c, phi, su, gamma_sat)
+            _check_material_model(model, name)  # (as the setters: a value out of range is not dropped)
         materials = self.data["materials"]
         row: Dict[str, Any] = {
             "id": self._new_id("mat", materials),
@@ -1149,7 +1150,7 @@ class Model:
             for mid in ids:
                 assigned[mid] = row["id"]
 
-        self._change(apply)
+        self._add_row(apply, lambda: self.data["piezometricLine"]["lines"], row, "Piezometric line")
         return PiezometricLine(self, str(row["id"]))
 
     @property
@@ -1169,7 +1170,11 @@ class Model:
     def _excess(self, ratios: Optional[Dict[Any, float]]) -> Optional[List[Dict[str, Any]]]:
         if not ratios:
             return None
-        return [{"materialId": self._material_id(m), "ratio": _non_negative(r, "excess pore pressure ratio")} for m, r in ratios.items()]
+        rows = [{"materialId": self._material_id(m), "ratio": _non_negative(r, "excess pore pressure ratio")} for m, r in ratios.items()]
+        for row in rows:
+            if row["ratio"] > 1:
+                raise ValueError("The excess pore pressure ratio Δu/q is from 0 to 1, not {!r}".format(row["ratio"]))
+        return rows
 
     def add_distributed_load(
         self,
@@ -1192,7 +1197,7 @@ class Model:
         excess = self._excess(excess_pore_pressure)
         if excess:
             row["excessPorePressure"] = excess
-        self._change(lambda d: d["udls"].append(row))
+        self._add_row(lambda d: d["udls"].append(row), lambda: self.data["udls"], row, "Distributed load")
         return DistributedLoad(self, row["id"])
 
     @property
@@ -1212,12 +1217,29 @@ class Model:
             row["angle"] = a
         if y is not None:
             row["y"] = _number(y, "y")
-        self._change(lambda d: d["lineLoads"].append(row))
+        self._add_row(lambda d: d["lineLoads"].append(row), lambda: self.data["lineLoads"], row, "Line load")
         return LineLoad(self, row["id"])
 
     @property
     def line_loads(self) -> List[LineLoad]:
         return [LineLoad(self, r["id"]) for r in self.data["lineLoads"]]
+
+    def _add_row(self, apply: Callable[[Dict[str, Any]], None], rows: Callable[[], List[Dict[str, Any]]], row: Dict[str, Any], what: str) -> None:
+        """Add ``row`` with ``apply`` and see that the app keeps every value
+        of it; else the model is left as it was and the value is named."""
+        before = dict(self.data)
+        self._change(apply)
+        kept = next((r for r in rows() if r.get("id") == row["id"]), None) or {}
+        for key, value in row.items():
+            if kept.get(key) != value:
+                held = kept.get(key)
+                self.data.clear()
+                self.data.update(before)
+                raise ValueError(
+                    "{} {} = {!r} is not a value the app keeps ({})".format(
+                        what, key, value, "it would hold {!r}".format(held) if held is not None else "it would drop it"
+                    )
+                )
 
     # ── support ──
 
@@ -1407,7 +1429,8 @@ class Model:
     ) -> Result:
         """Run the model as the app runs it and keep the result on it (saved
         with the project). ``threads``: the threads that evaluate the trial
-        surfaces (None: every core; the result does not depend on it);
+        surfaces (None: every core; never more than the machine has cores;
+        the result does not depend on it);
         ``progress`` is called with an event dict after each batch of
         surfaces and may return False to cancel; ``cancel`` a
         ``cslope.CancelToken``. Raises ``InvalidDefinition`` for a model the

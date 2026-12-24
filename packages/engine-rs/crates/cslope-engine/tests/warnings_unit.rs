@@ -886,3 +886,50 @@ fn the_steep_entry_message_counts_its_slices_in_words_that_agree() {
         "{three}"
     );
 }
+
+// ── local-surface ──────────────────────────────────────────────
+
+fn loaded_def(orientation: &str) -> Value {
+    let mut coordinates = vec![
+        [0.0, 0.0],
+        [0.0, 12.0],
+        [15.0, 12.0],
+        [35.0, 4.0],
+        [55.0, 4.0],
+        [55.0, 0.0],
+    ];
+    if orientation == "rtl" {
+        for p in &mut coordinates {
+            p[0] = 55.0 - p[0];
+        }
+        coordinates.reverse();
+    }
+    json!({
+        "orientation": orientation,
+        "coordinates": coordinates,
+        "materials": [{ "name": "Soil", "model": mc(18.0, 5.0, 28.0) }],
+        "materialBoundaries": [],
+    })
+}
+
+#[test]
+fn warns_when_the_critical_surface_is_a_local_one_under_a_line_load() {
+    let mut d = loaded_def("ltr");
+    d["lineLoads"] = json!([{ "magnitude": 50.0, "x": 8.0 }]);
+    let (fos, slope) = run_verification(d.clone(), "Morgenstern-Price", json!({}));
+    assert!(fos.unwrap() < 1.0);
+    let w = find(&slope, AnalysisWarningCode::LocalSurface).expect("a warning");
+    assert!(
+        w.message.starts_with("The critical surface is only 0.")
+            && w.message.contains(" m from entry to exit: a local failure"),
+        "{}",
+        w.message
+    );
+    // with a minimum depth the slope's surface is critical: no warning
+    let (fos, slope) = run_verification(d, "Morgenstern-Price", json!({ "minSlipDepth": 1 }));
+    assert!(fos.unwrap() > 1.5);
+    assert!(find(&slope, AnalysisWarningCode::LocalSurface).is_none());
+    // nor without the load
+    let (_, slope) = run_verification(loaded_def("ltr"), "Morgenstern-Price", json!({}));
+    assert!(find(&slope, AnalysisWarningCode::LocalSurface).is_none());
+}

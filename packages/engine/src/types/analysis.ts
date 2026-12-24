@@ -415,7 +415,8 @@ export type AnalysisWarningCode =
   | "steep-entry-no-equilibrium"
   | "steep-entry-tension"
   | "search-edge"
-  | "model-edge";
+  | "model-edge"
+  | "local-surface";
 
 /**
  * Something about the input or the critical surface that the factor of
