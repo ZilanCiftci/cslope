@@ -125,6 +125,8 @@ Two decisions by the maintainer, after V085 on A4 put the new bar over the left 
 
 ## Import and export
 
+A model built in Python (`Model(name)`) has its name as the sheet's title, as a model read from an analysis document already had; the app's title for a new model said nothing about the model on a sheet nobody set up. The title follows a rename until the sheet is given a title of its own (decided by the maintainer 2026-12-24). A model of a project file keeps its title.
+
 ### 2026-11-11: The .gsz export writes a water line as drawn, also when free water is off (issue #149)
 
 In the .gsz format a piezometric line above the ground is water standing on it; the format has no setting that turns this off (the public example files carry only display settings for it). A cSlope model with free water off (its water lines clipped to the ground, D-24) and a line above the ground therefore gives another factor of safety from the exported file: on a synthetic slope 2.6317 in cSlope against 2.6428 from the file, on the same circle. The export keeps the line as the user drew it and says so in the export message ("The water lines are clipped to the ground in cSlope; the format carries free water above the ground where a line is above it."). With free water on, which is the app's default, or with the line below the ground, export and re-import give the same factor of safety. Turned down: writing the line clipped to the ground when free water is off (the file would give the same factor, 2.6317 on that slope, but the line in the file would no longer be the one drawn, and the clipping needs rules for vertical faces, overhangs and materials with lines of their own). The behaviour is pinned by gsz-round-trip.test.ts.

@@ -780,6 +780,8 @@ class Model:
         data = _stub(id="model-1", name=_check_name(name), orientation=orientation)
         data["coordinates"] = []
         data["materials"] = []
+        # the sheet's title is the model's name, as for a model from an analysis document
+        data["projectInfo"]["title"] = data["name"]
         self.data: Dict[str, Any] = data
         self._saved: Optional[Dict[str, Any]] = None
         # the options the saved result was computed with
@@ -873,7 +875,16 @@ class Model:
         name = _check_name(value)
         if self._project is not None and any(m is not self and m.name == name for m in self._project.models):
             raise ValueError("A model named {!r} exists already".format(name))
-        self._change(lambda d: d.__setitem__("name", name))
+        old = self.name
+
+        def rename(d: Dict[str, Any]) -> None:
+            d["name"] = name
+            # a model built here: its sheet's title follows the name until it is given one of its own
+            info = d.get("projectInfo")
+            if self._fits_sheet and isinstance(info, dict) and info.get("title") == old:
+                info["title"] = name
+
+        self._change(rename)
 
     @property
     def orientation(self) -> str:

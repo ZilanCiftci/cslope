@@ -113,6 +113,37 @@ def test_a_model_built_in_python_is_fitted_to_the_sheet():
     assert digest(fitted) == digest(m.plot(fit=True, date=DATE))
 
 
+def test_the_sheet_of_a_model_built_in_python_is_titled_with_its_name(tmp_path):
+    m = cslope.Model("Section B")
+    assert m.data["projectInfo"]["title"] == "Section B"
+    m.exterior = [(0, 0), (0, 15), (15, 15), (35, 5), (50, 5), (50, 0)]
+    m.add_material("Clay", c=5, phi=30, gamma=19)
+    m.options.iterations = 500
+    m.options.refined_iterations = 0
+    m.analyse()
+    if HAS_PNG:
+        import pypdfium2 as pdfium
+
+        text = pdfium.PdfDocument(m.plot(summary_pages=False, title_line=False, date=DATE))[0].get_textpage().get_text_range()
+        assert "Section B" in text and "New slope analysis" not in text
+    # the title follows the name
+    m.name = "Section C"
+    assert m.data["projectInfo"]["title"] == "Section C"
+    # until the sheet has a title of its own
+    m.data["projectInfo"]["title"] = "Road 40, km 12"
+    m.name = "Section D"
+    assert m.data["projectInfo"]["title"] == "Road 40, km 12"
+    # a model of a project file keeps its sheet's title, whatever its name
+    p = cslope.Project()
+    e = p.add_model("Section E")
+    e.exterior = [(0, 0), (0, 15), (15, 15), (35, 5), (50, 5), (50, 0)]
+    e.add_material("Clay", c=5, phi=30, gamma=19)
+    p.save(tmp_path / "site.cslp")
+    opened = project.open(tmp_path / "site.cslp").model("Section E")
+    opened.name = "Section F"
+    assert opened.data["projectInfo"]["title"] == "Section E"
+
+
 def test_a_project_built_in_python_and_opened_again_is_still_fitted(tmp_path):
     p = cslope.Project()
     m = p.add_model("Section A")
