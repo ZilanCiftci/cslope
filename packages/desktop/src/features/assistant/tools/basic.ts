@@ -1,6 +1,6 @@
 /**
  * The basic tool set, for small models (on a model server on this
- * computer), chosen in File › AI assistant: six tools with short
+ * computer), chosen in File › Assistant settings: six tools with short
  * descriptions and flat inputs, and the model described in a few lines of
  * text instead of the engine's definition and the full schemas (the
  * material models' schema alone is about 60 kB). The inputs are written

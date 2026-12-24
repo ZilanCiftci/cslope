@@ -135,6 +135,9 @@ interface Chunk {
   error?: { message?: unknown };
 }
 
+/** The most tool calls read from one answer (the conversation runs far fewer). */
+export const MAX_CALLS = 128;
+
 export function openAiCompatibleProvider(config: ProviderConfig, fetchFn: FetchLike): AssistantProvider {
   return {
     async *stream(messages, tools, signal, system) {
@@ -197,6 +200,11 @@ export function openAiCompatibleProvider(config: ProviderConfig, fetchFn: FetchL
             slots.set(given, Math.max(...calls.keys(), given) + 1);
           }
           const index = slots.get(given) ?? given;
+          // A stream that keeps opening calls is not an answer: stop reading it.
+          if (!calls.has(index) && calls.size >= MAX_CALLS) {
+            yield unreadable(config.host);
+            return;
+          }
           const call = calls.get(index) ?? { id: "", name: "", args: "" };
           if (typeof piece.id === "string" && piece.id) call.id = piece.id;
           if (typeof piece.function?.name === "string" && piece.function.name) call.name = piece.function.name;

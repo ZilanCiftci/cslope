@@ -10,6 +10,7 @@ import type {
   AssistantStreamEvent,
   AssistantStreamRequest,
 } from "../../src/features/assistant/protocol";
+import { MAX_IDLE_MS } from "./sse";
 import { consentText } from "../../src/features/assistant/consent";
 import { ASSISTANT_EVENT, registerAssistantIpc } from "./ipc";
 import { recording, scriptedFetch, type ScriptedAnswer } from "./scripted-provider";
@@ -146,7 +147,7 @@ describe("no request without a provider and a consent naming its host", () => {
   it("refuses with no provider set up, and sends nothing", async () => {
     const { script } = setup([{ body: recording("anthropic-text.sse") }]);
     send("assistant:stream", { id: "a1", request: REQUEST });
-    expect(await ended("a1")).toEqual([{ type: "error", message: "Set up a provider in the AI assistant settings first." }]);
+    expect(await ended("a1")).toEqual([{ type: "error", message: "Set up a provider in the assistant settings first." }]);
     expect(script.requests).toEqual([]);
   });
 
@@ -155,7 +156,7 @@ describe("no request without a provider and a consent naming its host", () => {
     expect((await saveOne(anthropic({ consentHost: null }))).ok).toBe(true);
     send("assistant:stream", { id: "a2", request: REQUEST });
     expect(await ended("a2")).toEqual([
-      { type: "error", message: "Allow sending to api.anthropic.com in the AI assistant settings first." },
+      { type: "error", message: "Allow sending to api.anthropic.com in the assistant settings first." },
     ]);
     expect(script.requests).toEqual([]);
   });
@@ -180,7 +181,7 @@ describe("no request without a provider and a consent naming its host", () => {
     expect(moved.settings).toMatchObject({ host: "localhost:11434", consentHost: null, hasKey: false });
     send("assistant:stream", { id: "a4", request: REQUEST });
     expect(await ended("a4")).toEqual([
-      { type: "error", message: "Allow sending to localhost:11434 in the AI assistant settings first." },
+      { type: "error", message: "Allow sending to localhost:11434 in the assistant settings first." },
     ]);
     expect(script.requests).toEqual([]);
   });
@@ -190,7 +191,7 @@ describe("no request without a provider and a consent naming its host", () => {
     await saveOne(anthropic({ key: undefined }));
     send("assistant:stream", { id: "a5", request: REQUEST });
     expect(await ended("a5")).toEqual([
-      { type: "error", message: "Enter a key for api.anthropic.com in the AI assistant settings first." },
+      { type: "error", message: "Enter a key for api.anthropic.com in the assistant settings first." },
     ]);
     send("assistant:stream", { id: "a6", request: { messages: [{ role: "system", text: "x" }], tools: [] } });
     expect(await ended("a6")).toEqual([{ type: "error", message: "The assistant's request was not valid, so nothing was sent." }]);
@@ -226,7 +227,7 @@ describe("the sheet image", () => {
     await saveOne(anthropic());
     send("assistant:stream", { id: "i1", request: withImage() });
     expect(await ended("i1")).toEqual([
-      { type: "error", message: "Sending the sheet as an image is off in the AI assistant settings, so nothing was sent." },
+      { type: "error", message: "Sending the sheet as an image is off in the assistant settings, so nothing was sent." },
     ]);
     expect(script.requests).toEqual([]);
   });
@@ -293,6 +294,24 @@ describe("streaming to the page", () => {
     expect(events.at(-1)).toEqual({ type: "stop", reason: "cancelled" });
     expect(events.filter((e) => e.type === "stop" || e.type === "error")).toHaveLength(1);
     expect((script.requests[0].init.signal as AbortSignal).aborted).toBe(true);
+  });
+
+  it("stops an answer that goes silent, and says so", async () => {
+    setup([{ body: recording("anthropic-tool-use.sse"), chunk: 50, hangAfter: 12 }]);
+    await saveOne(anthropic());
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      send("assistant:stream", { id: "s1", request: REQUEST });
+      await vi.advanceTimersByTimeAsync(MAX_IDLE_MS - 1000);
+      expect(page.events("s1").some((e) => e.type === "stop" || e.type === "error")).toBe(false);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(page.events("s1").at(-1)).toEqual({
+        type: "error",
+        message: "api.anthropic.com stopped sending before the answer was complete. Try again.",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("aborts the request when the page goes away", async () => {
@@ -660,7 +679,7 @@ describe("several providers (issue #240)", () => {
     await saveOne(anthropic());
     expect(await invoke("assistant:select", { providerId: lastId, model: "other-model" })).toMatchObject({
       ok: false,
-      error: "That model is not in the list. Tick it in File › AI assistant.",
+      error: "That model is not in the list. Tick it in File › Assistant settings.",
     });
   });
 

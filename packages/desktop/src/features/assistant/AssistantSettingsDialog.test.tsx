@@ -105,23 +105,30 @@ async function open() {
  * is named "Close" too, by its label: it has no text.
  */
 const textButton = (text: string) =>
-  within(screen.getByRole("dialog", { name: "AI assistant" }))
+  within(screen.getByRole("dialog", { name: "Assistant settings" }))
     .getAllByRole("button", { name: text })
     .find((b) => b.textContent === text);
 
 const lastSave = () => bridge.assistantSaveSettings.mock.calls.at(-1)![0];
 
-describe("AI assistant settings", () => {
+describe("Assistant settings", () => {
   it("is marked experimental and starts with no provider, nothing consented and nothing extra sent", async () => {
     await open();
-    const dialog = screen.getByRole("dialog", { name: "AI assistant" });
+    const dialog = screen.getByRole("dialog", { name: "Assistant settings" });
     expect(dialog).toHaveTextContent("Experimental");
+    // The description reads as two things, not "computer.Experimental".
+    expect(dialog).toHaveAccessibleDescription(/stays on this computer\. Experimental$/);
     expect(screen.getByText("No providers. Add one to use the assistant.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "+ Add Anthropic" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "+ Add OpenAI-compatible" })).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: /Allow sending to the host above/ })).toBeDisabled();
-    expect(screen.getByRole("checkbox", { name: /Send the project information/ })).not.toBeChecked();
-    expect(screen.getByRole("checkbox", { name: /Send the sheet as an image/ })).not.toBeChecked();
+    // No host yet: the text names no "host above", and there is nothing to allow.
+    expect(screen.getByText(consentText("the provider's host"))).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /Allow sending/ })).toBeNull();
+    // A check box is named by its label alone; the hint is its description.
+    const info = screen.getByRole("checkbox", { name: "Send the project information" });
+    expect(info).not.toBeChecked();
+    expect(info).toHaveAccessibleDescription("Title, client, project number and the other names in Model properties; not with the basic tool set");
+    expect(screen.getByRole("checkbox", { name: "Send the sheet as an image" })).not.toBeChecked();
   });
 
   it("adds an Anthropic provider: its host, the decided consent text, no key", async () => {
@@ -130,7 +137,25 @@ describe("AI assistant settings", () => {
     expect(screen.getByText("Requests go to api.anthropic.com.")).toBeInTheDocument();
     expect(screen.getByText("No key is set.")).toBeInTheDocument();
     expect(screen.getByText(consentText("api.anthropic.com"))).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: /Allow sending to api\.anthropic\.com/ })).not.toBeChecked();
+    // The consent sits with the provider whose host it names, under the key and above its models.
+    const section = screen.getByRole("region", { name: "Provider Anthropic" });
+    const allow = within(section).getByRole("checkbox", { name: "Allow sending to api.anthropic.com" });
+    expect(allow).not.toBeChecked();
+    expect(screen.getByLabelText("Key").compareDocumentPosition(allow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(allow.compareDocumentPosition(within(section).getByRole("group", { name: "Models" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "What is sent" })).queryByRole("checkbox", { name: /Allow sending/ })).toBeNull();
+  });
+
+  it("heads the provider's section with its name, the kind when it has none", async () => {
+    await open();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "+ Add OpenAI-compatible" }));
+    expect(screen.getByRole("heading", { name: "OpenAI-compatible" })).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Name"));
+    await user.type(screen.getByLabelText("Name"), "Office server");
+    expect(screen.getByRole("heading", { name: "Office server" })).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Name"));
+    expect(screen.getByRole("heading", { name: "OpenAI-compatible" })).toBeInTheDocument();
   });
 
   it("saves an OpenAI-compatible server with a typed model and the consent naming its host", async () => {
@@ -212,7 +237,7 @@ describe("AI assistant settings", () => {
     await open();
     const fetchButton = screen.getByRole("button", { name: "Fetch models" });
     expect(fetchButton).toBeDisabled();
-    expect(fetchButton).toHaveAttribute("title", "Allow sending to localhost:11434 below first.");
+    expect(fetchButton).toHaveAttribute("title", "Allow sending to localhost:11434 first.");
     bridge.assistantFetchModels.mockResolvedValueOnce({ ok: false, error: "localhost:11434 lists no models. Type the model's name instead." } as never);
     await userEvent.click(screen.getByRole("checkbox", { name: /Allow sending to localhost:11434/ }));
     await userEvent.click(fetchButton);
@@ -229,7 +254,7 @@ describe("AI assistant settings", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Use an https:// address; plain http:// is allowed only for a server on this computer (localhost).",
     );
-    expect(screen.getByRole("checkbox", { name: /Allow sending to the host above/ })).toBeDisabled();
+    expect(screen.queryByRole("checkbox", { name: /Allow sending/ })).toBeNull();
   });
 
   it("never shows a key: only whether one is set; a new one is sent once and the field starts empty", async () => {

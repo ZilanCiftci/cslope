@@ -1,5 +1,5 @@
 /**
- * File › AI assistant: the experimental assistant's providers (several,
+ * File › Assistant settings: the experimental assistant's providers (several,
  * each with its own key), the models of each that appear in the panel's
  * selector, what is sent, and the consent that names a host. The main
  * process keeps all of it (electron/assistant); the page sees whether a
@@ -111,14 +111,30 @@ function Check({ label, hint, checked, disabled, onChange }: {
   disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
+  // The name is the label alone; the hint is the box's description.
+  const id = useId();
   return (
-    <label className={`flex items-start gap-2 py-0.5 ${disabled ? "opacity-60" : "cursor-pointer"}`}>
-      <input type="checkbox" className="mt-[2px]" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+    <div className={`flex items-start gap-2 py-0.5 ${disabled ? "opacity-60" : ""}`}>
+      <input
+        id={id}
+        type="checkbox"
+        className="mt-[2px]"
+        checked={checked}
+        disabled={disabled}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        onChange={(e) => onChange(e.target.checked)}
+      />
       <span className="flex flex-col">
-        <span>{label}</span>
-        {hint && <span className="text-[11px]" style={{ color: "var(--color-vsc-text-muted)" }}>{hint}</span>}
+        <label htmlFor={id} className={disabled ? undefined : "cursor-pointer"}>
+          {label}
+        </label>
+        {hint && (
+          <span id={`${id}-hint`} className="text-[11px]" style={{ color: "var(--color-vsc-text-muted)" }}>
+            {hint}
+          </span>
+        )}
       </span>
-    </label>
+    </div>
   );
 }
 
@@ -337,17 +353,17 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
   const fetchHint = !host
     ? "Enter a valid base URL first."
     : !consented
-      ? `Allow sending to ${host} below first.`
+      ? `Allow sending to ${host} first.`
       : current?.kind === "anthropic" && !keyIsSet && !current.key.trim()
         ? "Enter the key first."
         : `Saves these settings, then asks ${host} for its models`;
 
   return (
     <ModalFrame
-      title="AI assistant"
+      title="Assistant settings"
       description={
         <>
-          Connects the assistant to providers you choose; each key stays on this computer.
+          Connects the assistant to providers you choose; each key stays on this computer.{" "}
           <ExperimentalBadge title={EXPERIMENTAL_NOTE} />
         </>
       }
@@ -408,7 +424,7 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
 
           {current && (
             <section aria-label={`Provider ${current.name || KIND_LABEL[current.kind]}`} className="flex flex-col gap-2">
-              <Heading>{KIND_LABEL[current.kind]}</Heading>
+              <Heading>{current.name.trim() || KIND_LABEL[current.kind]}</Heading>
               <div className="grid grid-cols-2 gap-x-3 gap-y-2">
                 <div className={current.kind === "openai-compatible" ? "" : "col-span-2"}>
                   <label htmlFor={`${ids}-name`} className={LABEL_CLASS} style={MUTED}>
@@ -492,6 +508,16 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
                 </Hint>
               </div>
 
+              {/* The consent names a host, so it sits with the provider whose host it is; none to allow until the host is valid. */}
+              {host && (
+                <Check
+                  label={`Allow sending to ${host}`}
+                  hint="Asked once for each host; again whenever a provider's host changes."
+                  checked={consented}
+                  onChange={setConsent}
+                />
+              )}
+
               <div role="group" aria-label="Models">
                 <div className="flex items-center gap-2 mb-1">
                   <span className="text-[11px] flex-1" style={MUTED}>
@@ -564,7 +590,7 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
 
           <section aria-label="What is sent">
             <Heading>What is sent</Heading>
-            <p className="mb-2">{consentText(host ?? "the host above")}</p>
+            <p className="mb-2">{consentText(host ?? "the provider's host")}</p>
             <Check
               label="Send the project information"
               hint="Title, client, project number and the other names in Model properties; not with the basic tool set"
@@ -577,15 +603,6 @@ export function AssistantSettingsDialog({ onClose }: { onClose: () => void }) {
               checked={draft.sendSheetImage}
               onChange={(sendSheetImage) => set({ sendSheetImage })}
             />
-            <div className="mt-2">
-              <Check
-                label={host ? `Allow sending to ${host}` : "Allow sending to the host above"}
-                hint="Asked once for each host; again whenever a provider's host changes."
-                checked={consented}
-                disabled={!host}
-                onChange={setConsent}
-              />
-            </div>
           </section>
 
           <section aria-label="Tool set">

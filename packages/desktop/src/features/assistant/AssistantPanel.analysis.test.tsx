@@ -189,7 +189,7 @@ describe("the assistant and the analysis", () => {
     await userEvent.setup().click(within(question).getByRole("button", { name: "Export" }));
     await turnEnded();
     expect(sheet.saved).toHaveLength(1);
-    expect(within(question).getByText("Allowed.")).toBeInTheDocument();
+    expect(within(question).getByText("Export approved.")).toBeInTheDocument();
   });
 
   it("exports the PDF only once the result view has drawn the sheet", async () => {
@@ -213,6 +213,7 @@ describe("the assistant and the analysis", () => {
     const question = await screen.findByRole("region", { name: /as a PDF\?$/ }, { timeout: 10_000 });
     await userEvent.setup().click(within(question).getByRole("button", { name: "Cancel" }));
     await turnEnded();
+    expect(within(question).getByText("Canceled.")).toBeInTheDocument();
     expect(sheet.saved).toEqual([]);
     expect(JSON.stringify(toolResults(requests[1]))).toMatch(/The user declined/);
   });

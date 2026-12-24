@@ -17,9 +17,49 @@ export interface SseEvent {
  */
 export const MAX_SSE_CHARS = 4_000_000;
 
-export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<SseEvent> {
+/**
+ * The most characters of one answer that are read, and the longest silence
+ * within it: a host that never stops sending, or that holds the connection
+ * open without sending, cannot keep the app reading. Far above a real
+ * answer (a long one is some hundred thousand characters; a model that
+ * thinks can be silent for a minute or two).
+ */
+export const MAX_ANSWER_CHARS = 32_000_000;
+export const MAX_IDLE_MS = 180_000;
+
+/** The stream went past a limit above: "length" or "idle". */
+export class StreamLimitError extends Error {
+  constructor(readonly limit: "length" | "idle") {
+    super(limit === "length" ? "The stream is too long." : "The stream went silent.");
+    this.name = "StreamLimitError";
+  }
+}
+
+export interface SseLimits {
+  maxChars?: number;
+  idleMs?: number;
+}
+
+export async function* readSse(body: ReadableStream<Uint8Array>, limits: SseLimits = {}): AsyncGenerator<SseEvent> {
+  const maxChars = limits.maxChars ?? MAX_ANSWER_CHARS;
+  const idleMs = limits.idleMs ?? MAX_IDLE_MS;
   const decoder = new TextDecoder();
   const reader = body.getReader();
+  let total = 0;
+  // The next piece, or a StreamLimitError when none comes within the time.
+  const read = async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        reader.read(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new StreamLimitError("idle")), idleMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   let buffer = "";
   let event = "";
   let data: string[] = [];
@@ -47,8 +87,11 @@ export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator
   };
   try {
     for (;;) {
-      const { done, value } = await reader.read();
-      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      const { done, value } = await read();
+      const text = done ? decoder.decode() : decoder.decode(value, { stream: true });
+      total += text.length;
+      if (total > maxChars) throw new StreamLimitError("length");
+      buffer += text;
       // Lines end with \r\n, \n or \r; a lone \r at the end may be half of a \r\n.
       let match: RegExpExecArray | null;
       const lineEnd = /\r\n|\n|\r(?!$)/g;

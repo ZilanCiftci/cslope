@@ -18,8 +18,31 @@ env:
   CRATE: packages/engine-rs/crates/cslope-py
 
 jobs:
+  # The sheet's bundle that goes into the wheel (the crate's sheet folder) is
+  # built again from packages/render and compared with the committed file:
+  # the wheel draws with code that its sources give, nothing else.
+  sheet:
+    name: Sheet bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Install
+        run: bun install --frozen-lockfile
+        timeout-minutes: 5
+      - name: Build and compare
+        run: |
+          bun packages/render/scripts/build.ts
+          git diff --exit-code -- packages/engine-rs/crates/cslope-py/sheet
+
   build:
     name: Wheel ${{ matrix.name }}
+    needs: sheet
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:

@@ -3,11 +3,11 @@ import { describe, expect, it } from "vitest";
 import type { AssistantMessage, AssistantStreamEvent, AssistantTool } from "../../src/features/assistant/protocol";
 import { ANTHROPIC_MAX_TOKENS, ANTHROPIC_VERSION, anthropicProvider, toAnthropicMessages } from "./anthropic";
 import { fetchModelList } from "./models";
-import { openAiCompatibleProvider, toChatMessages } from "./openai-compatible";
+import { MAX_CALLS, openAiCompatibleProvider, toChatMessages } from "./openai-compatible";
 import { hostGuardedFetch, type AssistantProvider, type ProviderConfig } from "./provider";
 import { recording, scriptedFetch, type ScriptedAnswer } from "./scripted-provider";
 import { readBodyText } from "./provider";
-import { MAX_SSE_CHARS, readSse } from "./sse";
+import { MAX_ANSWER_CHARS, MAX_IDLE_MS, MAX_SSE_CHARS, readSse, StreamLimitError } from "./sse";
 
 const TOOLS: AssistantTool[] = [
   {
@@ -79,6 +79,37 @@ describe("server-sent events", () => {
     const manyLines = new ReadableStream<Uint8Array>({ pull: (controller) => controller.enqueue(lines) });
     await expect(drain(manyLines)).rejects.toThrow(/too long/);
     expect(MAX_SSE_CHARS).toBeGreaterThanOrEqual(1_000_000);
+  });
+
+  it("stops reading an answer that never ends, though every event is short", async () => {
+    const event = new TextEncoder().encode(`data: ${"z".repeat(990)}\n\n`);
+    const endless = new ReadableStream<Uint8Array>({ pull: (controller) => controller.enqueue(event) });
+    let events = 0;
+    const drain = async () => {
+      for await (const event of readSse(endless, { maxChars: 50_000 })) events += event.data ? 1 : 0;
+    };
+    await expect(drain()).rejects.toMatchObject({ name: "StreamLimitError", limit: "length" });
+    expect(events).toBeGreaterThan(40);
+    expect(events).toBeLessThanOrEqual(50);
+    expect(MAX_ANSWER_CHARS).toBeGreaterThan(MAX_SSE_CHARS);
+  });
+
+  it("stops waiting for a host that holds the connection open without sending, and closes it", async () => {
+    let cancelled = false;
+    const silent = new ReadableStream<Uint8Array>({
+      start: (controller) => controller.enqueue(new TextEncoder().encode("data: first\n\n")),
+      cancel: () => {
+        cancelled = true;
+      },
+    });
+    const seen: string[] = [];
+    const drain = async () => {
+      for await (const ev of readSse(silent, { idleMs: 30 })) seen.push(ev.data);
+    };
+    await expect(drain()).rejects.toBeInstanceOf(StreamLimitError);
+    expect(seen).toEqual(["first"]);
+    expect(cancelled).toBe(true);
+    expect(MAX_IDLE_MS).toBeGreaterThanOrEqual(120_000);
   });
 
   it("reads a body only up to its limit", async () => {
@@ -331,6 +362,15 @@ describe("a tool call that did not arrive whole", () => {
     ]);
   });
 
+  it("OpenAI-compatible: an answer that keeps opening calls is stopped as one that could not be read", async () => {
+    const calls = (n: number) =>
+      Array.from({ length: n }, (_, i) => chunk(call(i, `call_${i}`, "run_analysis", "{}"))).join("") + chunk({}, "tool_calls") + "data: [DONE]\n\n";
+    const most = await collect(openAiCompatibleProvider(LOCAL, scriptedFetch([{ body: calls(MAX_CALLS) }]).fetch));
+    expect(most.filter((e) => e.type === "tool_call")).toHaveLength(MAX_CALLS);
+    expect(most.at(-1)).toEqual({ type: "stop", reason: "tool_calls" });
+    expect(await collect(openAiCompatibleProvider(LOCAL, scriptedFetch([{ body: calls(MAX_CALLS + 1) }]).fetch))).toEqual([UNREADABLE("localhost:11434")]);
+  });
+
   it("OpenAI-compatible: with any other finish reason it is an answer that could not be read", async () => {
     const body = chunk(call(0, "call_b", "set_material", '{"name": "Cl')) + chunk({}, "tool_calls") + "data: [DONE]\n\n";
     const script = scriptedFetch([{ body }]);
@@ -353,7 +393,7 @@ describe("a tool call that did not arrive whole", () => {
 
 describe("errors and cancel", () => {
   it.each<[number, string]>([
-    [401, "api.anthropic.com did not accept the key. Check the key in the AI assistant settings."],
+    [401, "api.anthropic.com did not accept the key. Check the key in the assistant settings."],
     [404, "api.anthropic.com has no such endpoint or model. Check the base URL and the model name."],
     [429, "api.anthropic.com is limiting requests. Wait a moment and try again."],
     [500, "api.anthropic.com could not answer (HTTP 500). Try again later."],

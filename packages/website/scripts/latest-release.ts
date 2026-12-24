@@ -6,8 +6,8 @@
  *
  * The repository also has releases of the Python package (tags py-v…), and
  * any of them can be the one GitHub marks as "latest". So the site does not
- * ask for that one: it takes the newest release with an app tag (v1.2.3)
- * that is neither a draft nor a pre-release.
+ * ask for that one: it takes the release with the highest app version (a tag
+ * v1.2.3) that is neither a draft nor a pre-release.
  *
  * The result is cached for a few minutes, so that the client and the
  * server (pre-rendering) builds of one deployment agree.
@@ -30,9 +30,22 @@ interface GitHubRelease {
   assets: { name: string; browser_download_url: string }[];
 }
 
-/** The newest release of the app in GitHub's list (newest first), if any. */
+/**
+ * The release of the app with the highest version in GitHub's list, if any.
+ * By version and not by the list's order (the date a release was made), so
+ * that a later release of an older version does not take the site's links;
+ * and only a tag that is exactly v1.2.3.
+ */
 export function latestAppRelease(releases: GitHubRelease[]): GitHubRelease | undefined {
-  return releases.find((r) => /^v\d/.test(r.tag_name) && !r.draft && !r.prerelease);
+  const version = (r: GitHubRelease) => /^v(\d+)\.(\d+)\.(\d+)$/.exec(r.tag_name)?.slice(1).map(Number);
+  let best: { release: GitHubRelease; v: number[] } | undefined;
+  for (const release of releases) {
+    const v = version(release);
+    if (!v || release.draft || release.prerelease) continue;
+    const at = best ? v.findIndex((n, i) => n !== best!.v[i]) : 0;
+    if (!best || (at >= 0 && v[at] > best.v[at])) best = { release, v };
+  }
+  return best?.release;
 }
 
 /** The release as the site needs it, from GitHub's answer. */

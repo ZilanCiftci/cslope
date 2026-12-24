@@ -76,9 +76,10 @@ afterEach(() => {
 describe("the model selector", () => {
   it("shows the active model and its provider beside Send, and lists the ticked models by provider", async () => {
     await openPanel([]);
-    const button = screen.getByRole("button", { name: "Assistant model" });
-    expect(button).toHaveTextContent("Fixture thinker");
-    expect(button).toHaveTextContent("Anthropic");
+    const button = screen.getByRole("button", { name: /^Assistant model/ });
+    // The name holds the text the button shows.
+    expect(button).toHaveAccessibleName("Assistant model: Fixture thinker · Anthropic");
+    expect(button).toHaveTextContent(/^Fixture thinker\s*· Anthropic$/);
     await userEvent.click(button);
     const menu = screen.getByRole("menu", { name: "Assistant model" });
     expect(within(within(menu).getByRole("group", { name: "Anthropic" })).getAllByRole("menuitemradio").map((i) => i.textContent)).toEqual([
@@ -93,16 +94,17 @@ describe("the model selector", () => {
   it("offers effort only for a model that takes it, and remembers the pick", async () => {
     const { bridge } = await openPanel([]);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Assistant model" }));
+    await user.click(screen.getByRole("button", { name: /^Assistant model/ }));
     const effort = within(screen.getByRole("menu", { name: "Assistant model" })).getByRole("group", { name: "Effort" });
     expect(within(effort).getAllByRole("menuitemradio").map((i) => i.textContent)).toEqual(["Default", "Low", "Medium", "High"]);
     await user.click(within(effort).getByRole("menuitemradio", { name: "High" }));
     expect(bridge.assistantSelect).toHaveBeenCalledWith({ providerId: "p1", model: "fixture-thinker", effort: "high" });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Assistant model" })).toHaveTextContent("High"));
-    await user.click(screen.getByRole("button", { name: "Assistant model" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Assistant model/ })).toHaveTextContent("High"));
+    expect(screen.getByRole("button", { name: /^Assistant model/ })).toHaveAccessibleName("Assistant model: Fixture thinker · Anthropic · High");
+    await user.click(screen.getByRole("button", { name: /^Assistant model/ }));
     await user.click(screen.getByRole("menuitemradio", { name: "Fixture plain" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Assistant model" })).toHaveTextContent("Fixture plain"));
-    await user.click(screen.getByRole("button", { name: "Assistant model" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Assistant model/ })).toHaveTextContent("Fixture plain"));
+    await user.click(screen.getByRole("button", { name: /^Assistant model/ }));
     expect(within(screen.getByRole("menu", { name: "Assistant model" })).queryByRole("group", { name: "Effort" })).toBeNull();
   });
 
@@ -111,7 +113,7 @@ describe("the model selector", () => {
     await say("Hello");
     await turnEnded();
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Assistant model" }));
+    await user.click(screen.getByRole("button", { name: /^Assistant model/ }));
     await user.click(screen.getByRole("menuitemradio", { name: "local-a" }));
     await waitFor(() => expect(screen.getByText("Sends to localhost:11434")).toBeInTheDocument());
     expect(bridge.assistantSelect).toHaveBeenCalledWith({ providerId: "p2", model: "local-a" });
@@ -124,17 +126,23 @@ describe("the model selector", () => {
   it("cannot change the model while an answer runs", async () => {
     await openPanel([{ events: [{ type: "text", text: "Thinking it over" }], hang: true }]);
     await say("Hello");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Assistant model" })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Assistant model/ })).toBeDisabled());
     await userEvent.click(screen.getByRole("button", { name: "Stop" }));
     await turnEnded();
-    expect(screen.getByRole("button", { name: "Assistant model" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^Assistant model/ })).toBeEnabled();
+  });
+
+  it("asks to choose a model when none is chosen", async () => {
+    await openPanel([], { ...TWO, model: "" });
+    const button = screen.getByRole("button", { name: "Assistant model: Choose a model" });
+    expect(button).toHaveTextContent(/^Choose a model$/);
   });
 
   it("opens the settings from Manage models", async () => {
     await openPanel([]);
-    await userEvent.click(screen.getByRole("button", { name: "Assistant model" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Assistant model/ }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Manage models" }));
-    expect(await screen.findByRole("dialog", { name: "AI assistant" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Assistant settings" })).toBeInTheDocument();
   });
 });
 

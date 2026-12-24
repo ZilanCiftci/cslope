@@ -19,6 +19,7 @@ import type { AssistantModelListResult, AssistantStreamEvent } from "../../src/f
 import { anthropicProvider } from "./anthropic";
 import { fetchModelList } from "./models";
 import { openAiCompatibleProvider } from "./openai-compatible";
+import { StreamLimitError } from "./sse";
 import { endedEarly, hostGuardedFetch, isAbort, type FetchLike } from "./provider";
 import { AssistantSettingsStore, type SafeStorageLike } from "./settings";
 import { parseStreamRequest } from "./validate";
@@ -100,7 +101,7 @@ export function registerAssistantIpc(deps: AssistantIpcDeps) {
     }
     // An image goes only where the user turned on sending the sheet as an image.
     if (!ready.sendSheetImage && request.messages.some((m) => m.role === "tool" && m.results.some((r) => r.images?.length))) {
-      emit({ type: "error", message: "Sending the sheet as an image is off in the AI assistant settings, so nothing was sent." });
+      emit({ type: "error", message: "Sending the sheet as an image is off in the assistant settings, so nothing was sent." });
       return;
     }
     const controller = new AbortController();
@@ -125,6 +126,14 @@ export function registerAssistantIpc(deps: AssistantIpcDeps) {
         else if (!ended) emit({ type: "error", message: "The answer ended without a reason. Try again." });
       } catch (err) {
         if (isAbort(err, controller.signal)) emit({ type: "stop", reason: "cancelled" });
+        else if (err instanceof StreamLimitError)
+          emit({
+            type: "error",
+            message:
+              err.limit === "idle"
+                ? `${ready.config.host} stopped sending before the answer was complete. Try again.`
+                : `The answer from ${ready.config.host} was too long to read, so it was stopped. Ask in smaller steps.`,
+          });
         // A connection lost mid-answer makes the reader throw: a TypeError from Node's fetch, a net:: error from Electron's.
         else if (err instanceof TypeError || (err instanceof Error && err.message.startsWith("net::"))) emit(endedEarly(ready.config.host));
         else emit({ type: "error", message: "The assistant stopped unexpectedly. Try again." });

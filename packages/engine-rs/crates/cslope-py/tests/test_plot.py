@@ -602,3 +602,37 @@ def test_cslope_plot_refuses_model_for_a_document(tmp_path):
     assert code == 2
     assert "--model is for a project file (.cslp)." in err
     assert out == "" and not (tmp_path / "slope.pdf").exists()
+
+
+def test_a_png_is_refused_past_its_pixel_limit_with_the_dpi_that_fits(monkeypatch):
+    plot_module = sys.modules["cslope.plot"]
+    m = new_model()
+    m.analyse()
+    pdf = m.plot()
+    # A4 at the highest dpi is within the limit
+    assert 11.7 * 8.3 * 1200 * 1200 < plot_module.MAX_PNG_PIXELS
+    monkeypatch.setattr(plot_module, "MAX_PNG_PIXELS", 1_000_000)
+    with pytest.raises(ValueError, match=r"would have \d+ million pixels \(the most is 1 million\): use dpi (\d+) or less") as refused:
+        plot_module.pdf_to_png(pdf, 300)
+    fits = int(re.search(r"use dpi (\d+)", str(refused.value)).group(1))
+    assert 10 < fits < 300
+    assert plot_module.pdf_to_png(pdf, fits).startswith(b"\x89PNG")
+    with pytest.raises(ValueError, match="million pixels"):
+        plot_module.pdf_to_png(pdf, fits + 2)
+
+
+def test_cslope_prints_a_models_name_without_control_characters(tmp_path):
+    p = cslope.Project()
+    m = p.add_model("Section\x1b[2J A\r\nrm\t-rf")
+    m.exterior = [(0, 0), (0, 15), (15, 15), (35, 5), (50, 5), (50, 0)]
+    m.add_material("Clay", c=5, phi=30, gamma=19, gamma_sat=20)
+    m.search_limits(entry=(5, 15), exit=(35, 45))
+    m.options.iterations = 500
+    m.options.refined_iterations = 0
+    p.save(tmp_path / "named.cslp")
+    code, out, err = run("plot", tmp_path / "named.cslp", "-o", tmp_path / "sheet.pdf", "--no-summary")
+    assert code == 0, err
+    assert out == "{}\tSection[2J Arm-rf\n".format(tmp_path / "sheet.pdf")
+    code, out, err = run("analyse", tmp_path / "named.cslp")
+    assert code == 0, err
+    assert "\x1b" not in out and "\r" not in out

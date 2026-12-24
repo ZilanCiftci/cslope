@@ -1510,8 +1510,9 @@ registerAssistantIpc({
   userDataDir: () => app.getPath("userData"),
   safeStorage: () => safeStorage,
   // The system's network stack, as the user's browser: its proxy settings and
-  // its certificate store (an office network). No cookies are kept or sent.
-  fetch: (url, init) => net.fetch(url, { ...init, credentials: "omit" }),
+  // its certificate store (an office network). No cookies are kept or sent,
+  // and no answer is kept or taken from the network cache (a model list).
+  fetch: (url, init) => net.fetch(url, { ...init, credentials: "omit", cache: "no-store" }),
 });
 
 // Help › About is a dialog in the main window (AboutDialog.tsx); its links
