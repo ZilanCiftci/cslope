@@ -4,6 +4,16 @@
  *
  *   bun scripts/verification-log.ts "Short description of the change"
  *   bun scripts/verification-log.ts "..." --base <git rev>   (default HEAD)
+ *   bun scripts/verification-log.ts "..." --golden           (without generate-data.ts)
+ *
+ * --golden is for a change that moved nothing: instead of the full
+ * verification run it runs the engine's tests that hold every search of the
+ * verification checks to the golden results (packages/engine-rs, the
+ * tests verification_native and verification_bounds; about a minute), and
+ * adds the entry only if they pass. The table must be the committed one.
+ * Not for a change to the finite element code or to the verification
+ * problems: those tests do not hold the finite element results, and the
+ * table itself changes with the problems (CLAUDE.md).
  *
  * Run it after `bun scripts/generate-data.ts`, before committing: it compares
  * the regenerated src/content/generated/verification.json with the one in
@@ -140,8 +150,20 @@ function section(title: string, before: Point[], after: Point[]): string {
   ].join("\n");
 }
 
+/** The engine's tests against the golden results (--golden): the seconds they took; throws when they fail. */
+function goldenChecks(): number {
+  const start = Date.now();
+  execFileSync("cargo", ["test", "--release", "--all-features", "--test", "verification_native", "--test", "verification_bounds"], {
+    cwd: join(ROOT, "packages/engine-rs"),
+    stdio: "inherit",
+  });
+  return (Date.now() - start) / 1000;
+}
+
 function main() {
   const args = process.argv.slice(2);
+  const golden = args.includes("--golden");
+  if (golden) args.splice(args.indexOf("--golden"), 1);
   const baseAt = args.indexOf("--base");
   const base = baseAt >= 0 ? args[baseAt + 1] : "HEAD";
   // A "|" would split the summary table's cells.
@@ -150,7 +172,7 @@ function main() {
     .join(" ")
     .replace(/\|/g, "/")
     .trim();
-  if (!title) throw new Error('Usage: bun scripts/verification-log.ts "Description of the change" [--base <rev>]');
+  if (!title) throw new Error('Usage: bun scripts/verification-log.ts "Description of the change" [--base <rev>] [--golden]');
 
   const after = JSON.parse(readFileSync(join(ROOT, DATA), "utf8")) as VerificationData;
   const before = JSON.parse(
@@ -158,10 +180,16 @@ function main() {
   ) as VerificationData;
   const rev = execFileSync("git", ["rev-parse", "--short", base], { cwd: ROOT, encoding: "utf8" }).trim();
   const date = new Date().toISOString().slice(0, 10);
-  const time = runTime();
 
   const b = points(before);
   const a = points(after);
+  let time: string;
+  if (golden) {
+    if (JSON.stringify(before) !== JSON.stringify(after)) {
+      throw new Error(`${DATA} differs from ${rev}: --golden is for an unchanged table. Leave it out (after generate-data.ts).`);
+    }
+    time = `not run; the engine's tests against the golden results passed (${Math.round(goldenChecks())} s)`;
+  } else time = runTime();
   const entry = [
     `### ${date}: ${title}`,
     "",

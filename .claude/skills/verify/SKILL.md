@@ -44,11 +44,11 @@ Run the tests of what changed before the whole suite:
 
 ```
 npx tsc -b --noEmit
-npx eslint src electron
+bun run lint            # eslint with its cache: only changed files are read again (CI has no cache and reads all)
 npx vitest run <the folders you changed>
 ```
 
-Then once, before the push, the whole suite: `CSLOPE_QUICK_TESTS=1 npx vitest run`. Several agents share the machine: a file that times out under load is rerun alone before it counts as a failure, and the report says so.
+The whole suite (`CSLOPE_QUICK_TESTS=1 npx vitest run`, about 2.5 min) runs in CI on every pull request, on Windows; locally it is run before the push only for a change to what many folders share: `src/store`, `src/utils`, `src/components/ui`, the canvas and PDF drawing, the project format, or the engine (decided 2026-12-24). For any other change the folders in the table above are enough, and the report says which were run. Several agents share the machine: a file that times out under load is rerun alone before it counts as a failure, and the report says so.
 
 For a change to a screen: capture it in both themes with the design-review runner and look at it (see `packages/desktop/tools/design-review/`):
 
@@ -72,10 +72,11 @@ cd packages/engine-rs && cargo fmt --check && cargo clippy --all-targets --all-f
 bun packages/engine-rs/tools/build-wasm.ts product  # when the Rust sources changed: the committed engine
 bun packages/engine-rs/tools/check-wasm-fresh.ts    # the committed WASM matches the sources
 bun run --filter @cslope/engine test
-cd packages/website && bun scripts/generate-data.ts && bun scripts/verification-log.ts "<change>"
+cd packages/website && bun scripts/verification-log.ts "<change>" --golden    # nothing moved: the golden checks, no full run
+cd packages/website && bun scripts/generate-data.ts && bun scripts/verification-log.ts "<change>"   # the full run
 ```
 
-Run `generate-data.ts` on an otherwise idle machine. Report the summary row of the verification log (mean, mean absolute, RMS and largest error, and which results moved).
+The full run is for a change that moved a result (a golden check failed or a golden value was regenerated), a change to the finite element code or to the verification problems, and before a release; otherwise `--golden` (CLAUDE.md). Run `generate-data.ts` on an otherwise idle machine. Report the summary row of the verification log (mean, mean absolute, RMS and largest error, and which results moved).
 
 ## 5. Always
 

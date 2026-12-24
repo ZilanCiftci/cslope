@@ -8,6 +8,8 @@ bun scripts/generate-data.ts
 bun scripts/verification-log.ts "Short description of the change"
 ```
 
+A change that moved nothing, outside the finite element code and the verification problems, is logged without the full run (`--golden` in place of `generate-data.ts`: the engine's tests against the golden results; its run time cell says so).
+
 The script compares the regenerated verification table with the committed one and records how long the verification run took (wall time; it depends on the machine and its load). Errors are relative, in percent: against the other programs, the reference is the midpoint of their range for that analysis; against the papers, the published value. The summary lists the changes oldest first; the entries below are newest first.
 
 ## Summary
