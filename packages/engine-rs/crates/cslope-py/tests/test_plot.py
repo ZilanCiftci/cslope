@@ -42,7 +42,7 @@ try:
     import pypdfium2  # noqa: F401
 
     HAS_PNG = True
-except ImportError:  # the plot extra is not installed
+except ImportError:  # installed without its dependencies
     HAS_PNG = False
 
 
@@ -111,6 +111,37 @@ def test_a_model_built_in_python_is_fitted_to_the_sheet():
     # the app's sheet of a new model has the view lock of the example it starts from
     assert digest(fitted) != digest(m.plot(fit=False, date=DATE))
     assert digest(fitted) == digest(m.plot(fit=True, date=DATE))
+
+
+def test_the_sheet_of_a_model_built_in_python_is_titled_with_its_name(tmp_path):
+    m = cslope.Model("Section B")
+    assert m.data["projectInfo"]["title"] == "Section B"
+    m.exterior = [(0, 0), (0, 15), (15, 15), (35, 5), (50, 5), (50, 0)]
+    m.add_material("Clay", c=5, phi=30, gamma=19)
+    m.options.iterations = 500
+    m.options.refined_iterations = 0
+    m.analyse()
+    if HAS_PNG:
+        import pypdfium2 as pdfium
+
+        text = pdfium.PdfDocument(m.plot(summary_pages=False, title_line=False, date=DATE))[0].get_textpage().get_text_range()
+        assert "Section B" in text and "New slope analysis" not in text
+    # the title follows the name
+    m.name = "Section C"
+    assert m.data["projectInfo"]["title"] == "Section C"
+    # until the sheet has a title of its own
+    m.data["projectInfo"]["title"] = "Road 40, km 12"
+    m.name = "Section D"
+    assert m.data["projectInfo"]["title"] == "Road 40, km 12"
+    # a model of a project file keeps its sheet's title, whatever its name
+    p = cslope.Project()
+    e = p.add_model("Section E")
+    e.exterior = [(0, 0), (0, 15), (15, 15), (35, 5), (50, 5), (50, 0)]
+    e.add_material("Clay", c=5, phi=30, gamma=19)
+    p.save(tmp_path / "site.cslp")
+    opened = project.open(tmp_path / "site.cslp").model("Section E")
+    opened.name = "Section F"
+    assert opened.data["projectInfo"]["title"] == "Section E"
 
 
 def test_a_project_built_in_python_and_opened_again_is_still_fitted(tmp_path):
@@ -182,7 +213,7 @@ def text_boxes(page, text):
         boxes.append((min(c[0] for c in chars), min(c[1] for c in chars), max(c[2] for c in chars), max(c[3] for c in chars)))
 
 
-@pytest.mark.skipif(not HAS_PNG, reason="reads the PDF's text with pypdfium2 (the plot extra)")
+@pytest.mark.skipif(not HAS_PNG, reason="reads the PDF's text with pypdfium2 (a dependency)")
 def test_a_fitted_sheet_shows_the_f_label_clear_of_the_material_table():
     """The fit takes in the critical circle's center and its F label: for a
     low slope they were drawn at the top of the sheet, under the material
@@ -254,7 +285,7 @@ def test_a_result_out_of_date_says_so():
     assert comparable(m.plot(summary_pages=False, date=DATE)) == comparable(current)
 
 
-def test_png_needs_the_plot_extra(tmp_path):
+def test_png_is_page_one_and_needs_its_dependencies(tmp_path):
     m = project.open(SHEETS).model("Synthetic sheet")
     if HAS_PNG:
         png = m.plot(tmp_path / "sheet.png", dpi=50)
@@ -263,7 +294,7 @@ def test_png_needs_the_plot_extra(tmp_path):
         assert m._repr_png_().startswith(b"\x89PNG")
         assert m.result._repr_png_().startswith(b"\x89PNG")
     else:
-        with pytest.raises(ImportError, match=r"cslope\[plot\]"):
+        with pytest.raises(ImportError, match="pip install pypdfium2 pillow"):
             m.plot(format="png")
         assert m._repr_png_() is None
 

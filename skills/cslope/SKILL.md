@@ -130,13 +130,13 @@ m = cslope.Model.from_definition("slope.json")  # an analysis document; or p.mod
 m.analyze()
 m.plot("sheet.pdf")                          # the drawing and the summary pages, as the app exports them
 m.plot("drawing.pdf", summary_pages=False)   # the drawing alone
-png = m.plot(format="png", dpi=150)          # page 1 as PNG bytes; needs pip install "cslope[plot]"
+png = m.plot(format="png", dpi=150)          # page 1 as PNG bytes
 ```
 
 - From the command line: `cslope plot slope.json -o sheet.png` (or a `.cslp` with `--model NAME`); it runs the model first if it has no result. `--no-summary` leaves out the summary pages.
 - The format follows the file's extension (`.pdf` or `.png`) or `format=`; a `format` that contradicts a `.pdf` or `.png` name raises `ValueError` (the command: exit code 2).
-- PNG needs the extra: `pip install "cslope[plot]"` (or `uv run --with "cslope[plot]" ...`). Without it, a PNG raises an ImportError that says so; PDF needs nothing extra.
-- A model from a project is drawn with the sheet the person set up in the app (paper, view, labels); a model built in Python or read from an analysis document has no sheet of its own and is fitted to the paper.
+- PNG needs nothing extra: pypdfium2 and Pillow come with the package.
+- A model from a project is drawn with the sheet the person set up in the app (paper, view, labels); a model built in Python or read from an analysis document has no sheet of its own: it is fitted to the paper, with the model's name as the sheet's title.
 - A result that is out of date is drawn with the app's out-of-date note: run the model again first.
 - Placed drawings (attachments) are not drawn.
 - `plot` is in the versions of the package after 0.2.0. Test `hasattr(cslope.Model, "plot")` rather than reading the version; where it is False, say that the drawing needs a newer version of the package, rather than drawing the slope another way.

@@ -93,7 +93,7 @@ jobs:
         with:
           name: wheel-${{ matrix.name }}
           path: dist
-      # pypdfium2 and pillow (the extra cslope[plot]) for the sheet as PNG.
+      # pypdfium2 and pillow (the wheel's dependencies) for the sheet as PNG.
       - name: Install wheel
         shell: bash
         run: |
