@@ -5,7 +5,7 @@ description: Write a GitHub issue for cSlope that someone can act on without ask
 
 # issue: one that can be acted on
 
-The bar is "Issues written by Claude" in [.claude/workflow.md](../../workflow.md). A hook (`.claude/hooks/check-issue.ts`) blocks `issue_write` calls whose body lacks the required sections; this skill is how to meet them, not how to get past the hook.
+The bar is "Issues written by Claude" in [.claude/workflow.md](../../workflow.md). A hook (`.claude/hooks/check-issue.ts`) blocks a `gh api` call (or `issue_write`) that writes an issue whose body lacks the required sections; write the issue as a JSON file and pass it with `--input`; this skill is how to meet them, not how to get past the hook.
 
 ## 1. Check it is new
 
