@@ -110,11 +110,44 @@ The script compares the regenerated verification table with the committed one an
 | 2026-12-20 | Version 0.2.0: the workspace version in the engine build (no change to the analysis) | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.948 → 0.948 | 1.533 → 1.533 | 517 s (4 workers, load 3.6 at start) |
 | 2026-12-21 | Two reinforcement problems added (V106a, V106b: Duncan, Wright & Brandon fig. 8.1); comments on the pile method corrected | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.948 → 0.949 | 1.533 → 1.529 | 535 s (4 workers, load 2.3 at start) |
 | 2026-12-24 | A warning for a critical surface at the model's edge; clearer message when no surface converged | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.949 → 0.949 | 1.529 → 1.529 | 751 s (4 workers, load 4.8 at start) |
+| 2026-12-24 | Warnings for a local critical surface and for input that cannot act; the no-surface error names the sliding direction | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.949 → 0.949 | 1.529 → 1.529 | 740 s (4 workers, load 1.2 at start) |
 <!-- summary-end -->
 
 ## Entries
 
 <!-- entries -->
+
+### 2026-12-24: Warnings for a local critical surface and for input that cannot act; the no-surface error names the sliding direction
+
+Compared with df45e1c0. Errors are relative to the reference, in percent. Verification run time: 740 s (4 workers, load 1.2 at start).
+
+**Against other programs (midpoint of their range):** 0 moved (0 closer to the reference, 0 further).
+
+| Result | Reference | Before | After | Error before | Error after |
+|---|---|---|---|---|---|
+| **Mean error (n = 301)** | | | | -0.199 % | -0.199 % |
+| **Mean absolute error** | | | | 0.315 % | 0.315 % |
+| **RMS error** | | | | 0.454 % | 0.454 % |
+| **Largest error** | | | | 2.009 % | 2.009 % |
+
+**Against the papers:** 0 moved (0 closer to the reference, 0 further).
+
+| Result | Reference | Before | After | Error before | Error after |
+|---|---|---|---|---|---|
+| **Mean error (n = 125)** | | | | -0.115 % | -0.115 % |
+| **Mean absolute error** | | | | 0.949 % | 0.949 % |
+| **RMS error** | | | | 1.529 % | 1.529 % |
+| **Largest error** | | | | 6.591 % | 6.591 % |
+
+**Finite elements against their references (FE, finite differences, limit analysis, theory):** 0 moved (0 closer to the reference, 0 further).
+
+| Result | Reference | Before | After | Error before | Error after |
+|---|---|---|---|---|---|
+| **Mean error (n = 34)** | | | | -0.273 % | -0.273 % |
+| **Mean absolute error** | | | | 2.016 % | 2.016 % |
+| **RMS error** | | | | 2.734 % | 2.734 % |
+| **Largest error** | | | | 6.325 % | 6.325 % |
+
 
 ### 2026-12-24: A warning for a critical surface at the model's edge; clearer message when no surface converged
 

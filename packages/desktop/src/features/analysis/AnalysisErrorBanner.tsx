@@ -80,7 +80,7 @@ export function AnalysisErrorBanner() {
         )}
         {/* (the engine's message names the direction too: said once) */}
         <div className="mt-0.5 break-words">
-          {drawnFor ? (errorMessage ?? "").replace(`${limitsDirectionMessage(drawnFor)} `, "") : errorMessage}
+          {drawnFor ? (errorMessage ?? "").replace(limitsDirectionMessage(drawnFor), "").replace(/\s{2,}/g, " ").trim() : errorMessage}
         </div>
       </div>
       {drawnFor && (

@@ -56,7 +56,8 @@
         "steep-entry-no-equilibrium",
         "steep-entry-tension",
         "search-edge",
-        "model-edge"
+        "model-edge",
+        "local-surface"
       ],
       "type": "string"
     },
