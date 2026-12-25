@@ -515,8 +515,6 @@ export function slope_set_line_loads(handle: number, loads: any): void;
 
 export function slope_set_material_boundaries(handle: number, lines: any): void;
 
-export function slope_set_material_boundary(handle: number, coordinates: any): boolean;
-
 /**
  * Gives table entry `index` the key of the JavaScript object made for it.
  */
@@ -554,8 +552,6 @@ export function slope_water_line_for_material(handle: number, m: any): any;
 export function solve_slice_normal(w: number, x_left: number, e_left: number, eff_c: number, tan_phi: number, cos_a: number, sin_a: number, shear_factor: number, fos: number): Float64Array;
 
 export function solved_effective_normals(handle: number, slices: any, fos: number, lff_array: any): any;
-
-export function split_polygon_by_polyline(px: Float64Array | number[], py: Float64Array | number[], lx: Float64Array | number[], ly: Float64Array | number[]): any;
 
 /**
  * Runs once when the module is instantiated (`initSync` / `init`).
@@ -852,7 +848,6 @@ export interface InitOutput {
     readonly slope_set_external_boundary: (a: number, b: any) => [number, number];
     readonly slope_set_line_loads: (a: number, b: any) => [number, number];
     readonly slope_set_material_boundaries: (a: number, b: any) => [number, number];
-    readonly slope_set_material_boundary: (a: number, b: any) => [number, number, number];
     readonly slope_set_material_key: (a: number, b: number, c: number) => [number, number];
     readonly slope_set_mirrored: (a: number, b: number) => [number, number];
     readonly slope_set_piles: (a: number, b: any) => [number, number];
@@ -869,7 +864,6 @@ export interface InitOutput {
     readonly slope_water_line_for_material: (a: number, b: any) => [number, number, number];
     readonly solve_slice_normal: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
     readonly solved_effective_normals: (a: number, b: any, c: number, d: any) => [number, number, number];
-    readonly split_polygon_by_polyline: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
     readonly start: () => void;
     readonly steep_entry_message: (a: number, b: any) => [number, number, number, number];
     readonly steep_entry_tension_message: (a: number, b: any, c: number) => [number, number, number, number];

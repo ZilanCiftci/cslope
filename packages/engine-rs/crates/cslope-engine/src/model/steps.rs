@@ -7,7 +7,7 @@
 //! evaluate them in any order or at once; the search itself, and so its
 //! result, does not change with the driver.
 //!
-//! - `run_steps` evaluates each batch with the run's `Evaluator`
+//! - `run_steps_with_hint` evaluates each batch with the run's `Evaluator`
 //!   (api/ctx.rs: serially, or split over threads with the `rayon`
 //!   feature), TypeScript's `runStepsSync` / `runStepsAsync`.
 //! - `run_steps_sync` evaluates each batch with a closure.
@@ -83,15 +83,6 @@ pub const PROGRESS_EVERY: usize = 256;
 /// `SliceRetention::Critical` the evaluator drops each plane's slices (the
 /// critical surface's are restored by the caller, `restore_critical_slices`).
 /// `total_hint`: the expected number of surfaces, for progress.
-pub fn run_steps<S: PlaneSteps + ?Sized>(
-    steps: &mut S,
-    slope: &Slope,
-    ctx: &mut RunCtx,
-) -> Result<S::Output> {
-    run_steps_with_hint(steps, slope, ctx, 0)
-}
-
-/// `run_steps` with the expected number of surfaces for progress events.
 pub fn run_steps_with_hint<S: PlaneSteps + ?Sized>(
     steps: &mut S,
     slope: &Slope,

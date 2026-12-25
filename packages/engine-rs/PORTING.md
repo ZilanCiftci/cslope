@@ -767,10 +767,10 @@ porters. Each names where it lives.
   (`resume(&mut self, &Slope) -> Result<Step<T>>`, `batch()`,
   `Step::{Batch, Done}`); `InParallel` is the lockstep combinator.
   `AnalyseSlopeSteps` has the stages of analyseSlope (first pass, block,
-  refined, local, optimise). `run_steps` evaluates each batch with the
-  `RunCtx`'s evaluator; with progress or cancellation set it evaluates in
-  chunks of 256 surfaces and reports/cancels between chunks, otherwise in
-  one call (results identical either way).
+  refined, local, optimise). `run_steps_with_hint` evaluates each batch
+  with the `RunCtx`'s evaluator; with progress or cancellation set it
+  evaluates in chunks of 256 surfaces and reports/cancels between chunks,
+  otherwise in one call (results identical either way).
 - **RunCtx** (api/ctx.rs, ARCHITECTURE.md §2.2, §7): progress callback
   (`ControlFlow::Break` cancels), `CancelToken`, clock, evaluator (`Serial`
   default; `Rayon` behind the `rayon` feature, batches under 32 run
