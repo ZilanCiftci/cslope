@@ -13,6 +13,7 @@ import { WATER_UNIT_WEIGHT, waternetPorePressure, type AnalysisOptions, type Mat
 import { regionInteriorPoint } from "../../../utils/regions";
 import { surfaceYAtX } from "../../view/surface";
 import { MAX_REGIONS, regionsToGeometry } from "../gsz/gsz-to-definition";
+import { negativeDistributedLoad, negativeLineLoad, noteNegativeLoads, type NegativeLoad } from "../negative-loads";
 import { num, pts, type Pt, type StixCalculation, type StixFile, type StixStage } from "./stix-read";
 
 type Json = Record<string, unknown>;
@@ -367,9 +368,11 @@ function stagePart(file: StixFile, st: StixStage, notes: string[], inherited?: M
   const options: Partial<AnalysisOptions> = {};
   if (gammaW !== WATER_UNIT_WEIGHT) options.waterUnitWeight = gammaW;
   const consolidations = (l: Json) => ((l.Consolidations as Json[] | undefined) ?? []).filter((c) => (num(c.Degree) ?? 100) < 100);
+  const negative: NegativeLoad[] = [];
   const udls = ((loads.UniformLoads as Json[] | undefined) ?? []).flatMap((u) => {
     const a = num(u.Start), b = num(u.End), q = num(u.Magnitude);
     if (a === undefined || b === undefined || q === undefined || !(b > a)) return [];
+    if (q < 0) negative.push(negativeDistributedLoad([q, q], a, b));
     // degrees of consolidation below 100 %: the rest of the load as excess
     // pore pressure in the layer (per material; layers sharing one take the first)
     const excess: { material: string; ratio: number }[] = [];
@@ -387,8 +390,10 @@ function stagePart(file: StixFile, st: StixStage, notes: string[], inherited?: M
     const p = pts([l.Location])[0], q = num(l.Magnitude);
     if (!p || q === undefined) return [];
     const a = num(l.Angle) ?? 0;
+    if (q < 0) negative.push(negativeLineLoad(q, p[0], a));
     return [{ magnitude: q, x: p[0], ...(a !== 0 ? { angle: a, y: p[1] } : {}) }];
   });
+  noteNegativeLoads(negative, notes);
   if (((loads.LineLoads as Json[] | undefined) ?? []).some((l) => consolidations(l).length > 0)) {
     notes.push("Degrees of consolidation below 100 % under line loads (their excess pore pressure) are not imported; they act fully drained.");
   }

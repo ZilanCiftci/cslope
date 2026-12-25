@@ -16,7 +16,7 @@ use crate::error::{EngineError, Result};
 use crate::js;
 use crate::math::circle::get_circle_line_intersections;
 use crate::math::interpolation::get_y_at_x;
-use crate::math::polygon::is_point_in_polygon;
+use crate::math::polygon::{is_point_in_polygon, outline_crossing};
 use crate::model::canonical::{get_domain_x, mirror_x};
 use crate::model::composite::{composite_floor, CompositeFloor};
 use crate::model::geometry_ops::{
@@ -27,6 +27,7 @@ use crate::model::geometry_ops::{
 use crate::model::reinforcement::{
     build_envelope, build_pile_profile, PileProfile, ReinforcementEnvelope,
 };
+use crate::model::result_warnings::show_point;
 use crate::model::search::MaterialInterface;
 use crate::model::slice_index::SliceIndex;
 use crate::model::surface::BelowGround;
@@ -1669,9 +1670,21 @@ impl Slope {
         if split.failed {
             self.split_failure_count += 1;
             self.version += 1;
-            return Err(EngineError::new(
-                "The material boundaries could not be split into regions. Check boundaries that touch or nearly touch the outline or each other.",
-            ));
+            // (an outline that crosses itself is the likely reason, and the
+            // result's warning of it never comes)
+            let outline = self
+                .external_boundary_px
+                .iter()
+                .zip(&self.external_boundary_py)
+                .map(|(&x, &y)| Ok([self.to_model_x(x)?, y]))
+                .collect::<Result<Vec<Pt>>>()?;
+            return Err(EngineError::new(match outline_crossing(&outline) {
+                Some([x, y]) => format!(
+                    "The exterior boundary crosses itself near {}, so the material boundaries could not be split into regions. Check the order and the position of its points.",
+                    show_point(x, y)
+                ),
+                None => "The material boundaries could not be split into regions. Check boundaries that touch or nearly touch the outline or each other.".to_string(),
+            }));
         }
         self.dangling_boundaries = split.dangling_boundaries;
         self.material_geometries = split

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { publicDefaultOptions, SCHEMA_NAMES, schemaVersion, summarizeResult, validateDefinition } from "./validate";
 import { runAnalysis } from "./run-analysis";
-import { swedishPartialFactors, type AnalysisOptions } from "../types/analysis";
+import { DEFAULT_ANALYSIS_OPTIONS, swedishPartialFactors, type AnalysisOptions } from "../types/analysis";
 import type { SlopeDefinition } from "../types/slope-definition";
 
 const definition: SlopeDefinition = {
@@ -31,6 +31,18 @@ describe("validateDefinition", () => {
     expect(issues).toContainEqual(
       expect.objectContaining({ path: "/definition/materials/0/model/undrainedShearStrength", code: "missing-key" }),
     );
+  });
+
+  it("warns of an outline that crosses itself, as the result does, and the analysis runs", () => {
+    const [a, b, c, ...rest] = definition.coordinates;
+    const crossed = { ...definition, coordinates: [a, c, b, ...rest] };
+    const issues = validateDefinition(crossed, { method: "Bishop" });
+    expect(issues.map((i) => [i.path, i.code, i.severity])).toEqual([["/coordinates", "outline-crosses-itself", "warning"]]);
+    const result = runAnalysis(crossed, { ...DEFAULT_ANALYSIS_OPTIONS, method: "Bishop", iterations: 200 });
+    expect(result.minFOS).toBeGreaterThan(0);
+    const warning = result.warnings?.find((w) => w.code === "outline-crosses-itself");
+    expect(warning?.message).toBe(issues[0].message);
+    expect(summarizeResult(result).warnings.map((w) => w.code)).toContain("outline-crosses-itself");
   });
 });
 

@@ -416,7 +416,8 @@ export type AnalysisWarningCode =
   | "steep-entry-tension"
   | "search-edge"
   | "model-edge"
-  | "local-surface";
+  | "local-surface"
+  | "outline-crosses-itself";
 
 /**
  * Something about the input or the critical surface that the factor of

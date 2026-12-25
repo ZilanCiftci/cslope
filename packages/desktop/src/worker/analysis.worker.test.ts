@@ -105,6 +105,22 @@ describe("analysis worker result", () => {
     );
   });
 
+  it("passes on the warning of an exterior boundary that crosses itself, in the coordinates drawn", () => {
+    // facing left: the analysis runs on the mirrored model
+    const drawn = CUT_RTL.coordinates;
+    const crossed = run({ ...CUT_RTL, coordinates: [drawn[0], drawn[1], drawn[2], drawn[4], drawn[3], drawn[5]] }, { method: "Bishop" });
+    if (crossed.type !== "analysis-complete") throw new Error("analysis failed");
+    expect(crossed.result.minFOS).toBeGreaterThan(0);
+    expect(crossed.result.warnings?.[0]).toEqual({
+      code: "outline-crosses-itself",
+      message:
+        "The exterior boundary crosses itself near (14.75, -1.5): the ground surface and the regions are not what its points show, and the factor of safety is not reliable. Check the order and the position of its points.",
+    });
+    const sound = run(CUT_RTL, { method: "Bishop" });
+    if (sound.type !== "analysis-complete") throw new Error("analysis failed");
+    expect(sound.result.warnings?.map((w) => w.code)).not.toContain("outline-crosses-itself");
+  });
+
   it("sends the method's own effective normal force for each slice", () => {
     // Bishop on a circle, no loads: moment equilibrium about the centre
     // gives F = Σ (c·l + N′·tan φ) / Σ W·sin α with the solved N′ (the

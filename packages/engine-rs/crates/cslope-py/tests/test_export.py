@@ -159,7 +159,9 @@ def test_export_writes_the_active_model(tmp_path):
     assert run("export", FIXTURES / "cslp-v1.cslp", "-o", target)[0] == 0
     assert json.loads(target.read_text(encoding="utf-8")) == doc
     code, out, err = run("validate", target)
-    assert code == 0 and out == "Valid.\n", (out, err)
+    # (the fixture's outline is a bow tie: valid, with the warning of it alone)
+    assert code == 0 and out.startswith("warning /definition/coordinates: The exterior boundary crosses itself near (15, 4): "), (out, err)
+    assert out.count("\n") == 2 and out.endswith("\nValid (with warnings).\n"), (out, err)
 
 
 @needs_fixtures

@@ -705,6 +705,7 @@ pub enum AnalysisWarningCode {
     SearchEdge,
     ModelEdge,
     LocalSurface,
+    OutlineCrossesItself,
 }
 
 /// Something about the input or the critical surface that the factor of

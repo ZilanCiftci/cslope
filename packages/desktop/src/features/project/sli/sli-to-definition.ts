@@ -17,6 +17,7 @@
 import { WATER_UNIT_WEIGHT, type AnalysisOptions, type MaterialModel, type SlopeDefinition } from "@cslope/engine";
 import { fields, num, vertexLists, type Fields, type Pt, type SliFile, type SliScenario } from "./sli-read";
 import { MAX_REGIONS } from "../gsz/gsz-to-definition";
+import { negativeDistributedLoad, negativeLineLoad, noteNegativeLoads, type NegativeLoad } from "../negative-loads";
 
 export interface SliImport {
   name: string;
@@ -836,6 +837,7 @@ export function sliToDefinition(file: SliFile, index: number, fileName = "model.
   // loads: distributed loads (type 0) and line loads (type 1)
   const udls: NonNullable<SlopeDefinition["udls"]> = [];
   const lineLoads: NonNullable<SlopeDefinition["lineLoads"]> = [];
+  const negative: NegativeLoad[] = [];
   for (const l of sc.sections.get("forces") ?? []) {
     const f = fields(l);
     if (f.type === undefined) continue;
@@ -852,6 +854,7 @@ export function sliToDefinition(file: SliFile, index: number, fileName = "model.
       // the vertical part of an inclined load (the angle is the direction, ° counter-clockwise from +x)
       const v = down ? 1 : Math.max(0, -Math.sin((angle * Math.PI) / 180));
       if (!down) notes.push(`Distributed load ${udls.length + 1} acts at ${angle}° (270° is vertical); its vertical part is imported.`);
+      const first = udls.length;
       // a load applied in the second stage raises the pore pressure of the B-bar materials
       const excess = bBarMethod && num(f.stage2) === 1 && bBarMaterials.length > 0 ? { excessPorePressure: bBarMaterials.map((m) => ({ material: m.name, ratio: Math.min(1, m.bbar) })) } : {};
       if (Math.abs(qa - qb) < 1e-9) udls.push({ magnitude: qa * v, x1: a, x2: b, ...excess });
@@ -861,14 +864,17 @@ export function sliToDefinition(file: SliFile, index: number, fileName = "model.
         for (let i = 0; i < n; i++) udls.push({ magnitude: (qa + ((i + 0.5) / n) * (qb - qa)) * v, x1: a + ((b - a) * i) / n, x2: a + ((b - a) * (i + 1)) / n, ...excess });
         notes.push(`A distributed load from ${+qa.toFixed(3)} to ${+qb.toFixed(3)} kPa over x = ${+a.toFixed(3)}–${+b.toFixed(3)} is imported as ten uniform steps.`);
       }
+      if (udls.slice(first).some((l) => l.magnitude < -1e-9)) negative.push(negativeDistributedLoad([qa, qb], a, b));
     } else if (type === 1 && ax !== undefined) {
       // a line load: its direction (° counter-clockwise from +x) as the angle from the downward vertical
       let tilt = angle - 270;
       while (tilt > 180) tilt -= 360;
       while (tilt <= -180) tilt += 360;
+      if (q < 0) negative.push(negativeLineLoad(q, ax, Math.abs(tilt) > 1e-9 ? tilt : 0));
       lineLoads.push({ magnitude: q, x: ax, ...(Math.abs(tilt) > 1e-9 ? { angle: tilt, ...(ay !== undefined ? { y: ay } : {}) } : {}) });
     } else notes.push(`The load "${l.trim().slice(0, 60)}" is not imported.`);
   }
+  noteNegativeLoads(negative, notes);
   if (dn("seismic") || dn("seismicv")) {
     if (dn("seismic")) options.seismicHorizontal = Math.abs(dn("seismic")!);
     if (dn("seismicv")) {

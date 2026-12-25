@@ -32,6 +32,14 @@ With Morgenstern-Price (or Spencer) and surfaces entering steeper than 70°, the
 
 Surfaces were found and analyzed, but the method did not converge on any of them; the limits, the geometry and the strengths are then not what to look at. It happens mostly with Morgenstern-Price on angular surfaces, such as those of a block search through a single search object. Run Janbu or Bishop to see the surfaces. For a block search the message adds *or give the block search more search objects or other end angles*: a base between two objects is less angular than a V through one.
 
+## Exterior boundary that crosses itself
+
+> The exterior boundary crosses itself near (11.667, 9.333): the ground surface and the regions are not what its points show, and the factor of safety is not reliable. Check the order and the position of its points.
+
+Two edges of the exterior boundary pass through each other, usually because two points were entered in the wrong order or one was dragged across another edge. The analysis still runs, but on another ground surface than the one you drew. In a model with material boundaries it often stops instead, and the message says that the exterior boundary crosses itself. Open **Model › Boundaries › Exterior**, put the points in order around the soil and run again. An edge that only touches another one, or runs back along itself, is not reported.
+
+`cslope validate` and `Model.analyse()` in Python give the same warning ([Python](/docs/python)).
+
 ## Critical surface at a search limit
 
 > The critical surface lies on the edge of the search limits (exit at the right end of its range); the minimum may lie outside. Widen the search limits.

@@ -84,7 +84,7 @@ cslope plot site.cslp --model "Section A" -o section-a.pdf   # the result sheet 
 
 The exit status is 0 when the analysis ran, 1 when it failed and 2 when the input is not valid (each issue is printed with its path). `--threads N` limits the threads (never more than the machine has cores); the result is the same for any number. `python -m cslope …` runs the same command, for where the `cslope` script is not on the path.
 
-`Model.analyse()` raises for input the engine would not run, and passes on what it ran with all the same as Python warnings of the class `cslope.InputWarning`: each warning of the validation (a material below the water without `gamma_sat`, for example) and, in a model with more than one material, each region that got the first material because none was assigned to it. `warnings.simplefilter("error", cslope.InputWarning)` makes a script stop on them.
+`Model.analyse()` raises for input the engine would not run, and passes on what it ran with all the same as Python warnings of the class `cslope.InputWarning`: each warning of the validation (a material below the water without `gamma_sat` or an outline that crosses itself, for example) and, in a model with more than one material, each region that got the first material because none was assigned to it. `warnings.simplefilter("error", cslope.InputWarning)` makes a script stop on them.
 
 ## Analysis documents (JSON)
 

@@ -933,3 +933,40 @@ fn warns_when_the_critical_surface_is_a_local_one_under_a_line_load() {
     let (_, slope) = run_verification(loaded_def("ltr"), "Morgenstern-Price", json!({}));
     assert!(find(&slope, AnalysisWarningCode::LocalSurface).is_none());
 }
+
+// ── outline-crosses-itself ─────────────────────────────────────
+
+#[test]
+fn warns_when_the_outline_crosses_itself_where_the_user_drew_it() {
+    // the crest's two points in the wrong order
+    let def = |orientation: &str, swap: bool| {
+        let mut d = loaded_def(orientation);
+        let ring = d["coordinates"].as_array_mut().unwrap();
+        if swap {
+            let (i, j) = if orientation == "rtl" { (3, 4) } else { (1, 2) };
+            ring.swap(i, j);
+        }
+        d
+    };
+    for (orientation, at) in [("ltr", "(11.667, 9.333)"), ("rtl", "(43.333, 9.333)")] {
+        let (fos, slope) = run_verification(def(orientation, true), "Bishop", json!({}));
+        assert!(fos.is_some());
+        let w = warnings(&slope, None);
+        assert_eq!(w[0].code, AnalysisWarningCode::OutlineCrossesItself);
+        assert_eq!(
+            w[0].message,
+            format!("The exterior boundary crosses itself near {at}: the ground surface and the regions are not what its points show, and the factor of safety is not reliable. Check the order and the position of its points.")
+        );
+        let (_, slope) = run_verification(def(orientation, false), "Bishop", json!({}));
+        assert!(find(&slope, AnalysisWarningCode::OutlineCrossesItself).is_none());
+        // with a material boundary the split stops the analysis: its error says why
+        let mut d = def(orientation, true);
+        d["materialBoundaries"] = json!([{ "coordinates": [[0, 6], [55, 6]] }]);
+        let d: SlopeDefinition = serde_json::from_value(d).unwrap();
+        let canonical = to_canonical_slope_definition(&d, None).unwrap();
+        assert_eq!(
+            build_slope(&canonical).err().unwrap().message,
+            format!("The exterior boundary crosses itself near {at}, so the material boundaries could not be split into regions. Check the order and the position of its points.")
+        );
+    }
+}

@@ -117,6 +117,110 @@ pub fn clip_polygon_vertical(
     (rx, ry)
 }
 
+/// Where the outline `coords` (closed or not) crosses itself, None when it
+/// does not: two of its edges pass through each other, by more than 1e-6 of
+/// its width, and the smaller of the two loops they make is more than a
+/// millionth of the larger by area. So a crossing from rounded coordinates,
+/// an edge run back along itself and a point where the outline only touches
+/// itself are not reported; neither is a crossing where it has a point on
+/// both edges. The edges are compared in order of x, each with those it
+/// overlaps, so an outline of thousands of points takes no noticeable time.
+pub fn outline_crossing(coords: &[[f64; 2]]) -> Option<[f64; 2]> {
+    use crate::js::math::{hypot, max, min};
+    type P = [f64; 2];
+    let mut ring: Vec<P> = coords.to_vec();
+    ring.dedup();
+    if ring.len() > 1 && ring.first() == ring.last() {
+        ring.pop();
+    }
+    let n = ring.len();
+    if n < 4 || !ring.iter().all(|p| p[0].is_finite() && p[1].is_finite()) {
+        return None;
+    }
+    // edge i runs from point i to point i + 1
+    let at = |i: usize| ring[i % n];
+    let left = |i: usize| min(at(i)[0], at(i + 1)[0]);
+    let right = |i: usize| max(at(i)[0], at(i + 1)[0]);
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&i, &j| left(i).total_cmp(&left(j)));
+    let x_max = ring.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, max);
+    let tol = 1e-6 * (1.0 + (x_max - left(order[0])));
+
+    // twice the area the outline sweeps about its first point, up to point i
+    let o = ring[0];
+    let sweep = |p: P, q: P| (p[0] - o[0]) * (q[1] - o[1]) - (q[0] - o[0]) * (p[1] - o[1]);
+    let mut swept = vec![0.0; n + 1];
+    for i in 0..n {
+        swept[i + 1] = swept[i] + sweep(at(i), at(i + 1));
+    }
+    // signed distance of r from the line of edge i
+    let side = |i: usize, r: P| {
+        let (p, q) = (at(i), at(i + 1));
+        ((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]))
+            / hypot(&[q[0] - p[0], q[1] - p[1]])
+    };
+    // the side of edge i on which the outline leaves it, from point k on: the
+    // points that lie on the edge are passed over; 0 when it runs past an end
+    let beyond = |mut k: usize, i: usize| {
+        let (p, q) = (at(i), at(i + 1));
+        let length = hypot(&[q[0] - p[0], q[1] - p[1]]);
+        loop {
+            let (r, d) = (at(k), side(i, at(k)));
+            let along = ((r[0] - p[0]) * (q[0] - p[0]) + (r[1] - p[1]) * (q[1] - p[1])) / length;
+            if d.abs() > tol {
+                return d;
+            }
+            if along <= 0.0 || along >= length {
+                return 0.0;
+            }
+            k += 1;
+        }
+    };
+    let across = |u: f64, v: f64| (u > tol && v < -tol) || (u < -tol && v > tol);
+
+    for (k, &e) in order.iter().enumerate() {
+        let (e_right, e_low, e_high) = (
+            right(e) + tol,
+            min(at(e)[1], at(e + 1)[1]) - tol,
+            max(at(e)[1], at(e + 1)[1]) + tol,
+        );
+        for &f in &order[k + 1..] {
+            if left(f) > e_right {
+                break;
+            }
+            let (c, d) = (at(f), at(f + 1));
+            if (c[1] > e_high && d[1] > e_high) || (c[1] < e_low && d[1] < e_low) {
+                continue;
+            }
+            let (i, j) = (e.min(f), e.max(f));
+            if j == i + 1 || (i == 0 && j == n - 1) {
+                continue; // neighbors
+            }
+            let (a, b) = (at(i), at(i + 1));
+            let (d1, d2) = (side(j, a), side(j, b));
+            let (d3, d4) = (side(i, at(j)), side(i, at(j + 1)));
+            // an edge that ends on the other one goes on to the next point off it
+            let (after_b, after_d) = match (d2.abs() <= tol, d4.abs() <= tol) {
+                (true, true) => continue,
+                (true, false) => (beyond(i + 2, j), d4),
+                (false, true) => (d2, beyond(j + 2, i)),
+                (false, false) => (d2, d4),
+            };
+            if !across(d1, after_b) || !across(d3, after_d) {
+                continue;
+            }
+            let t = d1 / (d1 - d2);
+            let p = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+            let one = sweep(p, b) + (swept[j] - swept[i + 1]) + sweep(at(j), p);
+            let (one, other) = (one.abs(), (swept[n] - one).abs());
+            if min(one, other) > 1e-6 * max(one, other) {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
 /// Whether `p` lies inside the closed ring `ring` (even–odd rule, as
 /// [`is_point_in_polygon`]).
 pub fn point_in_ring(p: [f64; 2], ring: &[[f64; 2]]) -> bool {

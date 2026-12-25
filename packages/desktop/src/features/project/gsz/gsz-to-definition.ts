@@ -9,6 +9,7 @@
 import { calculatePolygonArea, getYAtXStrict, WATER_UNIT_WEIGHT, type AnalysisOptions, type MaterialModel, type Pile, type Reinforcement, type SlopeDefinition } from "@cslope/engine";
 import { surfaceYAtX } from "../../view/surface";
 import { regionInteriorPoint } from "../../../utils/regions";
+import { negativeLineLoad, negativeSurcharge, noteNegativeLoads, type NegativeLoad } from "../negative-loads";
 import type { GszAnalysis, GszBlockGrid, GszFile, GszMaterial, GszSlipResult, GszStability } from "./gsz-read";
 
 type Pt = [number, number];
@@ -691,6 +692,7 @@ export function gszToDefinition(file: GszFile, analysisId: number, fileName = "g
 
   // surcharge: the weight of the fill between the drawn line and the ground, in strips
   const udls: { magnitude: number; x1: number; x2: number; direction?: "normal" }[] = [];
+  const negative: NegativeLoad[] = [];
   for (const s of stab?.surcharges ?? []) {
     const line = s.line.map(L);
     // normal to the ground: the pressure γ·h acts normal to it (water against a slope)
@@ -698,6 +700,7 @@ export function gszToDefinition(file: GszFile, analysisId: number, fileName = "g
     const gw = s.unitWeight * scale.weight;
     const lx = line.map((p) => p[0]);
     const a = Math.max(Math.min(...lx), x0), b = Math.min(Math.max(...lx), x1);
+    let from = Infinity, to = -Infinity; // where the fill gives load
     const cuts = [...new Set([a, b, ...lx, ...xs].filter((x) => x >= a && x <= b))].sort((p, q) => p - q);
     for (let i = 0; i + 1 < cuts.length; i++) {
       const n = Math.max(1, Math.ceil((cuts[i + 1] - cuts[i]) / 0.5));
@@ -706,12 +709,15 @@ export function gszToDefinition(file: GszFile, analysisId: number, fileName = "g
         const xm = (u + v) / 2;
         const top = lineYAt(line, xm), g = groundAt(geo.outline, xm);
         if (g === null || top <= g) continue;
+        from = Math.min(from, u);
+        to = v;
         const q = Number((gw * (top - g)).toFixed(3));
         const last = udls[udls.length - 1];
         if (last && Math.abs(last.x2 - u) < 1e-9 && last.magnitude === q && (last.direction === "normal") === normal) last.x2 = v;
         else udls.push({ magnitude: q, x1: u, x2: v, ...(normal ? { direction: "normal" as const } : {}) });
       }
     }
+    if (to > from && gw < 0) negative.push(negativeSurcharge(gw, from, to, normal));
     if (s.direction && !/vertical|normal/i.test(s.direction)) notes.push(`A surcharge direction "${s.direction}" is imported as vertical.`);
   }
   if ((stab?.surcharges.length ?? 0) > 0) {
@@ -724,8 +730,11 @@ export function gszToDefinition(file: GszFile, analysisId: number, fileName = "g
     const p = (l.plunge * Math.PI) / 180, t = (l.trend * Math.PI) / 180;
     const angle = (Math.atan2(Math.cos(p) * Math.sin(t), Math.sin(p)) * 180) / Math.PI;
     const a = Math.abs(angle) < 1e-9 ? 0 : Number(angle.toFixed(6));
-    return { magnitude: l.value * (imperial ? 0.0145939 : 1), x: l.x * scale.len, ...(a !== 0 ? { angle: a, y: l.y * scale.len } : {}) };
+    const magnitude = l.value * (imperial ? 0.0145939 : 1), x = l.x * scale.len;
+    if (magnitude < 0) negative.push(negativeLineLoad(magnitude, x, a));
+    return { magnitude, x, ...(a !== 0 ? { angle: a, y: l.y * scale.len } : {}) };
   });
+  noteNegativeLoads(negative, notes);
 
   const options: Partial<AnalysisOptions> = {};
   if (gammaW !== undefined && gammaW > 0 && gammaW !== WATER_UNIT_WEIGHT) options.waterUnitWeight = gammaW;
