@@ -118,6 +118,8 @@ An expression in a coordinate, a material property or a load refers to a paramet
 
 A material with an invalid value stops the run with its name and the problem, for example *Material "Rock": σci must be > 0.* The Materials window lists the same problems in red under the form.
 
+A coordinate that is not a finite number stops the run before anything is computed, with the place of the value in the model: *The value at /materialBoundaries/1/coordinates/2/0 is NaN: it must be a finite number.* is the x (0; 1 is the y) of the third point of the second material boundary, counting from 0. The windows of the app do not take such a value, so it comes from a script or a file: correct the value there.
+
 ## The Taylor series does not run
 
 > Mean − σ of … (material …) is negative; use Monte Carlo, which truncates the samples.

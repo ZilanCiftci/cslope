@@ -52,6 +52,8 @@ The status bar has a **Snap** checkbox and a grid size from 0.1 m to 5 m. With S
 
 The drawing must be an ASCII DXF. Polylines (LWPOLYLINE, POLYLINE) and lines (LINE) are read; arcs, splines and blocks are skipped, and the import message lists what was skipped. Drawing units (mm, cm, m, inches, feet) are converted to meters.
 
+A polyline vertex or a line with a coordinate that cannot be read (text, an empty value, or a number too large to hold) is left out, and the import message says how many and on which layer: *Skipped 1 vertex on layer "Clay" whose coordinates could not be read. Check the imported geometry.* The polyline then runs straight between the vertices on either side. When a line that may be the model boundary is no longer closed without them, the import stops with a message that names its layer.
+
 After the import, assign materials to the regions, add the materials' properties and set the search limits before running the analysis.
 
 <Callout type="tip">
@@ -64,6 +66,7 @@ After the import, assign materials to the regions, add the materials' properties
 
 - Arc segments of polylines are read as straight segments; the import message says how many polylines had them.
 - Entities in paper space (layouts) are not read, and the message says how many there were. Other entity types, as for DXF, are skipped and listed.
+- A vertex or a line with a coordinate that is not a finite number is left out and counted in the message, as for DXF.
 - The message gives the file's DWG version, for example *DWG version AC1032 (2018)*.
 - A file with errors is read again in a recovery mode that keeps what it can; the message then says so, with the reason, and asks you to check the imported geometry.
 

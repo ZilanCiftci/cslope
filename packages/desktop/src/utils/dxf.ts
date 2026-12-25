@@ -10,6 +10,8 @@
  * - All other polylines become material boundaries.
  * LINE entities are chained end to end into polylines; arcs, splines and
  * blocks are not read (they are counted so the user can be told).
+ * A vertex or a line with a coordinate that is not a finite number (text,
+ * nothing, a number too large to hold) is left out and counted too.
  */
 
 import { calculatePolygonArea } from "@cslope/engine";
@@ -51,6 +53,14 @@ export interface DxfDrawing {
   unitNote?: string;
   /** Further notices for the user, from the reader. */
   notes?: string[];
+  /** Polyline vertices left out: a coordinate was not a finite number. */
+  skippedVertices?: number;
+  /** Lines left out for the same reason. */
+  skippedLines?: number;
+  /** The layers those vertices and lines were on. */
+  skippedLayers?: string[];
+  /** The layers of closed polylines that were left with fewer than three points by it. */
+  lostOutlines?: string[];
 }
 
 const UNIT_SCALES: Record<number, number> = {
@@ -86,6 +96,8 @@ function readDxf(text: string): RawDrawing {
 
   let section = "";
   let i = 0;
+  // (an unreadable number is NaN, and one too large to hold is Infinity:
+  // finishDrawing leaves those points out)
   const num = (v: string) => Number.parseFloat(v);
   while (i < pairs.length) {
     const [code, value] = pairs[i];
@@ -122,12 +134,14 @@ function readDxf(text: string): RawDrawing {
       for (let k = 0; k < body.length; k++) {
         if (body[k][0] !== 10) continue;
         // The vertex's y follows its x, before the next vertex.
+        let y = Number.NaN;
         for (let m = k + 1; m < body.length && body[m][0] !== 10; m++) {
           if (body[m][0] === 20) {
-            points.push([num(body[k][1]), num(body[m][1])]);
+            y = num(body[m][1]);
             break;
           }
         }
+        points.push([num(body[k][1]), y]);
       }
       polylines.push({ layer, points, closed: (flags & 1) === 1 });
       i = j;
@@ -145,7 +159,7 @@ function readDxf(text: string): RawDrawing {
             if (pairs[k][0] === 20) y = num(pairs[k][1]);
             k++;
           }
-          if (Number.isFinite(x) && Number.isFinite(y)) points.push([x, y]);
+          points.push([x, y]);
           j = k;
         } else {
           j++;
@@ -155,9 +169,7 @@ function readDxf(text: string): RawDrawing {
       i = j + 1;
     } else if (type === "LINE") {
       const get = (c: number) => num(body.find((p) => p[0] === c)?.[1] ?? "NaN");
-      const a: Pt = [get(10), get(20)];
-      const b: Pt = [get(11), get(21)];
-      if ([...a, ...b].every(Number.isFinite)) segments.push({ layer, a, b });
+      segments.push({ layer, a: [get(10), get(20)], b: [get(11), get(21)] });
       i = j;
     } else {
       if (type !== "EOF") skipped[type] = (skipped[type] ?? 0) + 1;
@@ -171,14 +183,35 @@ function readDxf(text: string): RawDrawing {
 /**
  * A drawing in meters: lines chained into polylines, the units of
  * $INSUNITS applied (see below), repeated points dropped, and polylines
- * drawn back to their start closed.
+ * drawn back to their start closed. Points and lines with a coordinate that
+ * is not a finite number are left out and counted: NaN or Infinity from the
+ * DXF reader, null in the DWG reader's JSON (which would count as 0 below).
  */
 export function finishDrawing(raw: RawDrawing): DxfDrawing {
   const { skipped } = raw;
   let unitScale = UNIT_SCALES[raw.insunits] ?? 1;
+  const finite = (p: Pt) => Number.isFinite(p[0]) && Number.isFinite(p[1]);
+  let skippedVertices = 0;
+  const skippedLayers = new Set<string>();
+  const lostOutlines = new Set<string>();
+  const finitePoints = (p: DxfPolyline, points: Pt[]): Pt[] => {
+    const kept = points.filter(finite);
+    if (kept.length < points.length) {
+      skippedVertices += points.length - kept.length;
+      skippedLayers.add(p.layer);
+      if (p.closed && kept.length < 3) lostOutlines.add(p.layer);
+    }
+    return kept;
+  };
   // Copies: the raw drawing is left as it was.
-  const polylines: DxfPolyline[] = raw.polylines.map((p) => ({ ...p, points: [...p.points] }));
-  polylines.push(...chainSegments(raw.segments));
+  const polylines: DxfPolyline[] = raw.polylines.map((p) => ({ ...p, points: finitePoints(p, p.points) }));
+  const segments = raw.segments.filter((s) => {
+    const kept = finite(s.a) && finite(s.b);
+    if (!kept) skippedLayers.add(s.layer);
+    return kept;
+  });
+  const skippedLines = raw.segments.length - segments.length;
+  polylines.push(...chainSegments(segments));
 
   // Templates often set $INSUNITS (e.g. mm in acadiso) for drawings made
   // in metres: a slope that would come out smaller than a metre is taken
@@ -198,7 +231,8 @@ export function finishDrawing(raw: RawDrawing): DxfDrawing {
     }
   }
   for (const p of polylines) {
-    p.points = dedupe(p.points.map(([x, y]) => [x * unitScale, y * unitScale] as Pt));
+    // (a coordinate may leave the range of numbers in the conversion)
+    p.points = dedupe(finitePoints(p, p.points.map(([x, y]) => [x * unitScale, y * unitScale] as Pt)));
     // A polyline drawn back to its start is closed.
     const n = p.points.length;
     if (n > 2 && near(p.points[0], p.points[n - 1])) {
@@ -212,6 +246,10 @@ export function finishDrawing(raw: RawDrawing): DxfDrawing {
     unitScale,
     unitNote,
     notes: raw.notes,
+    skippedVertices,
+    skippedLines,
+    skippedLayers: [...skippedLayers],
+    lostOutlines: [...lostOutlines],
   };
 }
 
@@ -268,15 +306,29 @@ const WATER_LAYER = /water|piezo|(^|[^a-z])gw([^a-z]|$)|grundvatten|vatten|(^|[^
 
 const polygonArea = (points: Pt[]): number => calculatePolygonArea(points.map((p) => p[0]), points.map((p) => p[1]));
 
-/** Model geometry from a parsed drawing (see the module comment). */
+/**
+ * Model geometry from a parsed drawing (see the module comment). Throws when
+ * there is no outline, and when unreadable coordinates have opened or emptied
+ * a line that may have been it: the next closed polyline, a lens say, would
+ * otherwise become the model.
+ */
 export function dxfToGeometry(drawing: DxfDrawing): DxfGeometry {
-  const closed = drawing.polylines.filter((p) => p.closed && p.points.length >= 3);
-  if (closed.length === 0) {
+  const unreadable = (layer: string) =>
+    new Error(
+      `A line on layer "${layer}", which may be the model boundary, has coordinates that could not be read. Redraw it in the drawing and import again.`,
+    );
+  const { skippedLayers = [], lostOutlines = [] } = drawing;
+  if (lostOutlines.length > 0) throw unreadable(lostOutlines[0]);
+  const largest = (list: DxfPolyline[]): DxfPolyline | undefined =>
+    list.length > 0 ? list.reduce((a, b) => (polygonArea(b.points) > polygonArea(a.points) ? b : a)) : undefined;
+  const boundary = largest(drawing.polylines.filter((p) => p.closed && p.points.length >= 3));
+  const opened = largest(drawing.polylines.filter((p) => !p.closed && skippedLayers.includes(p.layer)));
+  if (opened && polygonArea(opened.points) > (boundary ? polygonArea(boundary.points) : 0)) throw unreadable(opened.layer);
+  if (!boundary) {
     throw new Error(
       "The drawing has no closed polyline for the model boundary. Draw the outline of the slope as one closed polyline.",
     );
   }
-  const boundary = closed.reduce((a, b) => (polygonArea(b.points) > polygonArea(a.points) ? b : a));
   const others = drawing.polylines.filter((p) => p !== boundary);
   const waterLines = others
     .filter((p) => !p.closed && WATER_LAYER.test(p.layer))

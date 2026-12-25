@@ -10,6 +10,7 @@ use crate::types::analysis::{
     AnalysisLimits, AnalysisResult, Crack, CustomSurfaceResult, FemResultSummary, SliceData,
     SlipSurfaceResult,
 };
+use crate::types::finite::check_finite;
 use crate::types::material_models::MaterialModel;
 use crate::types::reinforcement::{Pile, Reinforcement, ReinforcementForce};
 use crate::types::slope_definition::{
@@ -109,6 +110,9 @@ pub fn to_canonical_slope_definition(
     slope_definition: &SlopeDefinition,
     mirror_range: Option<[f64; 2]>,
 ) -> Result<SlopeDefinition> {
+    // Not in TypeScript: a coordinate that is not finite is refused before
+    // the orientation is read from it (types/finite.rs, issue #285).
+    check_finite(slope_definition)?;
     let orientation =
         resolve_orientation(slope_definition.orientation, &slope_definition.coordinates);
     // an earlier stage takes the model's orientation and mirror axis (its

@@ -12,6 +12,7 @@ use crate::model::slope::{AnalysisLimitsPatch, Pt, SearchPlane, Slope};
 use crate::model::surface::{default_axis_point, fit_polyline_to_ground, is_admissible_polyline};
 use crate::model::waternet::{HeadLine, ReferenceLine, Waternet};
 use crate::types::analysis::{CustomPlaneKind, CustomPlaneRef, SurfaceRejection, WaterTableInput};
+use crate::types::finite::check_finite;
 use crate::types::loads::{LineLoad, LineLoadParams, Udl, UdlParams};
 use crate::types::material::{Material, MaterialId, MaterialParams};
 use crate::types::slope_definition::{
@@ -68,6 +69,9 @@ fn by_name(materials: &[(String, MaterialId)], name: &str) -> Option<MaterialId>
 
 /// Reconstruct a Slope model from a serialized SlopeDefinition DTO.
 pub fn build_slope(def: &SlopeDefinition) -> Result<Slope> {
+    // Not in TypeScript: a coordinate that is not finite is refused before
+    // anything is built (types/finite.rs, issue #285).
+    check_finite(def)?;
     let mut slope = Slope::new();
 
     // Materials — build Material instances first so we can assign the first
