@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dxfToGeometry, parseDxf } from "./dxf";
+import { dxfToGeometry, finishDrawing, parseDxf } from "./dxf";
 
 /** Build DXF text from [code, value] pairs. */
 const dxf = (pairs: (string | number)[][]) =>
@@ -240,5 +240,78 @@ describe("dxfToGeometry", () => {
     );
     expect(g.waterLines).toEqual([]);
     expect(g.materialBoundaries).toHaveLength(1);
+  });
+});
+
+// Issue #285: an LWPOLYLINE vertex with an unreadable number was kept as NaN
+// (or as Infinity) in the imported geometry.
+describe("parseDxf: coordinates that are not finite numbers", () => {
+  const frame = lw("Outline", true, [[-10, 0], [110, 0], [110, 40], [-10, 40]]);
+  const across = lw("Layer", false, [[-10, 10], [110, 10]]);
+  const allFinite = (lines: number[][][]) => lines.flat(2).every(Number.isFinite);
+
+  it.each(["abc", "", "1e999", "-1e999", "NaN"])("skips an LWPOLYLINE vertex whose x is %j", (bad) => {
+    const d = parseDxf(
+      entities(...frame, ...across, [0, "LWPOLYLINE"], [8, "Layer"], [70, 0], [10, 0], [20, 10], [10, bad], [20, 10], [10, 110], [20, 20]),
+    );
+    const g = dxfToGeometry(d);
+    expect(g.materialBoundaries).toEqual([[[-10, 10], [110, 10]], [[0, 10], [110, 20]]]);
+    expect(allFinite([g.coordinates, ...g.materialBoundaries, ...g.waterLines])).toBe(true);
+    expect(d.skippedVertices).toBe(1);
+    expect(d.skippedLines ?? 0).toBe(0);
+  });
+
+  it.each(["abc", "", "1e999"])("skips an LWPOLYLINE vertex whose y is %j, in the outline too", (bad) => {
+    const d = parseDxf(
+      entities([0, "LWPOLYLINE"], [8, "Outline"], [70, 1], [10, -10], [20, 0], [10, 110], [20, 0], [10, 110], [20, 40], [10, 50], [20, bad], [10, -10], [20, 40]),
+    );
+    expect(dxfToGeometry(d).coordinates).toEqual([[-10, 0], [110, 0], [110, 40], [-10, 40]]);
+    expect(d.skippedVertices).toBe(1);
+  });
+
+  it("counts the POLYLINE vertices and the LINEs it leaves out", () => {
+    const d = parseDxf(
+      entities(
+        ...frame,
+        ...polyline("a", 0, [[0, 5], [50, null], [100, 6]]),
+        [0, "LINE"], [8, "b"], [10, 0], [20, 20], [11, "1e999"], [21, 20],
+        [0, "LINE"], [8, "b"], [10, 0], [20, 30], [11, 100], [21, 30],
+      ),
+    );
+    expect(d.polylines.find((p) => p.layer === "a")!.points).toEqual([[0, 5], [100, 6]]);
+    expect(d.polylines.filter((p) => p.layer === "b").map((p) => p.points)).toEqual([[[0, 30], [100, 30]]]);
+    expect(d.skippedVertices).toBe(1);
+    expect(d.skippedLines).toBe(1);
+  });
+
+  it("a drawing without such values has none skipped", () => {
+    const d = parseDxf(entities(...frame, ...across));
+    expect(d.skippedVertices ?? 0).toBe(0);
+    expect(d.skippedLines ?? 0).toBe(0);
+  });
+
+  // The DWG reader's drawing arrives as JSON, where a number that is not
+  // finite is null (and null × 1 is 0 in JavaScript).
+  it("finishDrawing skips points and lines that are not finite numbers (a DWG reader's null)", () => {
+    const nothing = null as unknown as number;
+    const d = finishDrawing({
+      polylines: [
+        { layer: "Outline", points: [[-10, 0], [110, 0], [110, 40], [nothing, 40], [-10, 40]], closed: true },
+        { layer: "Layer", points: [[-10, 10], [50, Number.NaN], [110, 12], [Number.POSITIVE_INFINITY, 12]], closed: false },
+      ],
+      segments: [
+        { layer: "b", a: [0, 20], b: [nothing, 20] },
+        { layer: "b", a: [0, 30], b: [100, 30] },
+      ],
+      skipped: {},
+      insunits: 6,
+    });
+    expect(d.polylines.map((p) => p.points)).toEqual([
+      [[-10, 0], [110, 0], [110, 40], [-10, 40]],
+      [[-10, 10], [110, 12]],
+      [[0, 30], [100, 30]],
+    ]);
+    expect(d.skippedVertices).toBe(3);
+    expect(d.skippedLines).toBe(1);
   });
 });

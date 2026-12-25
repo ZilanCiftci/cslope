@@ -64,6 +64,31 @@ describe("importDwg", () => {
     expect(useAppStore.temporal.getState().pastStates).toHaveLength(0);
   });
 
+  // Issue #285: the reader's JSON has null for a number that is not finite.
+  it("leaves out a vertex and a line the reader gave no finite number for, and says so", async () => {
+    const json = JSON.stringify({
+      version: "AC1018",
+      insunits: 6,
+      polylines: [
+        { layer: "outline", points: [[0, -20], [0, -10], [20, -10], [40, 0], [null, 0], [60, 0], [60, -20]], closed: true },
+        { layer: "layer", points: [[0, -14], [30, null], [60, -12]], closed: false },
+      ],
+      segments: [{ layer: "other", a: [0, -16], b: [null, -16] }],
+      skipped: {},
+      bulgedPolylines: 0,
+      paperSpaceEntities: 0,
+      layers: [],
+      warnings: [],
+    });
+    setDwgWorkerFactory(() => fakeWorker(() => ({ ok: true, json })) as unknown as Worker);
+    useAppStore.getState().newProject();
+    const message = await importDwg(new Uint8Array([1]), "nan.dwg");
+    const s = useAppStore.getState();
+    expect(s.coordinates).toEqual([[0, -20], [0, -10], [20, -10], [40, 0], [60, 0], [60, -20]]);
+    expect(s.materialBoundaries.map((b) => b.coordinates)).toEqual([[[0, -14], [60, -12]]]);
+    expect(message).toContain("Skipped 2 vertices and 1 line whose coordinates could not be read. Check the imported geometry.");
+  });
+
   it("rejects a file that is not a DWG drawing, with the reason", async () => {
     setDwgWorkerFactory(() => fakeWorker(inProcess) as unknown as Worker);
     await expect(importDwg(new TextEncoder().encode("0\nSECTION\n"), "x.dwg")).rejects.toThrow(/Not a DWG file/);

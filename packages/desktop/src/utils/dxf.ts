@@ -10,6 +10,8 @@
  * - All other polylines become material boundaries.
  * LINE entities are chained end to end into polylines; arcs, splines and
  * blocks are not read (they are counted so the user can be told).
+ * A vertex or a line with a coordinate that is not a finite number (text,
+ * nothing, a number too large to hold) is left out and counted too.
  */
 
 import { calculatePolygonArea } from "@cslope/engine";
@@ -39,6 +41,10 @@ export interface RawDrawing {
   insunits: number;
   /** Further notices for the user (what the reader left out or recovered). */
   notes?: string[];
+  /** Polyline vertices the reader left out: a coordinate was not a finite number. */
+  skippedVertices?: number;
+  /** LINE entities the reader left out for the same reason. */
+  skippedLines?: number;
 }
 
 export interface DxfDrawing {
@@ -51,6 +57,10 @@ export interface DxfDrawing {
   unitNote?: string;
   /** Further notices for the user, from the reader. */
   notes?: string[];
+  /** Polyline vertices left out: a coordinate was not a finite number. */
+  skippedVertices?: number;
+  /** Lines left out for the same reason. */
+  skippedLines?: number;
 }
 
 const UNIT_SCALES: Record<number, number> = {
@@ -83,10 +93,18 @@ function readDxf(text: string): RawDrawing {
   const polylines: DxfPolyline[] = [];
   const segments: DxfSegment[] = [];
   const skipped: Record<string, number> = {};
+  let skippedVertices = 0;
+  let skippedLines = 0;
 
   let section = "";
   let i = 0;
   const num = (v: string) => Number.parseFloat(v);
+  // A vertex is kept only with both coordinates finite: an unreadable number
+  // is NaN, and one too large to hold is Infinity.
+  const vertex = (points: Pt[], x: number, y: number) => {
+    if (Number.isFinite(x) && Number.isFinite(y)) points.push([x, y]);
+    else skippedVertices++;
+  };
   while (i < pairs.length) {
     const [code, value] = pairs[i];
     if (code === 0 && value === "SECTION") {
@@ -122,12 +140,14 @@ function readDxf(text: string): RawDrawing {
       for (let k = 0; k < body.length; k++) {
         if (body[k][0] !== 10) continue;
         // The vertex's y follows its x, before the next vertex.
+        let y = Number.NaN;
         for (let m = k + 1; m < body.length && body[m][0] !== 10; m++) {
           if (body[m][0] === 20) {
-            points.push([num(body[k][1]), num(body[m][1])]);
+            y = num(body[m][1]);
             break;
           }
         }
+        vertex(points, num(body[k][1]), y);
       }
       polylines.push({ layer, points, closed: (flags & 1) === 1 });
       i = j;
@@ -145,7 +165,7 @@ function readDxf(text: string): RawDrawing {
             if (pairs[k][0] === 20) y = num(pairs[k][1]);
             k++;
           }
-          if (Number.isFinite(x) && Number.isFinite(y)) points.push([x, y]);
+          vertex(points, x, y);
           j = k;
         } else {
           j++;
@@ -158,6 +178,7 @@ function readDxf(text: string): RawDrawing {
       const a: Pt = [get(10), get(20)];
       const b: Pt = [get(11), get(21)];
       if ([...a, ...b].every(Number.isFinite)) segments.push({ layer, a, b });
+      else skippedLines++;
       i = j;
     } else {
       if (type !== "EOF") skipped[type] = (skipped[type] ?? 0) + 1;
@@ -165,20 +186,32 @@ function readDxf(text: string): RawDrawing {
     }
   }
 
-  return { polylines, segments, skipped, insunits };
+  return { polylines, segments, skipped, insunits, skippedVertices, skippedLines };
 }
 
 /**
  * A drawing in meters: lines chained into polylines, the units of
  * $INSUNITS applied (see below), repeated points dropped, and polylines
- * drawn back to their start closed.
+ * drawn back to their start closed. Points and lines with a coordinate that
+ * is not a finite number are left out and counted: the DXF reader has
+ * already done so, and the DWG reader's drawing arrives as JSON, where such
+ * a number is null (which would count as 0 below).
  */
 export function finishDrawing(raw: RawDrawing): DxfDrawing {
   const { skipped } = raw;
   let unitScale = UNIT_SCALES[raw.insunits] ?? 1;
+  const finite = (p: Pt) => Number.isFinite(p[0]) && Number.isFinite(p[1]);
+  let skippedVertices = raw.skippedVertices ?? 0;
+  let skippedLines = raw.skippedLines ?? 0;
   // Copies: the raw drawing is left as it was.
-  const polylines: DxfPolyline[] = raw.polylines.map((p) => ({ ...p, points: [...p.points] }));
-  polylines.push(...chainSegments(raw.segments));
+  const polylines: DxfPolyline[] = raw.polylines.map((p) => {
+    const points = p.points.filter(finite);
+    skippedVertices += p.points.length - points.length;
+    return { ...p, points };
+  });
+  const segments = raw.segments.filter((s) => finite(s.a) && finite(s.b));
+  skippedLines += raw.segments.length - segments.length;
+  polylines.push(...chainSegments(segments));
 
   // Templates often set $INSUNITS (e.g. mm in acadiso) for drawings made
   // in metres: a slope that would come out smaller than a metre is taken
@@ -198,7 +231,10 @@ export function finishDrawing(raw: RawDrawing): DxfDrawing {
     }
   }
   for (const p of polylines) {
-    p.points = dedupe(p.points.map(([x, y]) => [x * unitScale, y * unitScale] as Pt));
+    // (a coordinate may leave the range of numbers in the conversion)
+    const scaled = p.points.map(([x, y]) => [x * unitScale, y * unitScale] as Pt).filter(finite);
+    skippedVertices += p.points.length - scaled.length;
+    p.points = dedupe(scaled);
     // A polyline drawn back to its start is closed.
     const n = p.points.length;
     if (n > 2 && near(p.points[0], p.points[n - 1])) {
@@ -212,6 +248,8 @@ export function finishDrawing(raw: RawDrawing): DxfDrawing {
     unitScale,
     unitNote,
     notes: raw.notes,
+    skippedVertices,
+    skippedLines,
   };
 }
 
