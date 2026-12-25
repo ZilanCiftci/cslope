@@ -485,6 +485,11 @@ porters. Each names where it lives.
   arrays of `factor` are allocated per factorisation instead of cached on
   the shared symbolic object; the matching's augmenting path search is
   iterative, in the order of the TypeScript recursion.
+  Since 2026-12-25 a symmetric matrix is factorised and solved by
+  supernodes (dense panels of columns with the same rows below them) instead
+  of TypeScript's up-looking, entry by entry method, which only the LU of an
+  unsymmetric matrix keeps. The operations run in another order, so
+  solutions differ from the fixtures' in the last bits.
 
 - **WebAssembly boundary** (crates/cslope-wasm, packages/engine/src/engine.ts,
   src/facade): wasm-bindgen 0.2.130, js-sys 0.3.107, serde-wasm-bindgen

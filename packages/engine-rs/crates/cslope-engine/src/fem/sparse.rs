@@ -13,10 +13,23 @@
 //! substitutions, which the viscoplastic iteration repeats thousands of
 //! times, cost in proportion.
 //!
-//! The factorisation is the up-looking (row) Cholesky of Davis, Direct
-//! Methods for Sparse Linear Systems, SIAM 2006, ch. 4: the elimination
-//! tree gives the pattern of each row of L, computed once (symbolic
-//! analysis) and shared by every matrix of the same pattern.
+//! The elimination tree gives the pattern of L, computed once (symbolic
+//! analysis; Davis, Direct Methods for Sparse Linear Systems, SIAM 2006,
+//! ch. 4) and shared by every matrix of the same pattern.
+//!
+//! The factorisation is the left-looking supernodal Cholesky of Davis,
+//! Rajamanickam & Sid-Lakhdar, A survey of direct methods for sparse linear
+//! systems, Acta Numerica 25 (2016), 383–566, § 9.1. A run of columns of L
+//! with the same rows below them is a supernode (after Liu, Ng & Peyton
+//! 1993, SIAM J. Matrix Anal. Appl. 14(1), 242–252), held as one dense
+//! panel. Each panel in turn starts from the entries of A, takes the
+//! product L Lᵀ of every earlier supernode with rows in its columns, and is
+//! factorised as a dense matrix. The product is formed densely and added at
+//! the places its rows have in the panel (the relative indices, looked up in
+//! an array over all rows: Karsavuran, Ng, Peyton & Peyton 2024,
+//! arXiv:2409.13090, § 2.1). The substitutions run over the same panels.
+//! The inner loops then go through consecutive numbers instead of an index
+//! per entry.
 //!
 //! The separator of a split is the minimum vertex cover of the bipartite
 //! graph of the edges that cross it (König's theorem; the vertex separator
@@ -27,15 +40,18 @@
 //! A matrix with an upper triangle of its own (`unsymmetric`, the tangent
 //! of non-associated plasticity) is factorised A = L U without pivoting on
 //! the same symbolic structure (the pattern of A is symmetric, so U has the
-//! pattern of Lᵀ): row k of L and column k of U are the two triangular
-//! solves of the up-looking method (Davis 2006, § 6.1 for the left-looking
-//! form of the same recurrence).
+//! pattern of Lᵀ), entry by entry: row k of L and column k of U are the two
+//! triangular solves of the up-looking method (Davis 2006, § 6.1 for the
+//! left-looking form of the same recurrence).
 //!
 //! Implementation choices: both coordinate directions are tried and the
 //! smaller separator kept, and parts of at most 8 nodes are not split
 //! (measured 2026-10-29 on V055, V056, V063, V068: 30 % fewer entries in L
 //! and half the work of the factorisation of the earlier choice, the longer
-//! extent, the smaller boundary layer and parts of 32 nodes).
+//! extent, the smaller boundary layer and parts of 32 nodes). Supernodes
+//! are not merged at the price of stored zeros (relaxed supernodes): it
+//! saved 10 % of the instructions of a substitution on V055, with no
+//! measurable gain in time (2026-12-25).
 //!
 //! Rust notes: the symbolic factorisation is shared through an `Arc`
 //! (`empty_copy`); the work arrays of `factor`, which TypeScript keeps on
@@ -49,6 +65,7 @@
 
 use crate::error::{EngineError, Result};
 use crate::js;
+use std::ops::Range;
 use std::sync::Arc;
 
 /// Size below which a part is not split further.
@@ -285,6 +302,254 @@ struct Symbolic {
     li: Vec<usize>,
     /// Parent in the elimination tree, −1 at a root.
     parent: Vec<i64>,
+    /// Supernodes of L, in the order of their columns.
+    supernodes: Vec<Supernode>,
+    /// Position in the panels of each entry of the lower triangle of A.
+    a_pos: Vec<usize>,
+}
+
+/// A run of columns of L with the same rows below them. Its panel holds them
+/// one after the other, each with the rows of the first (its own columns,
+/// then the rows below); the entries above the diagonal are not used.
+#[derive(Debug)]
+struct Supernode {
+    first: usize,
+    columns: usize,
+    /// Start of the panel in the values of L.
+    panel: usize,
+    updates: Vec<Update>,
+}
+
+/// An update of a supernode by an earlier one, `from`, whose rows
+/// [start, end) lie in the updated supernode's columns.
+#[derive(Debug)]
+struct Update {
+    from: usize,
+    start: usize,
+    end: usize,
+}
+
+impl Symbolic {
+    /// Rows of a supernode's panel, ascending.
+    fn rows(&self, s: &Supernode) -> &[usize] {
+        &self.li[self.lp[s.first]..self.lp[s.first + 1]]
+    }
+
+    /// Place of a supernode's panel in the values of L.
+    fn panel(&self, s: &Supernode) -> Range<usize> {
+        s.panel..s.panel + s.columns * self.rows(s).len()
+    }
+
+    /// Finds the supernodes, their updates and the places of A's entries.
+    fn find_supernodes(&mut self) {
+        let (n, lp) = (self.n, &self.lp);
+        let mut of = vec![0; n];
+        for j in 0..n {
+            // Columns j − 1 and j have the same rows below when j is the
+            // parent of j − 1 and holds one entry less.
+            let count = lp[j + 1] - lp[j];
+            match self.supernodes.last_mut() {
+                Some(s) if self.parent[j - 1] == j as i64 && lp[j] - lp[j - 1] == count + 1 => {
+                    s.columns += 1;
+                }
+                _ => self.supernodes.push(Supernode {
+                    first: j,
+                    columns: 1,
+                    panel: 0,
+                    updates: Vec::new(),
+                }),
+            }
+            of[j] = self.supernodes.len() - 1;
+        }
+        let mut panel = 0;
+        for from in 0..self.supernodes.len() {
+            self.supernodes[from].panel = panel;
+            let s = &self.supernodes[from];
+            panel = self.panel(s).end;
+            let mut start = s.columns;
+            let rows = &self.li[lp[s.first]..lp[s.first + 1]];
+            while start < rows.len() {
+                let to = &mut self.supernodes[of[rows[start]]];
+                let next = to.first + to.columns;
+                let end = start + rows[start..].partition_point(|&r| r < next);
+                to.updates.push(Update { from, start, end });
+                start = end;
+            }
+        }
+        for i in 0..n {
+            for &j in &self.row_cols[self.row_ptr[i]..self.row_ptr[i + 1]] {
+                let s = &self.supernodes[of[j]];
+                let rows = self.rows(s);
+                let place = rows.partition_point(|&r| r < i);
+                self.a_pos
+                    .push(s.panel + (j - s.first) * rows.len() + place);
+            }
+        }
+    }
+
+    /// Cholesky factorisation of the matrix with the values `a` into the
+    /// panels `lx`; the first equation whose pivot is not positive, if any.
+    fn factor(&self, a: &[f64], lx: &mut [f64]) -> std::result::Result<(), usize> {
+        lx.fill(0.0);
+        for (&p, &v) in self.a_pos.iter().zip(a) {
+            lx[p] = v;
+        }
+        // place of each row in the panel at hand
+        let mut place = vec![0; self.n];
+        let mut product: Vec<f64> = Vec::new();
+        for s in &self.supernodes {
+            let rows = self.rows(s);
+            for (k, &r) in rows.iter().enumerate() {
+                place[r] = k;
+            }
+            let (before, rest) = lx.split_at_mut(s.panel);
+            let panel = &mut rest[..s.columns * rows.len()];
+            for u in &s.updates {
+                let from = &self.supernodes[u.from];
+                let from_rows = self.rows(from);
+                let m = from_rows.len() - u.start;
+                product.clear();
+                product.resize(m * (u.end - u.start), 0.0);
+                subtract_product(
+                    &before[self.panel(from)],
+                    from_rows.len(),
+                    u.start,
+                    &mut product,
+                );
+                let from_rows = &from_rows[u.start..];
+                for (j, col) in product.chunks_exact(m).enumerate() {
+                    let to = &mut panel[place[from_rows[j]] * rows.len()..][..rows.len()];
+                    for (&r, &v) in from_rows[j..].iter().zip(&col[j..]) {
+                        to[place[r]] += v;
+                    }
+                }
+            }
+            factor_panel(panel, rows.len()).map_err(|j| s.first + j)?;
+        }
+        Ok(())
+    }
+
+    /// Solves L Lᵀ x = b in place with the panels `lx`, two columns of a
+    /// panel at a time.
+    fn solve(&self, lx: &[f64], b: &mut [f64]) {
+        // the part of the rows below a supernode, side by side
+        let mut w: Vec<f64> = Vec::new();
+        for s in &self.supernodes {
+            let (height, columns) = (self.rows(s).len(), s.columns);
+            let below = &self.rows(s)[columns..];
+            w.clear();
+            w.resize(below.len(), 0.0);
+            let x = &mut b[s.first..s.first + columns];
+            let mut pairs = lx[self.panel(s)].chunks_exact(2 * height);
+            let mut j = 0;
+            for pair in &mut pairs {
+                let (l0, l1) = pair.split_at(height);
+                let x0 = x[j] / l0[j];
+                let x1 = (x[j + 1] - l0[j + 1] * x0) / l1[j + 1];
+                x[j] = x0;
+                x[j + 1] = x1;
+                for i in j + 2..columns {
+                    x[i] -= l0[i] * x0 + l1[i] * x1;
+                }
+                for ((v, a0), a1) in w.iter_mut().zip(&l0[columns..]).zip(&l1[columns..]) {
+                    *v += a0 * x0 + a1 * x1;
+                }
+                j += 2;
+            }
+            let last = pairs.remainder();
+            if !last.is_empty() {
+                x[j] /= last[j];
+                for (v, a) in w.iter_mut().zip(&last[columns..]) {
+                    *v += a * x[j];
+                }
+            }
+            for (&r, v) in below.iter().zip(&w) {
+                b[r] -= v;
+            }
+        }
+        for s in self.supernodes.iter().rev() {
+            let (height, columns) = (self.rows(s).len(), s.columns);
+            w.clear();
+            w.extend(self.rows(s)[columns..].iter().map(|&r| b[r]));
+            let x = &mut b[s.first..s.first + columns];
+            let pairs = lx[self.panel(s)].chunks_exact(2 * height);
+            let last = pairs.remainder();
+            let mut j = columns;
+            if !last.is_empty() {
+                j -= 1;
+                let mut sum = 0.0;
+                for (v, a) in w.iter().zip(&last[columns..]) {
+                    sum += a * v;
+                }
+                x[j] = (x[j] - sum) / last[j];
+            }
+            for pair in pairs.rev() {
+                j -= 2;
+                let (l0, l1) = pair.split_at(height);
+                let (mut sum0, mut sum1) = (0.0, 0.0);
+                for ((v, a0), a1) in w.iter().zip(&l0[columns..]).zip(&l1[columns..]) {
+                    sum0 += a0 * v;
+                    sum1 += a1 * v;
+                }
+                for i in j + 2..columns {
+                    sum0 += l0[i] * x[i];
+                    sum1 += l1[i] * x[i];
+                }
+                x[j + 1] = (x[j + 1] - sum1) / l1[j + 1];
+                x[j] = (x[j] - sum0 - l0[j + 1] * x[j + 1]) / l0[j];
+            }
+        }
+    }
+}
+
+/// C −= A Bᵀ on and below the diagonal, for A the rows of `l` (columns of
+/// `height` numbers) from `start` on, B the first of them and C by columns of
+/// as many rows as A.
+fn subtract_product(l: &[f64], height: usize, start: usize, c: &mut [f64]) {
+    for (j, col) in c.chunks_exact_mut(height - start).enumerate() {
+        let (col, row) = (&mut col[j..], start + j);
+        // four columns of A at a time
+        let mut fours = l.chunks_exact(4 * height);
+        for four in &mut fours {
+            let a0 = &four[row..height];
+            let a1 = &four[height + row..2 * height];
+            let a2 = &four[2 * height + row..3 * height];
+            let a3 = &four[3 * height + row..];
+            let (b0, b1, b2, b3) = (a0[0], a1[0], a2[0], a3[0]);
+            for ((((c, a0), a1), a2), a3) in col.iter_mut().zip(a0).zip(a1).zip(a2).zip(a3) {
+                *c -= a0 * b0 + a1 * b1 + a2 * b2 + a3 * b3;
+            }
+        }
+        for a in fours.remainder().chunks_exact(height) {
+            let a = &a[row..];
+            let b = a[0];
+            for (c, a) in col.iter_mut().zip(a) {
+                *c -= a * b;
+            }
+        }
+    }
+}
+
+/// Cholesky factorisation of a panel with columns of `height` numbers, the
+/// square on top with the rows below it; the first column whose pivot is not
+/// positive, if any.
+fn factor_panel(panel: &mut [f64], height: usize) -> std::result::Result<(), usize> {
+    for j in 0..panel.len() / height {
+        let (before, rest) = panel.split_at_mut(j * height);
+        let col = &mut rest[j..height];
+        subtract_product(before, height, j, col);
+        let d = col[0];
+        // (!(d > 0): NaN fails too)
+        if d.is_nan() || d <= 0.0 {
+            return Err(j);
+        }
+        let root = d.sqrt();
+        col[0] = root;
+        for v in &mut col[1..] {
+            *v /= root;
+        }
+    }
+    Ok(())
 }
 
 /// A sparse symmetric (or structurally symmetric) matrix and its factors.
@@ -296,6 +561,7 @@ pub struct SparseCholesky {
     /// Index of the diagonal of each row in `values`.
     pub diag: Vec<usize>,
     sym: Arc<Symbolic>,
+    /// Values of L: the supernodes' panels, or in the order of `li` for an unsymmetric matrix.
     lx: Vec<f64>,
     /// Unsymmetric matrices: A(j, i) above the diagonal at the position of
     /// A(i, j) (i > j) in `values`; None for a symmetric matrix.
@@ -309,7 +575,11 @@ impl SparseCholesky {
     fn with_symbolic(sym: Arc<Symbolic>, unsymmetric: bool) -> Self {
         let n = sym.n;
         let nv = sym.row_cols.len();
-        let nl = sym.li.len();
+        let nl = if unsymmetric {
+            sym.li.len()
+        } else {
+            sym.supernodes.last().map_or(0, |s| sym.panel(s).end)
+        };
         let diag = (0..n).map(|i| sym.row_ptr[i + 1] - 1).collect();
         SparseCholesky {
             n,
@@ -362,7 +632,8 @@ impl SparseCholesky {
             rows[i].dedup();
             row_ptr[i + 1] = row_ptr[i] + rows[i].len();
         }
-        let mut row_cols = Vec::with_capacity(row_ptr[n]);
+        let nnz = row_ptr[n];
+        let mut row_cols = Vec::with_capacity(nnz);
         for r in &rows {
             row_cols.extend_from_slice(r);
         }
@@ -428,14 +699,17 @@ impl SparseCholesky {
                 next[i] += 1;
             });
         }
-        let sym = Symbolic {
+        let mut sym = Symbolic {
             n,
             row_ptr,
             row_cols,
             lp,
             li,
             parent,
+            supernodes: Vec::new(),
+            a_pos: Vec::with_capacity(nnz),
         };
+        sym.find_supernodes();
         SparseCholesky::with_symbolic(Arc::new(sym), false)
     }
 
@@ -492,59 +766,11 @@ impl SparseCholesky {
         if self.upper.is_some() {
             return self.factor_lu();
         }
-        let sym = &*self.sym;
-        let n = sym.n;
-        let (row_ptr, row_cols, lp, li, parent) =
-            (&sym.row_ptr, &sym.row_cols, &sym.lp, &sym.li, &sym.parent);
-        let a = &self.values;
-        let lx = &mut self.lx;
-        let mut x = vec![0.0f64; n];
-        let mut next: Vec<usize> = (0..n).map(|j| lp[j] + 1).collect();
-        let mut mark = vec![-1i64; n];
-        let mut stack = vec![0usize; n];
-        let mut pattern = vec![0usize; n];
-        for k in 0..n {
-            // Pattern of row k of L in topological order, and A(k, 0…k) scattered into x.
-            let mut top = n;
-            mark[k] = k as i64;
-            for p in row_ptr[k]..row_ptr[k + 1] - 1 {
-                let mut i = row_cols[p];
-                let mut len = 0;
-                x[i] = a[p];
-                while mark[i] != k as i64 {
-                    stack[len] = i;
-                    len += 1;
-                    mark[i] = k as i64;
-                    i = parent[i] as usize;
-                }
-                while len > 0 {
-                    top -= 1;
-                    len -= 1;
-                    pattern[top] = stack[len];
-                }
-            }
-            let mut d = a[row_ptr[k + 1] - 1];
-            while top < n {
-                let i = pattern[top];
-                let lki = x[i] / lx[lp[i]];
-                x[i] = 0.0;
-                let end = next[i];
-                for p in lp[i] + 1..end {
-                    x[li[p]] -= lx[p] * lki;
-                }
-                d -= lki * lki;
-                lx[next[i]] = lki;
-                next[i] += 1;
-                top += 1;
-            }
-            // (!(d > 0): NaN fails too)
-            if d.is_nan() || d <= 0.0 {
-                return Err(EngineError::new(format!(
-                    "stiffness matrix not positive definite at equation {k}"
-                )));
-            }
-            lx[lp[k]] = d.sqrt();
-        }
+        self.sym.factor(&self.values, &mut self.lx).map_err(|k| {
+            EngineError::new(format!(
+                "stiffness matrix not positive definite at equation {k}"
+            ))
+        })?;
         self.factored = true;
         Ok(())
     }
@@ -627,10 +853,10 @@ impl SparseCholesky {
     /// Solve A x = b in place (after `factor`).
     pub fn solve(&self, b: &mut [f64]) {
         let sym = &*self.sym;
-        let n = sym.n;
-        let (lp, li) = (&sym.lp, &sym.li);
         let lx = &self.lx;
         if let Some(ux) = self.ux.as_ref() {
+            let n = sym.n;
+            let (lp, li) = (&sym.lp, &sym.li);
             for j in 0..n {
                 let bj = b[j];
                 if bj != 0.0 {
@@ -646,23 +872,8 @@ impl SparseCholesky {
                 }
                 b[j] = s / ux[lp[j]];
             }
-            return;
-        }
-        for j in 0..n {
-            b[j] /= lx[lp[j]];
-            let bj = b[j];
-            if bj != 0.0 {
-                for p in lp[j] + 1..lp[j + 1] {
-                    b[li[p]] -= lx[p] * bj;
-                }
-            }
-        }
-        for j in (0..n).rev() {
-            let mut s = b[j];
-            for p in lp[j] + 1..lp[j + 1] {
-                s -= lx[p] * b[li[p]];
-            }
-            b[j] = s / lx[lp[j]];
+        } else {
+            sym.solve(lx, b);
         }
     }
 }
