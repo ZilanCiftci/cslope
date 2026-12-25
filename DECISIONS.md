@@ -133,6 +133,14 @@ In the .gsz format a piezometric line above the ground is water standing on it; 
 
 ## Engine
 
+### 2026-12-25: A warning when a circle left out of a Morgenstern-Price or Spencer search has a lower Bishop factor, from 1 %
+
+With Morgenstern-Price and Spencer a circle that reaches no equilibrium gets no factor and is left out of the search, so the reported minimum can be too high: an undrained slope of 60° and 10 m gives 1.211 where the exact factor and Bishop's are 1.167, and the result's note only counted the surfaces left out. Bishop's factor is computed for every circle already, as the starting value. Decided by the maintainer: the result gets the warning `lower-bishop-factor` when the lowest Bishop factor among the circles left out lies more than 1 % below the reported minimum (`LOWER_BISHOP_MARGIN` in model/result_warnings.rs); it names the circle and both factors and says to run Bishop. Nothing else in the result changes.
+
+The threshold was chosen from a measurement: of 1 495 models at the app's defaults 14 get the warning at 1 % (8 at 2 %, 3 at 3 %), none of them an ordinary slope, an example of the app or a verification problem with its own settings; nearly all are steep undrained slopes. With 2 188 more models made to provoke it, 122 warnings were right and 5 wrong at 1 % (75 and 2 at 2 %, 43 and 0 at 3 %), all 83 in undrained soil right, where the factor of a circle is exact. Turned down: 2 % and 3 %, which drop 47 and 79 of the 122 right warnings.
+
+It applies to circles only: on a non-circular or composite surface Bishop's factor depends on the moment axis. A circle with tension at a base with friction is not counted, since of the warnings that rule removes a third were wrong; the cost is that 15 of the 1 495 models, all drained, have a minimum judged too high and no warning.
+
 ### 2026-12-25: An exterior boundary that crosses itself is a warning, and the analysis still runs
 
 An outline (the definition's `coordinates`) whose edges cross was analyzed without a word in a model of one region: with two points of a six-point slope swapped F was 1.68 to 4.11 instead of 1.698. Decided by the maintainer: a warning, `outline-crosses-itself`, in `validate` (the `cslope` command and Python) and among the result's notes in the app, both with the place of the crossing; the analysis runs as before. (With material boundaries the split into regions often fails on such an outline and the analysis stops, as before; the error now names the crossing.) One check in the engine serves both (`outline_crossing` in math/polygon.rs, `outline_crossing_message` in model/result_warnings.rs). It reports two edges that pass through each other by more than 1e-6 of the model's width, when the smaller of the two loops is more than a millionth of the larger by area, so that rounded coordinates and an edge run back along itself give no warning; no verification problem gets it.
