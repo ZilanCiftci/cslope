@@ -19,7 +19,7 @@ use cslope_engine::model::canonical::to_canonical_slope_definition;
 use cslope_engine::model::geometry_ops::polygonize_regions_detailed;
 use cslope_engine::model::result_warnings::{
     analysis_warnings, entry_inclination, shallow_cohesionless_message,
-    steep_entry_tension_message, LOWER_BISHOP_MARGIN, M_ALPHA_WARNING_LIMIT,
+    steep_entry_tension_message, M_ALPHA_WARNING_LIMIT,
 };
 use cslope_engine::model::slope::{AnalysisOptionsPatch, SearchPlane, Slope};
 use cslope_engine::model::solvers::{analyse_slope, evaluate_planes, solved_effective_normals};
@@ -1089,24 +1089,73 @@ fn spencer_warns_too_and_bishop_and_janbu_never() {
     }
 }
 
-#[test]
-fn a_difference_within_the_margin_is_not_worth_a_warning() {
-    // 70°: a circle left out has a Bishop factor 0.9 % below the minimum
-    let def = face_def("ltr", 70.0, clay(40.0));
-    let (fos, mut slope) = as_in_the_app(def, "Morgenstern-Price", json!({}));
-    assert_eq!(lower_bishop(&slope), None);
-    let mut planes = slope.search().to_vec();
-    let lowest = planes
+/// The lowest Bishop factor (the point λ = 0) of the circles left out.
+fn lowest_left_out(planes: &[SearchPlane]) -> f64 {
+    planes
         .iter()
         .filter(|p| p.fos.is_none())
         .filter_map(|p| p.lff_array.as_ref()?.iter().find(|e| e[0] == 0.0))
         .map(|e| e[1])
-        .fold(9.0, f64::min);
-    assert!(lowest < 0.995 * fos && lowest > (1.0 - LOWER_BISHOP_MARGIN) * fos);
-    // the same circles under a minimum just above the margin
-    planes[0].fos = Some(lowest / (1.0 - LOWER_BISHOP_MARGIN) + 0.002);
+        .filter(|&f| f > 0.0)
+        .fold(9.0, f64::min)
+}
+
+/// The margin is 1 %: a circle left out 1.16 % below the minimum warns, one
+/// 0.91 % below it does not.
+#[test]
+fn a_difference_warns_from_one_percent() {
+    let at = |angle| {
+        let def = face_def("ltr", angle, clay(40.0));
+        let (fos, slope) = as_in_the_app(def, "Morgenstern-Price", json!({}));
+        (fos, lowest_left_out(slope.search()), slope)
+    };
+    let (fos, lowest, slope) = at(55.0);
+    close(fos, 1.2473, 4);
+    close(lowest, 1.2329, 4);
+    assert_eq!(factors(&lower_bishop(&slope).unwrap()), [1.233, 1.247]);
+
+    let (fos, lowest, slope) = at(70.0);
+    close(fos, 1.0803, 4);
+    close(lowest, 1.0704, 4);
+    assert_eq!(lower_bishop(&slope), None);
+}
+
+/// The point λ = 0 only picks the circles to evaluate: what counts is the
+/// factor Bishop's method gives them, which can be higher (a first pair
+/// that had not converged).
+#[test]
+fn a_low_start_value_alone_does_not_warn() {
+    let def = face_def("ltr", 70.0, clay(40.0));
+    let (_, mut slope) = as_in_the_app(def, "Morgenstern-Price", json!({}));
+    let mut planes = slope.search().to_vec();
+    for p in planes.iter_mut().filter(|p| p.fos.is_none()) {
+        for e in p.lff_array.iter_mut().flatten().filter(|e| e[0] == 0.0) {
+            e[1] *= 0.9;
+        }
+    }
     slope.set_search_results(planes);
-    assert!(lower_bishop(&slope).is_some());
+    assert_eq!(lower_bishop(&slope), None);
+}
+
+#[test]
+fn the_circle_named_starts_at_the_bottom_of_its_tension_crack() {
+    let def = face_def("ltr", 60.0, clay(40.0));
+    let crack = json!({ "tensionCrackDepth": 0.5 });
+    let (_, slope) = as_in_the_app(def, "Morgenstern-Price", crack);
+    assert_eq!(
+        lower_bishop(&slope).unwrap(),
+        "The minimum may be too high: a circle left out because it did not reach equilibrium, from (-7.475, 9.5) to (5.757, 0.029), has F = 1.139 with Bishop's method, below the reported 1.169. Run Bishop to compare."
+    );
+}
+
+/// A combined strength with c′ above cu: the undrained strength governs also
+/// at the bases with N′ < 0, so the factor does not depend on N′ there.
+#[test]
+fn tension_does_not_matter_where_the_undrained_strength_governs() {
+    let model = json!({ "kind": "s-f-depth", "unitWeight": 18, "suRef": 40, "depthRef": 0, "rate": 0, "drainedCohesion": 60, "drainedFrictionAngle": 10 });
+    let def = face_def("ltr", 60.0, model);
+    let (_, slope) = as_in_the_app(def, "Morgenstern-Price", json!({}));
+    assert_eq!(factors(&lower_bishop(&slope).unwrap()), [1.189, 1.239]);
 }
 
 #[test]
@@ -1119,16 +1168,8 @@ fn circles_whose_bishop_factor_says_nothing_are_not_named() {
         "materials": [{ "name": "Soil", "model": mc(19.0, 6.0, 21.0) }],
     });
     let (fos, slope) = as_in_the_app(def, "Morgenstern-Price", json!({}));
-    let lowest = |s: &Slope| {
-        s.search()
-            .iter()
-            .filter(|p| p.fos.is_none())
-            .filter_map(|p| p.lff_array.as_ref()?.iter().find(|e| e[0] == 0.0))
-            .map(|e| e[1])
-            .filter(|&f| f > 0.0)
-            .fold(9.0, f64::min)
-    };
-    assert!(lowest(&slope) < 0.99 * fos, "{} {fos}", lowest(&slope));
+    let lowest = lowest_left_out(slope.search());
+    assert!(lowest < 0.99 * fos, "{lowest} {fos}");
     assert_eq!(lower_bishop(&slope), None);
 
     // Undrained: the circles named otherwise, as composite or non-circular
@@ -1136,7 +1177,7 @@ fn circles_whose_bishop_factor_says_nothing_are_not_named() {
     let def = face_def("ltr", 60.0, clay(40.0));
     let (_, slope) = as_in_the_app(def, "Morgenstern-Price", json!({}));
     assert!(lower_bishop(&slope).is_some());
-    let changes: [fn(&mut SearchPlane); 3] = [
+    let changes: [fn(&mut SearchPlane); 4] = [
         |p| p.composite = Some(vec![p.lc, p.rc]),
         // (the circle's own arc as a polyline: Bishop has a factor for it too)
         |p| {
@@ -1150,6 +1191,8 @@ fn circles_whose_bishop_factor_says_nothing_are_not_named() {
             p.points = Some(points);
         },
         |p| p.rejection = Some(SurfaceRejection::TooShallow),
+        // (solved, but rejected for m_α ≤ 0: it did reach equilibrium)
+        |p| p.converged = Some(true),
     ];
     for change in changes {
         let mut planes = slope.search().to_vec();

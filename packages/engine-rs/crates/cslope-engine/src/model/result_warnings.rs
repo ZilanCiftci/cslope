@@ -138,23 +138,29 @@ pub const LOWER_BISHOP_MARGIN: f64 = 0.01;
 /// minimum may then be too high. On a φ = 0 circle Bishop's factor is exact
 /// (moment equilibrium alone fixes it), also where no λ brings force
 /// equilibrium to the same factor: on a 10 m, 60° slope with cu = 40 kPa and
-/// γ = 18 kN/m³ the search ends at 1.239, and the lowest circle has 1.168
-/// (Taylor's chart: 1.16). None when it does not apply.
+/// γ = 18 kN/m³ the search ends at 1.239, and the lowest circle left out has
+/// 1.189 (Bishop's own search: 1.168; Taylor's chart: 1.16). None when it
+/// does not apply.
 ///
 /// Not counted, as their Bishop factor says nothing:
 /// - non-circular surfaces and composite circles (see "bishop-non-circular");
 /// - a circle that Bishop's method rejects too (no convergence, a factor
-///   ≤ 0, m_α ≤ 0), or left out for another reason than equilibrium;
+///   ≤ 0, m_α ≤ 0), or left out for another reason than equilibrium (also
+///   one that reached it and was rejected for m_α ≤ 0: `converged`);
 /// - a circle that relies on tension at a base with friction (N′ < 0 where
 ///   tan φ′ > 0, as "negative-effective-normal"): the tension there takes
 ///   part of the resistance away, or adds to it, and F with it. Where φ = 0
-///   the resistance does not depend on N′.
+///   the resistance does not depend on N′, nor where the undrained strength
+///   of a combined analysis governs (with N′ < 0 only when c′ is above cu).
 ///
 /// The Bishop factor each evaluation starts from (the point λ = 0 of
 /// `lff_array`) picks the candidates, so an ordinary search costs one look
 /// at its surfaces. They are then evaluated by Bishop's method, the lowest
-/// first until one counts: the factor is the one a Bishop analysis gives.
+/// first until one counts: the factor is the one a Bishop analysis gives,
+/// which can lie above the starting one and so above the limit.
 fn lower_bishop_message(slope: &Slope, fos: f64) -> Result<Option<String>> {
+    // (says it and saves the scan: with Bishop and Janbu no surface has an
+    // lff_array, and new options clear the search of another method)
     if slope.method() != AnalysisMethod::MorgensternPrice {
         return Ok(None);
     }
