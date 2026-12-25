@@ -252,15 +252,29 @@ describe("closed material boundaries (lenses)", () => {
 });
 
 describe("region polygonization failures", () => {
+  const materials = [
+    { name: "A", unitWeight: 20, frictionAngle: 30, cohesion: 5 },
+    { name: "B", unitWeight: 20, frictionAngle: 30, cohesion: 5 },
+  ];
+
   it("stops with an error instead of analysing the unsplit slope", () => {
+    // (an exterior boundary that crosses itself: the boundaries cannot be
+    // split into regions)
+    expect(() => buildSlope({
+      coordinates: [[0, 0], [20, 10], [0, 10], [20, 0]],
+      materials,
+      materialBoundaries: [{ coordinates: [[-1, 3], [21, 3]], materialName: "" }],
+      regionAssignments: [{ point: [10, 1], materialName: "B" }],
+    })).toThrow(/could not be split into regions/);
+  });
+
+  it("stops at a boundary vertex that is not a number, before the split", () => {
+    // (until 2026-12-25 this input reached the split and failed there)
     expect(() => buildSlope({
       coordinates: [[0, 0], [0, 10], [20, 10], [20, 0]],
-      materials: [
-        { name: "A", unitWeight: 20, frictionAngle: 30, cohesion: 5 },
-        { name: "B", unitWeight: 20, frictionAngle: 30, cohesion: 5 },
-      ],
+      materials,
       materialBoundaries: [{ coordinates: [[-1, 5], [Number.NaN, 5], [21, 5]], materialName: "" }],
       regionAssignments: [{ point: [5, 1], materialName: "B" }],
-    })).toThrow(/could not be split into regions/);
+    })).toThrow("The value at /materialBoundaries/0/coordinates/1/0 is NaN: it must be a finite number.");
   });
 });
