@@ -84,7 +84,19 @@ The result summary can also say *No complete equilibrium: force equilibrium met 
 
 ## Surfaces discarded or skipped
 
-The notes under the summary count the trial surfaces left out: *… surfaces were discarded because they did not reach equilibrium* and *… surfaces smaller than the minimum slip area or depth were skipped*. A few discarded surfaces are normal; many can point to a search range that reaches unrealistic surfaces. See [Notes](/docs/results#notes).
+The notes under the summary count the trial surfaces left out: *… surfaces were discarded because they did not reach equilibrium* and *… surfaces smaller than the minimum slip area or depth were skipped*. A few discarded surfaces are normal; many can point to a search range that reaches unrealistic surfaces. When one of them may be more critical than the surface reported, a warning says so ([below](#lower-factor-on-a-surface-without-equilibrium)). See [Notes](/docs/results#notes).
+
+## Lower factor on a surface without equilibrium
+
+> The minimum may be too high: a circle left out because it did not reach equilibrium, from (-7.642, 10) to (5.67, 0.18), has F = 1.189 with Bishop's method, below the reported 1.239. Run Bishop to compare.
+
+Morgenstern-Price (and Spencer) leaves a trial surface out when no $\lambda$ brings the moment and the force factor together. This happens mostly on steep slopes in clay, where the slices near the crest would need tension. The surfaces left out are often close to the critical one, so the factor reported can be that of a neighbor with a higher factor. The warning is given when a circle left out has a Bishop factor more than 1 % below the reported minimum. In the example, a 10 m high slope at 60° in undrained clay, Bishop finds 1.168, and Taylor's chart gives 1.16.
+
+- **Run Bishop** and compare. Its result shows the surface: the entry and exit in the warning do not fix a circle by themselves. On a circle in undrained soil ($\varphi = 0$) Bishop's factor is exact: moment equilibrium alone fixes it, whatever the interslice forces, so use the lower factor. Bishop's search can find a lower factor than the one in the warning, which names only the lowest of the circles left out.
+- **With friction along part of the circle**, Bishop's factor is an approximation, normally within a few percent of Morgenstern-Price. Try another **Interslice function** too, and take the lower factor if you cannot tell which is right.
+- If the clay cannot carry tension near the crest, add a tension crack ([Tension crack](/docs/analysis#tension-crack)). The factor then usually falls further.
+
+No warning is given for a circle whose Bishop factor rests on tension at a base with friction (N′ < 0), for a composite circle or for a non-circular surface: their Bishop factor cannot be trusted.
 
 ## Slow searches
 

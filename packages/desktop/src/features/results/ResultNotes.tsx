@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { AnalysisResult } from "@cslope/engine";
+import type { AnalysisResult, AnalysisWarningCode } from "@cslope/engine";
 import { ChevronRight, Info, TriangleAlert } from "lucide-react";
 import { HelpButton } from "../../components/ui/HelpButton";
 import { REINFORCEMENT_EXPERIMENTAL_NOTE } from "../../constants";
@@ -12,6 +12,14 @@ const OPEN_KEY = "cslope-result-notes-open";
 /** The documentation of the notes (Results › The summary › Notes). */
 const NOTES_HELP = "results#notes";
 
+/** Warnings of the engine with a part of the documentation of their own: its name and its page. */
+const WARNING_HELP: Partial<Record<AnalysisWarningCode, { helpTopic: string; helpPage: string }>> = {
+  "lower-bishop-factor": {
+    helpTopic: "Lower factor on a surface without equilibrium",
+    helpPage: "troubleshooting#lower-factor-on-a-surface-without-equilibrium",
+  },
+};
+
 interface ResultNote {
   key: string;
   text: string;
@@ -19,6 +27,8 @@ interface ResultNote {
   warning: boolean;
   /** What the documentation explains about it, for the help button's name. */
   helpTopic?: string;
+  /** The page the help button opens, when not NOTES_HELP. */
+  helpPage?: string;
 }
 
 /** The notes of a limit equilibrium result, in the order they are shown. */
@@ -41,7 +51,7 @@ function resultNotes(result: AnalysisResult, reinforced: boolean): ResultNote[] 
   if (splits > 0) {
     notes.push({ key: "splits", text: `${splits} material boundary split(s) failed; check the interior boundaries`, warning: true });
   }
-  result.warnings?.forEach((w, i) => notes.push({ key: `${w.code}-${i}`, text: w.message, warning: true }));
+  result.warnings?.forEach((w, i) => notes.push({ key: `${w.code}-${i}`, text: w.message, warning: true, ...WARNING_HELP[w.code] }));
   return notes;
 }
 
@@ -108,7 +118,7 @@ export function ResultNotes({ result }: { result: AnalysisResult }) {
               <span className="flex-1">{n.text}</span>
               {n.helpTopic && (
                 <span className="mt-px">
-                  <HelpButton topic={n.helpTopic} page={NOTES_HELP} />
+                  <HelpButton topic={n.helpTopic} page={n.helpPage ?? NOTES_HELP} />
                 </span>
               )}
             </li>

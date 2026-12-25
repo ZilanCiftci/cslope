@@ -58,7 +58,8 @@
         "search-edge",
         "model-edge",
         "local-surface",
-        "outline-crosses-itself"
+        "outline-crosses-itself",
+        "lower-bishop-factor"
       ],
       "type": "string"
     },

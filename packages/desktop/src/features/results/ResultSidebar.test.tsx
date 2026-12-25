@@ -124,6 +124,36 @@ describe("ResultSidebar summary", () => {
     expect(screen.getByText(/2 slices of the critical surface have negative effective normal force/)).toBeInTheDocument();
   });
 
+  it("opens the documentation of a surface left out with a lower Bishop factor, not the general notes", () => {
+    act(() =>
+      useAppStore.setState({
+        result: result({
+          nonConvergedSurfaces: 3,
+          warnings: [
+            {
+              code: "lower-bishop-factor",
+              message:
+                "The minimum may be too high: a circle left out because it did not reach equilibrium, from (-7.642, 10) to (5.67, 0.18), has F = 1.189 with Bishop's method, below the reported 1.239. Run Bishop to compare.",
+            },
+          ],
+        }),
+      }),
+    );
+    // Unfolded or not, whichever the tests before left.
+    localStorage.setItem("cslope-result-notes-open", "1");
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      render(<ResultSidebar />);
+      fireEvent.click(screen.getByRole("button", { name: "Help: Lower factor on a surface without equilibrium" }));
+      fireEvent.click(screen.getByRole("button", { name: "Help: Surfaces without equilibrium" }));
+      const pages = open.mock.calls.map(([url]) => String(url).split("/docs/")[1]);
+      expect(pages).toEqual(["troubleshooting#lower-factor-on-a-surface-without-equilibrium", "results#notes"]);
+    } finally {
+      open.mockRestore();
+      localStorage.removeItem("cslope-result-notes-open");
+    }
+  });
+
   it("lists each custom surface with its factor of safety or why it has none", () => {
     act(() =>
       useAppStore.setState({
