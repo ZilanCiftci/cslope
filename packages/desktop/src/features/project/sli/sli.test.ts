@@ -328,7 +328,7 @@ describe(".sli unit weight of water", () => {
 });
 
 describe(".sli export and import", () => {
-  it("names the loads that are negative in the file and are read as acting downward", () => {
+  it("names the loads that are negative in the file and are read as if positive", () => {
     const imported = (load: string, line: string) => {
       const text = modelToSli(modelFromDefinition(dike, { id: "m", name: "Dike" })).text;
       const forces = `forces:\r\n${load}\r\n${line}\r\n`;
@@ -343,17 +343,24 @@ describe(".sli export and import", () => {
     expect(note(down)).toEqual([]);
     const up = imported(load(-20), line(-50));
     expect(note(up)).toEqual([
-      "2 loads are negative in the file and read as acting downward, as if positive: a distributed load of −20 kPa over x = 32–38; a line load of −50 kN/m at x = 18. Check their direction.",
+      "2 loads are negative in the file and read as if positive: a distributed load of −20 kPa over x = 32–38, acting downward; a line load of −50 kN/m at x = 18, acting downward. Check their direction.",
     ]);
     // and that is what the analysis does with them
     expect(F(up.definition, up.options)).toBe(F(down.definition, down.options));
     // a varying load is one load, not the ten steps it is read as
     expect(note(imported(load(10, -5), line(50, 300)))).toEqual([
-      "1 load is negative in the file and read as acting downward, as if positive: a distributed load of −5 to 10 kPa over x = 32–38. Check its direction.",
+      "1 load is negative in the file and read as if positive: a distributed load of −5 to 10 kPa over x = 32–38, acting downward. Check its direction.",
+    ]);
+    // a value below 0 that no step has, and a direction whose vertical part is rounding
+    expect(note(imported(load(10, -0.1), line(50)))).toEqual([]);
+    expect(note(imported(load(-20, -20, 360), line(50)))).toEqual([]);
+    // a line load directed upward is read as acting upward
+    expect(note(imported(load(20), line(-50, 90)))).toEqual([
+      "1 load is negative in the file and read as if positive: a line load of −50 kN/m at x = 18, acting at 180° from the downward vertical. Check its direction.",
     ]);
     // an upward direction gives no load, whatever the sign
     expect(note(imported(load(-20, -20, 90), line(-50, 300)))).toEqual([
-      "1 load is negative in the file and read as acting downward (an inclined one along its angle), as if positive: a line load of −50 kN/m at x = 18 (30° from the downward vertical). Check its direction.",
+      "1 load is negative in the file and read as if positive: a line load of −50 kN/m at x = 18, acting at 30° from the downward vertical. Check its direction.",
     ]);
   });
 

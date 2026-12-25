@@ -55,18 +55,19 @@ function changedParts<T extends { expressions?: object }>(before: T, after: T, l
 
 /**
  * A negative load is refused, as the Python package refuses it: the engine
- * takes the size of the value, so "−20" would act as 20 downward.
+ * takes the size of the value, so "−20" would act as 20.
  * `given`: the value, or none when the last load's would be copied.
  */
-function negativeRejection(what: string, given: number | undefined) {
+function negativeRejection(what: "line load" | "distributed load", given: number | undefined) {
   const wrong =
     given !== undefined
       ? `The magnitude of a ${what} cannot be negative, got ${num(given)}`
       : `Give the magnitude of the new ${what}: without one it takes that of the last load, which is negative`;
   return reject(
-    `${wrong}. A load acts downward (a line load along its angle), and cSlope has no upward load. ` +
-      "Give a magnitude of 0 or more for a downward load; to take away load, lower the magnitude of an existing load or remove it. " +
-      "If the user wants an uplift force, say that it cannot be modeled as a load.",
+    `${wrong}. Give a magnitude of 0 or more; to take away load, lower the magnitude of an existing load or remove it. ` +
+      (what === "line load"
+        ? "A line load acts along its angle, which this tool sets from -90 to 90°; for one that pulls upward, tell the user to enter an angle over 90° under Model › Loads & support › Line loads."
+        : "A distributed load acts downward or into the ground at right angles to it; if the user wants an uplift pressure, say that it cannot be modeled as a distributed load."),
     [{ path: "/magnitude", message: "Must be 0 or more." }],
   );
 }
@@ -85,7 +86,7 @@ export const editLoadsTool = defineTool<Input>({
       kind: { type: "string", enum: ["distributed", "line"] },
       action: { type: "string", enum: ["add", "update", "remove"] },
       id: idSchema('For "update" and "remove": the load\'s id (get_model ids.distributedLoads or ids.lineLoads).'),
-      magnitude: { type: "number", description: "q (kPa) or P (kN/m), 0 or more: a load acts downward." },
+      magnitude: { type: "number", description: "q (kPa) or P (kN/m), 0 or more." },
       x1: { type: "number", description: "Distributed: start x (m)." },
       x2: { type: "number", description: "Distributed: end x (m)." },
       direction: { type: "string", enum: ["vertical", "normal"], description: "Distributed: vertical, or normal to the ground." },

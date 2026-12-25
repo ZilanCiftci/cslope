@@ -159,6 +159,23 @@ pub fn outline_crossing(coords: &[[f64; 2]]) -> Option<[f64; 2]> {
         ((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]))
             / hypot(&[q[0] - p[0], q[1] - p[1]])
     };
+    // the side of edge i on which the outline leaves it, from point k on: the
+    // points that lie on the edge are passed over; 0 when it runs past an end
+    let beyond = |mut k: usize, i: usize| {
+        let (p, q) = (at(i), at(i + 1));
+        let length = hypot(&[q[0] - p[0], q[1] - p[1]]);
+        loop {
+            let (r, d) = (at(k), side(i, at(k)));
+            let along = ((r[0] - p[0]) * (q[0] - p[0]) + (r[1] - p[1]) * (q[1] - p[1])) / length;
+            if d.abs() > tol {
+                return d;
+            }
+            if along <= 0.0 || along >= length {
+                return 0.0;
+            }
+            k += 1;
+        }
+    };
     let across = |u: f64, v: f64| (u > tol && v < -tol) || (u < -tol && v > tol);
 
     for (k, &e) in order.iter().enumerate() {
@@ -182,11 +199,11 @@ pub fn outline_crossing(coords: &[[f64; 2]]) -> Option<[f64; 2]> {
             let (a, b) = (at(i), at(i + 1));
             let (d1, d2) = (side(j, a), side(j, b));
             let (d3, d4) = (side(i, at(j)), side(i, at(j + 1)));
-            // an edge that ends on the other one goes on to the next point
+            // an edge that ends on the other one goes on to the next point off it
             let (after_b, after_d) = match (d2.abs() <= tol, d4.abs() <= tol) {
                 (true, true) => continue,
-                (true, false) => (side(j, at(i + 2)), d4),
-                (false, true) => (d2, side(i, at(j + 2))),
+                (true, false) => (beyond(i + 2, j), d4),
+                (false, true) => (d2, beyond(j + 2, i)),
                 (false, false) => (d2, d4),
             };
             if !across(d1, after_b) || !across(d3, after_d) {

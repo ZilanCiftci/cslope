@@ -435,12 +435,16 @@ fn block_edge_parts(
 /// Used for the result's warning and for `validate`'s.
 pub fn outline_crossing_message(coords: &[[f64; 2]]) -> Option<String> {
     let [x, y] = outline_crossing(coords)?;
-    let fmt = |v: f64| js::num::to_string(js::math::round(v * 1000.0) / 1000.0);
     Some(format!(
-        "The exterior boundary crosses itself near ({}, {}): the ground surface and the regions are not what its points show, and the factor of safety is not reliable. Check the order and the position of its points.",
-        fmt(x),
-        fmt(y)
+        "The exterior boundary crosses itself near {}: the ground surface and the regions are not what its points show, and the factor of safety is not reliable. Check the order and the position of its points.",
+        show_point(x, y)
     ))
+}
+
+/// "(8.182, 7.273)": a point, to the millimeter.
+pub(crate) fn show_point(x: f64, y: f64) -> String {
+    let fmt = |v: f64| js::num::to_string(js::math::round(v * 1000.0) / 1000.0);
+    format!("({}, {})", fmt(x), fmt(y))
 }
 
 /// Warnings for an analysed slope (after analyse_slope):

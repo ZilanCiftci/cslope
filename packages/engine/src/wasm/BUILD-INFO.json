@@ -2,8 +2,8 @@
   "flavour": "product",
   "rustc": "rustc 1.97.0 (2d8144b78 2026-07-07)",
   "wasmBindgen": "0.2.130",
-  "sourceHash": "e9dcb9549b4517eaf3a6299fc00d2d73ddea1fc18df9b519a86d3fa5d9ae2847",
-  "wasmSha256": "a5529d2d24dd8a1085c7e059051e0065226e505abdb09ef44335dc5a936d4066",
-  "bytes": 3479431,
-  "brotliBytes": 826050
+  "sourceHash": "0181e96320e706160bb8b213ffc50748e588590993ebab516998320f12adca79",
+  "wasmSha256": "049c0967a80598000cf6c4d93ed6f8643a052bb95b95860a875accda27fbccfc",
+  "bytes": 3480707,
+  "brotliBytes": 826563
 }

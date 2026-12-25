@@ -700,7 +700,7 @@ export function gszToDefinition(file: GszFile, analysisId: number, fileName = "g
     const gw = s.unitWeight * scale.weight;
     const lx = line.map((p) => p[0]);
     const a = Math.max(Math.min(...lx), x0), b = Math.min(Math.max(...lx), x1);
-    let loaded = false;
+    let from = Infinity, to = -Infinity; // where the fill gives load
     const cuts = [...new Set([a, b, ...lx, ...xs].filter((x) => x >= a && x <= b))].sort((p, q) => p - q);
     for (let i = 0; i + 1 < cuts.length; i++) {
       const n = Math.max(1, Math.ceil((cuts[i + 1] - cuts[i]) / 0.5));
@@ -709,14 +709,15 @@ export function gszToDefinition(file: GszFile, analysisId: number, fileName = "g
         const xm = (u + v) / 2;
         const top = lineYAt(line, xm), g = groundAt(geo.outline, xm);
         if (g === null || top <= g) continue;
-        loaded = true;
+        from = Math.min(from, u);
+        to = v;
         const q = Number((gw * (top - g)).toFixed(3));
         const last = udls[udls.length - 1];
         if (last && Math.abs(last.x2 - u) < 1e-9 && last.magnitude === q && (last.direction === "normal") === normal) last.x2 = v;
         else udls.push({ magnitude: q, x1: u, x2: v, ...(normal ? { direction: "normal" as const } : {}) });
       }
     }
-    if (loaded && gw < 0) negative.push(negativeSurcharge(gw, a, b));
+    if (to > from && gw < 0) negative.push(negativeSurcharge(gw, from, to, normal));
     if (s.direction && !/vertical|normal/i.test(s.direction)) notes.push(`A surcharge direction "${s.direction}" is imported as vertical.`);
   }
   if ((stab?.surcharges.length ?? 0) > 0) {

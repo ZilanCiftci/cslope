@@ -854,7 +854,7 @@ export function sliToDefinition(file: SliFile, index: number, fileName = "model.
       // the vertical part of an inclined load (the angle is the direction, ° counter-clockwise from +x)
       const v = down ? 1 : Math.max(0, -Math.sin((angle * Math.PI) / 180));
       if (!down) notes.push(`Distributed load ${udls.length + 1} acts at ${angle}° (270° is vertical); its vertical part is imported.`);
-      if (v > 0 && (qa < 0 || qb < 0)) negative.push(negativeDistributedLoad([qa, qb], a, b));
+      const first = udls.length;
       // a load applied in the second stage raises the pore pressure of the B-bar materials
       const excess = bBarMethod && num(f.stage2) === 1 && bBarMaterials.length > 0 ? { excessPorePressure: bBarMaterials.map((m) => ({ material: m.name, ratio: Math.min(1, m.bbar) })) } : {};
       if (Math.abs(qa - qb) < 1e-9) udls.push({ magnitude: qa * v, x1: a, x2: b, ...excess });
@@ -864,6 +864,7 @@ export function sliToDefinition(file: SliFile, index: number, fileName = "model.
         for (let i = 0; i < n; i++) udls.push({ magnitude: (qa + ((i + 0.5) / n) * (qb - qa)) * v, x1: a + ((b - a) * i) / n, x2: a + ((b - a) * (i + 1)) / n, ...excess });
         notes.push(`A distributed load from ${+qa.toFixed(3)} to ${+qb.toFixed(3)} kPa over x = ${+a.toFixed(3)}–${+b.toFixed(3)} is imported as ten uniform steps.`);
       }
+      if (udls.slice(first).some((l) => l.magnitude < -1e-9)) negative.push(negativeDistributedLoad([qa, qb], a, b));
     } else if (type === 1 && ax !== undefined) {
       // a line load: its direction (° counter-clockwise from +x) as the angle from the downward vertical
       let tilt = angle - 270;

@@ -61,7 +61,7 @@ describe(".stix export and import", () => {
     expect(notes.join(" ")).not.toMatch(/Clay/);
   });
 
-  it("names the loads that are negative in the file and are read as acting downward", () => {
+  it("names the loads that are negative in the file and are read as if positive", () => {
     const imported = (q: number, p: number, angle = 0) => {
       const { docs } = modelToStixDocuments(model({ ...dike, udls: [{ magnitude: q, x1: 32, x2: 38 }], lineLoads: [{ magnitude: p, x: 18, angle }] }));
       return stixToDefinition(reread(docs), 0, "n.stix");
@@ -71,11 +71,11 @@ describe(".stix export and import", () => {
     expect(note(down)).toEqual([]);
     const up = imported(-20, -50);
     expect(note(up)).toEqual([
-      "2 loads are negative in the file and read as acting downward, as if positive: a distributed load of −20 kPa over x = 32–38; a line load of −50 kN/m at x = 18. Check their direction.",
+      "2 loads are negative in the file and read as if positive: a distributed load of −20 kPa over x = 32–38, acting downward; a line load of −50 kN/m at x = 18, acting downward. Check their direction.",
     ]);
     expect(F(up.definition, up.options)).toBe(F(down.definition, down.options));
     expect(note(imported(20, -50, -20))).toEqual([
-      "1 load is negative in the file and read as acting downward (an inclined one along its angle), as if positive: a line load of −50 kN/m at x = 18 (−20° from the downward vertical). Check its direction.",
+      "1 load is negative in the file and read as if positive: a line load of −50 kN/m at x = 18, acting at −20° from the downward vertical. Check its direction.",
     ]);
   });
 

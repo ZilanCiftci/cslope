@@ -714,8 +714,9 @@ fn an_outline_that_only_touches_itself_does_not_cross_itself() {
                 [19.999, 5.0005],
             ],
         ),
-        // a notch whose bottom touches the base from above
+        // a notch whose bottom touches the base from above, or runs along it
         outline_with(4, &[[38., 0.], [40., -5.], [42., 0.]]),
+        outline_with(4, &[[38., 0.], [39., -5.], [41., -5.], [42., 0.]]),
     ] {
         assert_eq!(outline_crossing(&ring), None, "{ring:?}");
     }
@@ -725,13 +726,31 @@ fn an_outline_that_only_touches_itself_does_not_cross_itself() {
 fn an_outline_that_crosses_an_edge_at_one_of_its_points_crosses_itself() {
     // the ground goes down through the base and up again, with a point on
     // the base itself (points on a grid): both ways round, any first point
-    let ring = outline_with(4, &[[36., -5.], [38., -8.], [40., -5.]]);
-    for k in 0..ring.len() {
-        let mut r = ring.clone();
-        r.rotate_left(k);
-        for r in [r.clone(), r.into_iter().rev().collect()] {
-            let [x, y] = outline_crossing(&r).unwrap_or_else(|| panic!("{r:?}"));
-            assert!((x == 36. || x == 40.) && y == -5., "{x}, {y}");
+    let one = outline_with(4, &[[36., -5.], [38., -8.], [40., -5.]]);
+    // or with several: a stretch along the base, nearly repeated points
+    let run = outline_with(
+        4,
+        &[[35., -5.], [36., -5.], [38., -8.], [40., -5.], [41., -5.]],
+    );
+    let near = 1e-9;
+    let twice = outline_with(
+        4,
+        &[
+            [36., -5.],
+            [36. + near, -5.],
+            [38., -8.],
+            [40., -5.],
+            [40. + near, -5.],
+        ],
+    );
+    for ring in [one, run, twice] {
+        for k in 0..ring.len() {
+            let mut r = ring.clone();
+            r.rotate_left(k);
+            for r in [r.clone(), r.into_iter().rev().collect()] {
+                let [x, y] = outline_crossing(&r).unwrap_or_else(|| panic!("{r:?}"));
+                assert!((35. ..=41.).contains(&x) && y == -5., "{x}, {y}");
+            }
         }
     }
 }

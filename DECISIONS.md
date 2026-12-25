@@ -135,11 +135,11 @@ In the .gsz format a piezometric line above the ground is water standing on it; 
 
 ### 2026-12-25: An exterior boundary that crosses itself is a warning, and the analysis still runs
 
-An outline (the definition's `coordinates`) whose edges cross was analyzed without a word in a model of one region: with two points of a six-point slope swapped F was 1.68 to 4.11 instead of 1.698. Decided by the maintainer: a warning, `outline-crosses-itself`, in `validate` (the `cslope` command and Python) and among the result's notes in the app, both with the place of the crossing; the analysis runs as before. One check in the engine serves both (`outline_crossing` in math/polygon.rs, `outline_crossing_message` in model/result_warnings.rs). It reports two edges that pass through each other by more than 1e-6 of the model's width, when the smaller of the two loops is more than a millionth of the larger by area, so that rounded coordinates and an edge run back along itself give no warning; no verification problem gets it.
+An outline (the definition's `coordinates`) whose edges cross was analyzed without a word in a model of one region: with two points of a six-point slope swapped F was 1.68 to 4.11 instead of 1.698. Decided by the maintainer: a warning, `outline-crosses-itself`, in `validate` (the `cslope` command and Python) and among the result's notes in the app, both with the place of the crossing; the analysis runs as before. (With material boundaries the split into regions often fails on such an outline and the analysis stops, as before; the error now names the crossing.) One check in the engine serves both (`outline_crossing` in math/polygon.rs, `outline_crossing_message` in model/result_warnings.rs). It reports two edges that pass through each other by more than 1e-6 of the model's width, when the smaller of the two loops is more than a millionth of the larger by area, so that rounded coordinates and an edge run back along itself give no warning; no verification problem gets it.
 
-### 2026-12-25: A negative load stays read as acting downward, and is named; the assistant refuses it
+### 2026-12-25: A negative load stays read as a positive one, and is named; the assistant refuses it
 
-The engine takes the size of a load's magnitude (`Udl::new`, `LineLoad::new`), so a negative load acts as a positive one. The .gsz, .stix and .sli imports passed the sign on without a word, although a positive load acts downward in all three formats and a negative one would act upward. Decided by the maintainer: the imports read it as before, so no result changes, and the import message says how many loads are negative in the file, and which (`features/project/negative-loads.ts`). The assistant's `edit_loads` refuses a negative magnitude, as the Python package does, and tells the model what to do instead; it does not convert the value.
+The engine takes the size of a load's magnitude (`Udl::new`, `LineLoad::new`), so a negative load acts as a positive one. The .gsz, .stix and .sli imports passed the sign on without a word, although cSlope reads a positive load in all three as acting downward or along the direction given, and a negative one could be meant to act the other way. Decided by the maintainer: the imports read it as before, so no result changes, and the import message says how many loads are negative in the file, and which (`features/project/negative-loads.ts`). The assistant's `edit_loads` refuses a negative magnitude, as the Python package does, and tells the model what to do instead; it does not convert the value.
 
 ### 2026-12-25: The search is not extended with extra circles for local slips near the face of a slope
 
@@ -151,7 +151,7 @@ Decided by the maintainer after the same review:
 
 - **The failing trials of the strength reduction run to their limit.** They take about 70 % of the viscoplastic iterations, and ending them when the failure can be foreseen would save about 30 % of all iterations, but it can move F (V053 0.9693 → 0.9702, and by 0.2 % on one of 60 random models).
 - **The interslice λ curve is kept for every surface**, not only for the ones shown. It is 62–71 % of a result's size, but leaving it out changes the result that the app, Python and saved projects hold.
-- **The browser version keeps the full engine file**, 794 kB compressed. Without the code the page never calls it would be 491 kB, for an extra build step to maintain.
+- **The browser version keeps the full engine file**, 794 kB compressed when measured. Without the code the page never calls it would be 491 kB, for an extra build step to maintain.
 
 ### 2026-11-12: The search's entry and exit points are spaced evenly along the ground (issue #158)
 

@@ -36,7 +36,7 @@ Surfaces were found and analyzed, but the method did not converge on any of them
 
 > The exterior boundary crosses itself near (11.667, 9.333): the ground surface and the regions are not what its points show, and the factor of safety is not reliable. Check the order and the position of its points.
 
-Two edges of the exterior boundary pass through each other, usually because two points were entered in the wrong order or one was dragged across another edge. The analysis still runs, but on another ground surface than the one you drew. Open **Model › Boundaries › Exterior**, put the points in order around the soil and run again. An edge that only touches another one, or runs back along itself, is not reported.
+Two edges of the exterior boundary pass through each other, usually because two points were entered in the wrong order or one was dragged across another edge. The analysis still runs, but on another ground surface than the one you drew. In a model with material boundaries it often stops instead, and the message says that the exterior boundary crosses itself. Open **Model › Boundaries › Exterior**, put the points in order around the soil and run again. An edge that only touches another one, or runs back along itself, is not reported.
 
 `cslope validate` and `Model.analyse()` in Python give the same warning ([Python](/docs/python)).
 

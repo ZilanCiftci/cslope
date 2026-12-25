@@ -959,5 +959,14 @@ fn warns_when_the_outline_crosses_itself_where_the_user_drew_it() {
         );
         let (_, slope) = run_verification(def(orientation, false), "Bishop", json!({}));
         assert!(find(&slope, AnalysisWarningCode::OutlineCrossesItself).is_none());
+        // with a material boundary the split stops the analysis: its error says why
+        let mut d = def(orientation, true);
+        d["materialBoundaries"] = json!([{ "coordinates": [[0, 6], [55, 6]] }]);
+        let d: SlopeDefinition = serde_json::from_value(d).unwrap();
+        let canonical = to_canonical_slope_definition(&d, None).unwrap();
+        assert_eq!(
+            build_slope(&canonical).err().unwrap().message,
+            format!("The exterior boundary crosses itself near {at}, so the material boundaries could not be split into regions. Check the order and the position of its points.")
+        );
     }
 }

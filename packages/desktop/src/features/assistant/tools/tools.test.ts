@@ -320,9 +320,10 @@ describe(tool("edit_loads"), () => {
       expect(added.ok).toBe(false);
       expect(modelSnapshot()).toBe(before);
       expect(added.error).toBe(
-        `The magnitude of a ${kind === "line" ? "line load" : "distributed load"} cannot be negative, got -20. A load acts downward (a line load along its angle), and cSlope has no upward load. ` +
-          "Give a magnitude of 0 or more for a downward load; to take away load, lower the magnitude of an existing load or remove it. " +
-          "If the user wants an uplift force, say that it cannot be modeled as a load.",
+        `The magnitude of a ${kind === "line" ? "line load" : "distributed load"} cannot be negative, got -20. Give a magnitude of 0 or more; to take away load, lower the magnitude of an existing load or remove it. ` +
+          (kind === "line"
+            ? "A line load acts along its angle, which this tool sets from -90 to 90°; for one that pulls upward, tell the user to enter an angle over 90° under Model › Loads & support › Line loads."
+            : "A distributed load acts downward or into the ground at right angles to it; if the user wants an uplift pressure, say that it cannot be modeled as a distributed load."),
       );
       const id = (call("edit_loads", { kind, action: "add", magnitude: 20 }).data as { id: string }).id;
       const loaded = modelSnapshot();
