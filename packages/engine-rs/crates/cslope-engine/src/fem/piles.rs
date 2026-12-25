@@ -191,7 +191,7 @@ pub fn build_piles(input: &PileInput) -> BuiltPiles {
                 soil.push(n);
             }
         }
-        js::array::sort_by(&mut soil, |&a, &b| station(a) - station(b));
+        js::array::sort_by_number(&mut soil, |&n| station(n));
         if soil.len() < 2 {
             warnings.push(format!(
                 "Pile {} lies outside the mesh and is not included in the finite element analysis.",

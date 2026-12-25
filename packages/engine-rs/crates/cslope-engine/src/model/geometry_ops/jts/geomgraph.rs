@@ -8,8 +8,7 @@
 //! visits chain pairs is reproduced exactly.
 
 use super::algorithm::{
-    cmp_num, env_intersects_seg, js_max, js_min, quadrant, Coord, Envelope, JtsResult,
-    LineIntersector,
+    env_intersects_seg, js_max, js_min, quadrant, Coord, Envelope, JtsResult, LineIntersector,
 };
 use super::envelope_index::{has_nan, EnvelopeIndex};
 use std::cmp::Ordering;
@@ -325,15 +324,9 @@ pub fn sweep_intersections(
     // prepareEvents: a stable sort by x, inserts before deletes. The insert
     // event of a delete is tracked through the permutation.
     let mut order: Vec<usize> = (0..events.len()).collect();
-    crate::js::array::sort_by(&mut order, |&a, &b| {
+    order.sort_by(|&a, &b| {
         let (ea, eb) = (&events[a], &events[b]);
-        if ea.x < eb.x {
-            return -1.0;
-        }
-        if ea.x > eb.x {
-            return 1.0;
-        }
-        cmp_num(ea.kind.cmp(&eb.kind))
+        crate::js::array::compare(ea.x, eb.x).then(ea.kind.cmp(&eb.kind))
     });
     for (pos, &ev) in order.iter().enumerate() {
         if events[ev].kind == 2 {

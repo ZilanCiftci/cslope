@@ -103,7 +103,7 @@ pub fn zz_indicator(model: &FeModel, stress: &[f64]) -> Vec<f64> {
 /// fraction θ of the total (TypeScript default θ = 0.5).
 pub fn dorfler_mark(eta2: &[f64], theta: f64) -> Vec<bool> {
     let mut order: Vec<usize> = (0..eta2.len()).collect();
-    js::array::sort_by(&mut order, |&a, &b| eta2[b] - eta2[a]);
+    order.sort_by(|&a, &b| js::array::compare(eta2[b], eta2[a]));
     let mut total = 0.0;
     for &v in eta2 {
         total += v;

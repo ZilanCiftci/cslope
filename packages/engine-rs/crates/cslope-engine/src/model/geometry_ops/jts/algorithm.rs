@@ -71,15 +71,6 @@ impl Coord {
 
 pub use crate::js::math::{max as js_max, min as js_min, round as js_round};
 
-/// A Java comparator result as the number a JS comparator returns.
-pub fn cmp_num(o: Ordering) -> f64 {
-    match o {
-        Ordering::Less => -1.0,
-        Ordering::Equal => 0.0,
-        Ordering::Greater => 1.0,
-    }
-}
-
 /// A JTS `Envelope` (never null here; a null envelope is an `Option`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Envelope {

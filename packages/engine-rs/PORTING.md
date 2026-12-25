@@ -112,7 +112,7 @@ types, data and docs and calls the engine), and the steps below apply to
    ideally bit for bit. Comments that explain the engineering (sources,
    reasons) are carried over. Where JavaScript semantics matter, reproduce
    them: `Math.round` (half up, not half away from zero), `%` on negatives,
-   `Number.EPSILON`, `toFixed`, sort stability (`js::array::sort_by`),
+   `Number.EPSILON`, `toFixed`, sort stability (`js::array::sort_by_number`),
    `NaN` comparisons (`!(a > b)` is not `a <= b`), `||` vs `??` on 0 and
    NaN, `Math.max`/`min` (NaN and -0: `js::math::max`), `x ** 2` is
    `js::math::pow(x, 2.0)` not `x * x`, sums start at +0 (`js::array::sum`,
@@ -407,16 +407,19 @@ porters. Each names where it lives.
   lines of 1000 vertices: 99 ms instead of 2.7 s). Differential tests
   compare the public functions and the jsts primitives themselves (union,
   snap-rounded noding, polygonizer) bit for bit.
-- **Sorts are V8's TimSort** (js/array.rs): `js::array::sort_by` ports
-  `Array.prototype.sort` of V8 12.4 (`third_party/v8/builtins/array-sort.tq`,
-  the V8 of the Node and Electron the app ships with): runs, binary
-  insertion to the minimum run length, the merge stack, galloping with the
-  adaptive threshold, a NaN comparison as 0. The comparator is called on
-  the same pairs in the same order as in V8, so an inconsistent comparator
-  (NaN keys, `a - b` of infinities) gives V8's order, and it never panics
-  (std's `sort_by` panics on such comparators since Rust 1.81). The
-  `js-sort` fixtures (Node) check 2020 arrays, 1092 of them with
-  inconsistent comparators.
+- **Sorts are std's stable sort** (js/array.rs; until 2026-12-25 a port of
+  V8's TimSort). A stable sort gives one order only when the comparator is
+  consistent, so std's gives JavaScript's. std's sort may panic on an
+  inconsistent one (since Rust 1.81), and `a - b` is that with a NaN, so
+  `js::array::sort_by_number` compares by `js::array::compare`: the order
+  of `a - b` for every number, NaN last. With NaN keys the order therefore
+  differs from JavaScript's (no analysis of the verification or the tests
+  has one). Three lists have a comparator that can be inconsistent, and
+  keep V8's order also then, by its path for fewer than 64 items
+  (`js::array::insertion_sort_by`, which never panics): the λ pairs of
+  Morgenstern-Price by their gap (`smallest_gap`, `extrapolate_lambda`; the
+  gap of two factors that overflowed is NaN) and the edges at a node of the
+  region split by orientation (rounded for nearly collinear edges).
 - **Accepted divergences in the geometry on malformed input** (no panics,
   covered by fuzzing against TypeScript): (1) NaN coordinates in a polygon
   or line given to `polygonizeRegions`: jsts keeps nodes and edge ends in

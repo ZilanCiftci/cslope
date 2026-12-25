@@ -381,7 +381,7 @@ pub fn build_slope(def: &SlopeDefinition) -> Result<Slope> {
     if let Some(wn) = &def.waternet {
         let inc = |pts: &[Pt]| {
             let mut v = pts.to_vec();
-            js::array::sort_by(&mut v, |a, b| a[0] - b[0]);
+            js::array::sort_by_number(&mut v, |a| a[0]);
             v
         };
         slope.set_waternet(Some(Waternet::new(

@@ -218,7 +218,7 @@ packages/engine-rs/
         js/        NEW (infrastructure, not a port): math.rs (V8 ieee754 port:
                    sin cos tan asin acos atan atan2 exp log pow + V8 hypot),
                    num.rs (Number::toString, toFixed, toPrecision, Math.round),
-                   array.rs (V8 TimSort with JS comparator semantics, min/max
+                   array.rs (stable sorts by JS comparators, min/max
                    of slices, ordered sum), mod.rs
         types/ math/ model/ fem/      ports, one file per TS file
         api/       NEW (ports of the run-level TS added in Phase 0)
@@ -513,7 +513,8 @@ s.fem(options) -> FemResult                      # .factor_of_safety, .mesh (x, 
   - The fdlibm and V8 licence notices go in `js/math.rs` and the third-party notices.
 - **`js::num`**: `to_string` (ECMAScript Number::toString layout over Rust's shortest digits; exponent form for e ≥ 21 or e ≤ -7; `-0` → `"0"`), `to_fixed` (ties to the larger n), `to_precision` (same tie rule, needed for `Number(v.toPrecision(7))` in `fem/summary.ts`). Every error message or key that interpolates a number uses these.
 - **`js::array`**:
-  - `sort_by(slice, |a, b| -> f64)`: a port of V8's TimSort with the JS comparator contract (< 0 less, > 0 greater, 0 or NaN equal). This gives V8's exact order even for inconsistent comparators (NaN). Rust's own sorts may panic on those since 1.81.
+  - `sort_by_number(slice, |a| -> f64)`: `sort((a, b) => key(a) - key(b))` with std's stable sort. The order of `compare(a, b)` is that of `a - b` for all numbers and infinities, with NaN last, so it is consistent for every key; the stable order is then unique, and the one JavaScript gives. (Rust's own sorts may panic on an inconsistent comparator since 1.81, as `a - b` is with a NaN.) A comparator of several keys is written with std's `sort_by` and `compare(..).then(..)`.
+  - `insertion_sort_by(slice, |a, b| -> f64)`: for the few short lists whose comparator can be inconsistent (the λ pairs of Morgenstern-Price with a NaN gap, the edges at a node by orientation). It never panics, and gives V8's order for fewer than 64 items also then.
   - `sum` (left fold from +0.0).
   - Notes for porters: `Int32Array.prototype.sort()` is numeric; `Array.prototype.sort()` without a comparator is lexicographic.
 
@@ -764,7 +765,7 @@ What TypeScript remains in `packages/engine/src`, and why none of it is engine c
 | Last-bit drift goes unnoticed (verification tolerances of 0.5–5 %) | Bit-exact per-surface fixtures; golden digests after cutover; parity job |
 | libm differences (the spike's 2e-13 in WASM) and Windows CRT | `js::math` V8 port everywhere; clippy bans; Node-generated fixtures |
 | geo/jsts replacement changes face order or vertex order, and so the results | Phase 1 gate on geometry outputs, including the importer fuzz corpus; deterministic ring orientation and start-vertex rules ported from jsts behaviour, not redesigned |
-| Rust ≥ 1.81 sorts panic on inconsistent comparators | `js::array::sort_by` (V8 TimSort port), `sort_unstable` banned |
+| Rust ≥ 1.81 sorts panic on inconsistent comparators | `js::array::sort_by_number` and `compare` (consistent also with NaN), `insertion_sort_by` where a comparator can be inconsistent, `sort_unstable` banned |
 | Facade semantics differ (snapshots, `setEarlierStage` clones, slices written back) | Documented; manifest review; no current test or desktop code depends on the difference (checked) |
 | Memory: wasm32 limited to 4 GB, TS kept all slices | `SliceRetention::Critical` on the product path; FinalizationRegistry plus explicit `free()`; tests that create thousands of slopes use `using`/`free` |
 | Panics trap and poison the instance | Rule 5 (no panics on input); panic hook logs; the facade reinstantiates; per-run workers are disposable |

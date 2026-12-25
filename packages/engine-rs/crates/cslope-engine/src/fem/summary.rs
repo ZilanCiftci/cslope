@@ -339,7 +339,7 @@ fn force_displacement_curve(trials: &[SrmTrial]) -> Vec<FemCurvePoint> {
         .filter(|t| t.converged && t.start_f > 0.0)
         .copied()
         .collect();
-    js::array::sort_by(&mut sorted, |a, b| a.f - b.f);
+    js::array::sort_by_number(&mut sorted, |a| a.f);
     sorted
         .iter()
         .enumerate()

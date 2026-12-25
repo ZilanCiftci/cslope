@@ -308,7 +308,7 @@ pub fn clip_line_to_surface(wx: &[f64], wy: &[f64], sx: &[f64], sy: &[f64]) -> O
         .chain([lo, hi])
         .filter(|&x| x >= lo && x <= hi)
         .collect();
-    js::array::sort_by(&mut sorted, |a, b| a - b);
+    js::array::sort_by_number(&mut sorted, |&a| a);
     let breaks: Vec<f64> = (0..sorted.len())
         .filter(|&i| i == 0 || sorted[i] - sorted[i - 1] > 1e-9)
         .map(|i| sorted[i])
@@ -468,7 +468,7 @@ fn vertical_extents_at(px: &[f64], py: &[f64], x: f64, out: &mut Vec<[f64; 2]>) 
     if ys.len() < 2 {
         return;
     }
-    js::array::sort_by(&mut ys, |a, b| a - b);
+    js::array::sort_by_number(&mut ys, |&a| a);
     let mut k = 0;
     while k + 1 < ys.len() {
         out.push([ys[k], ys[k + 1]]);
@@ -514,7 +514,7 @@ pub fn material_layer_top_at(
     }
     let mut top = top?;
     // Climb through same-material regions stacked directly on top.
-    js::array::sort_by(&mut extents, |a, b| a[0] - b[0]);
+    js::array::sort_by_number(&mut extents, |a| a[0]);
     for &[lo, hi] in &extents {
         if lo <= top + tol(top) && hi > top {
             top = hi;

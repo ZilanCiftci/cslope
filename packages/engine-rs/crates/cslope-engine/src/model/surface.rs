@@ -132,7 +132,7 @@ pub fn fit_polyline_to_ground(slope: &Slope, input: &[Pt]) -> Option<Vec<Pt>> {
         .filter(|p| p[0].is_finite() && p[1].is_finite())
         .copied()
         .collect();
-    js::array::sort_by(&mut pts, |p, q| p[0] - q[0]);
+    js::array::sort_by_number(&mut pts, |p| p[0]);
     for i in 1..pts.len() {
         if pts[i][0] - pts[i - 1][0] < 1e-9 {
             return None;
@@ -219,7 +219,7 @@ pub fn fit_polyline_to_ground(slope: &Slope, input: &[Pt]) -> Option<Vec<Pt>> {
             .into_iter()
             .map(|x| js::math::min(x_last, js::math::max(x_first, x))),
     );
-    js::array::sort_by(&mut crossings, |p, q| p - q);
+    js::array::sort_by_number(&mut crossings, |&p| p);
     let eps = 1e-6;
     let mut entry: Option<f64> = None;
     let mut exit: Option<f64> = None;

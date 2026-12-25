@@ -230,9 +230,7 @@ fn best_index(results: &[Optimised]) -> Option<usize> {
     let mut order: Vec<usize> = (0..results.len())
         .filter(|&i| results[i].plane.fos.is_some())
         .collect();
-    js::array::sort_by(&mut order, |&a, &b| {
-        fos_of(&results[a].plane) - fos_of(&results[b].plane)
-    });
+    js::array::sort_by_number(&mut order, |&i| fos_of(&results[i].plane));
     order.first().copied()
 }
 
@@ -459,7 +457,7 @@ fn pick_seeds(slope: &Slope, evaluated: &[SearchPlane]) -> Vec<SeedCircle> {
                 && p.radius > 0.0
         })
         .collect();
-    js::array::sort_by(&mut circles, |a, b| fos_of(a) - fos_of(b));
+    js::array::sort_by_number(&mut circles, |a| fos_of(a));
     let [e_l, e_r, x_l, x_r] = slope.limits();
     let span = js::math::max(js::math::max((x_r - e_l).abs(), (e_r - x_l).abs()), 1.0);
     let mut seeds: Vec<SeedCircle> = Vec::new();
@@ -920,7 +918,7 @@ impl LayerSeeds {
                 plane,
             })
             .collect();
-        js::array::sort_by(&mut solved, |a, b| fos_of(&a.plane) - fos_of(&b.plane));
+        js::array::sort_by_number(&mut solved, |a| fos_of(&a.plane));
         let mut chosen: Vec<LayerSeed> = Vec::new();
         for c in solved {
             if chosen.len() >= LAYER_SEEDS {

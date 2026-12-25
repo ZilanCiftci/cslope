@@ -84,7 +84,7 @@ fn vertical_intervals(px: &[f64], py: &[f64], x: f64) -> Vec<[f64; 2]> {
             ys.push(py[i] + ((x - x1) / (x2 - x1)) * (py[j] - py[i]));
         }
     }
-    js::array::sort_by(&mut ys, |a, b| a - b);
+    js::array::sort_by_number(&mut ys, |&a| a);
     let mut out = Vec::new();
     let mut k = 0;
     while k + 1 < ys.len() {
@@ -212,7 +212,7 @@ pub fn prepare_fe_model(
             stages.push(s);
         }
     }
-    js::array::sort_by(&mut stages, |a, b| a - b);
+    js::array::sort_by_number(&mut stages, |&a| a);
     if stages.len() <= 1 {
         let model = build_fe_model(slope, options)?;
         let model = if k0 {

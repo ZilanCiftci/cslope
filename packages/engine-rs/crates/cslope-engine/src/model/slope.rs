@@ -1860,7 +1860,7 @@ impl Slope {
         // the ends of a short line got no pore pressure at all.
         if self.external_boundary_px.len() >= 3 {
             let mut order: Vec<usize> = (0..wx.len()).collect();
-            js::array::sort_by(&mut order, |&a, &b| wx[a] - wx[b]);
+            js::array::sort_by_number(&mut order, |&i| wx[i]);
             let mut xs: Vec<f64> = order.iter().map(|&i| wx[i]).collect();
             let mut ys: Vec<f64> = order.iter().map(|&i| wy[i]).collect();
             let x_min = js::math::min_of(&self.external_boundary_px);
@@ -2388,7 +2388,7 @@ impl Slope {
         // Sort by x-coordinate. A circle through a surface vertex is found on
         // both adjacent segments; drop the duplicate or the plane's entry and
         // exit collapse into one point and the plane is discarded.
-        js::array::sort_by(&mut intersections, |a, b| a[0] - b[0]);
+        js::array::sort_by_number(&mut intersections, |a| a[0]);
         // (in place; each point is compared with the one before it in the
         // sorted list, kept or not, as TypeScript's filter does)
         let mut kept = 0;
