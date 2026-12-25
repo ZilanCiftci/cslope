@@ -3,6 +3,7 @@
 
 pub mod analysis;
 pub mod constants;
+pub mod finite;
 pub mod geometry;
 pub mod hoek_brown;
 pub mod json;

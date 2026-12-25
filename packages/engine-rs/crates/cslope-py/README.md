@@ -92,7 +92,8 @@ Notes:
 
 - **Data**: dicts in the TypeScript engine's JSON shapes (camelCase keys),
   read and written by pythonize, as the app's JSON is read (unknown keys
-  ignored, NaN and the infinities kept). Fixed-size arrays such as points
+  ignored, NaN and the infinities kept; the engine then refuses one in a
+  definition's geometry, `types/finite.rs`). Fixed-size arrays such as points
   come back as tuples (TypeScript's `[x, y]` tuple types); lists and tuples
   are both accepted as input.
 - **Definitions are model definitions**: `analyse`, `reliability` and

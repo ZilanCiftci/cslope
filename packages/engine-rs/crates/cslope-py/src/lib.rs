@@ -23,6 +23,7 @@ use cslope_engine::model::reliability::{
     analyse_reliability, reliability_surface_to_model_space, RandomVariable, ReliabilityOptions,
 };
 use cslope_engine::model::slope::AnalysisOptionsPatch;
+use cslope_engine::types::finite::check_finite_at;
 use cslope_engine::types::schema::{SCHEMA_NAMES, SCHEMA_VERSION};
 use cslope_engine::types::{
     public_default_options, validate_definition, AnalysisResult, FemAnalysisSettings,
@@ -94,8 +95,14 @@ fn analyse<'py>(
     threads: Option<usize>,
     cancel: Option<&Bound<'py, PyCancelToken>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let (definition, doc_options) = split_document(definition)?;
-    let def = canonical(&definition)?;
+    let (inner, doc_options) = split_document(definition)?;
+    let def = self::definition(&inner)?;
+    // (in a document the value's path starts at /definition, as `validate`
+    // gives it; the engine's own check would give it from the definition)
+    if !inner.is(definition) {
+        check_finite_at(&def, "/definition").py()?;
+    }
+    let def = to_canonical_slope_definition(&def, None).py()?;
     let mut o = public_options(doc_options.as_ref(), options)?;
     if both_directions {
         o.both_directions = Some(true);

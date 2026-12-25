@@ -197,6 +197,16 @@ outline, loads and water within the model, `unitWeightSat` below the water).
 Deprecated: `waterTable.followBoundary` (use `freeWater`, its opposite) and
 `materialBoundaries[].materialName` (use `regionAssignments`).
 
+`analyse`, `fem_summary`, `reliability` and `Slope` do not run `validate`,
+but they refuse a coordinate that is not a finite number (`math.nan`,
+`math.inf`) before anything is computed, with a `cslope.EngineError` that
+names the value by the same path: `The value at
+/waternet/headLines/0/points/2/0 is NaN: it must be a finite number.` This
+holds for the outline, the material boundaries, the region assignments, the
+water lines and the waternet, the loads, the ends of reinforcement and
+piles, the search limits, the custom surfaces and the block search objects,
+also of an earlier stage.
+
 ### Threads, progress and cancelling
 
 Analyses run without holding the GIL. `threads` sets how many threads
