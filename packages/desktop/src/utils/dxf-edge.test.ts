@@ -284,6 +284,26 @@ describe("parseDxf: coordinates that are not finite numbers", () => {
     expect(d.skippedLines).toBe(1);
   });
 
+  // The lens would otherwise become the model.
+  it.each([
+    ["closed by its flag, left with two points", [[0, "LWPOLYLINE"], [8, "Edge"], [70, 1], [10, 0], [20, 0], [10, "x"], [20, 0], [10, 100], [20, "y"], [10, 0], [20, 40]]],
+    ["drawn back to its start, which is lost", [...lw("Edge", false, [[0, 0], [100, 0], [100, 40], [0, 40]]), [10, "x"], [20, 0]]],
+    ["drawn as lines, one of them lost", [...line("Edge", [0, 0], [100, 0]), ...line("Edge", [100, 0], [100, 40]), ...line("Edge", [100, 40], [0, 40]), [0, "LINE"], [8, "Edge"], [10, 0], [20, 40], [11, "x"], [21, 0]]],
+  ])("stops when the outline is lost: %s", (_, outline) => {
+    const lens = lw("Lens", true, [[20, 5], [30, 5], [30, 8], [20, 8]]);
+    expect(() => dxfToGeometry(parseDxf(entities(...outline, ...lens)))).toThrow(
+      'A line on layer "Edge", which may be the model boundary, has coordinates that could not be read.',
+    );
+    expect(() => dxfToGeometry(parseDxf(entities(...outline)))).toThrow(/layer "Edge"/);
+  });
+
+  it("counts a coordinate that leaves the range of numbers in the conversion to meters", () => {
+    const d = parseDxf(withUnits(7, ...frame, ...lw("Layer", false, [[-10, 10], [1e306, 10], [110, 12]])));
+    expect(d.skippedVertices).toBe(1);
+    expect(d.skippedLayers).toEqual(["Layer"]);
+    expect(d.polylines.find((p) => p.layer === "Layer")!.points).toHaveLength(2);
+  });
+
   it("a drawing without such values has none skipped", () => {
     const d = parseDxf(entities(...frame, ...across));
     expect(d.skippedVertices ?? 0).toBe(0);

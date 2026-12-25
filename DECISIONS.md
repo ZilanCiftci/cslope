@@ -52,6 +52,12 @@ Asked for by the maintainer: several providers with a key each, their model list
 
 ## Engine
 
+### 2026-12-25: A coordinate that is not a finite number is refused by the engine; the importers leave the vertex out (issue #285)
+
+The engine refuses a definition with NaN or an infinite number in its geometry before anything is computed, where the engine it was ported from computed on. One check where the definition enters covers the app, Python and WebAssembly. Turned down: a check in Python's `analyse` only. An infinite number that happened to work (a load from −∞ to ∞) is refused too, as `validate` already did. A line load's `angle` and `y` that are not finite still read as left out.
+
+The DXF and DWG imports leave such a vertex or line out and say how many and on which layer, so that one bad point does not stop a whole drawing. They stop when a line that may be the model boundary is no longer closed without them: another closed line, a lens for example, would otherwise become the model.
+
 ### 2026-11-10: Rust is the only engine; no bit identity with the removed TypeScript engine
 
 The engine is optimised as Rust code in its own right. A change must keep the verification checks against the golden values (F within 1e-6) and keep native, WebAssembly and Python bit-identical to each other; it need not reproduce the TypeScript engine's arithmetic. Turned down: keeping TypeScript's operation order everywhere, which blocked restructuring the slice builder and the solvers.

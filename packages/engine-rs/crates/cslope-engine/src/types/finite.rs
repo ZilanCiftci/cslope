@@ -13,7 +13,8 @@
 //! assignments, the water table (a level or points), the water lines by id,
 //! the water before a rapid drawdown, the waternet's head and reference
 //! lines, the loads (position and magnitude), the end points of
-//! reinforcement and piles, the search limits, the custom surfaces (with
+//! reinforcement and piles, the prestress of an anchor (which no other check
+//! reads), the search limits, the custom surfaces (with
 //! their axis), the block search objects, and the same of an earlier stage.
 //!
 //! Left to the checks that read them: the material models
@@ -194,7 +195,13 @@ fn find(def: &SlopeDefinition, pre: &str) -> Option<NonFinite> {
                     fields(
                         &at("reinforcements"),
                         i,
-                        &[("x1", r.x1), ("y1", r.y1), ("x2", r.x2), ("y2", r.y2)],
+                        &[
+                            ("x1", r.x1),
+                            ("y1", r.y1),
+                            ("x2", r.x2),
+                            ("y2", r.y2),
+                            ("prestress", r.prestress.unwrap_or(0.0)),
+                        ],
                     )
                 })
         })

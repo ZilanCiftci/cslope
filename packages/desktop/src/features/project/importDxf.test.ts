@@ -49,7 +49,7 @@ describe("importDxf", () => {
     const s = useAppStore.getState();
     expect(s.materialBoundaries.map((b) => b.coordinates)).toEqual([[[-10, 10], [110, 10]], [[0, 10], [110, 20]]]);
     expect(s.coordinates.flat().every(Number.isFinite)).toBe(true);
-    expect(message).toContain("Skipped 1 vertex whose coordinates could not be read. Check the imported geometry.");
+    expect(message).toContain("Skipped 1 vertex on layer \"layer\" whose coordinates could not be read. Check the imported geometry.");
   });
 
   it("names the vertices and the lines it left out, and says nothing of them otherwise", () => {
@@ -63,7 +63,7 @@ describe("importDxf", () => {
       [0, "ENDSEC"], [0, "EOF"],
     ]);
     expect(importDxf(text, "bad.dxf")).toContain(
-      "Skipped 2 vertices and 1 line whose coordinates could not be read. Check the imported geometry.",
+      "Skipped 2 vertices and 1 line on layers \"layer\", \"b\" whose coordinates could not be read. Check the imported geometry.",
     );
     const clean = importDxf(dxf([[0, "SECTION"], [2, "ENTITIES"], ...outline, [0, "ENDSEC"], [0, "EOF"]]), "clean.dxf");
     expect(clean).not.toContain("Skipped");

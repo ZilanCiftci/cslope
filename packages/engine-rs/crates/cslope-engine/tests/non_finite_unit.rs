@@ -151,6 +151,11 @@ fn kinds() -> Vec<(&'static str, Put)> {
         field_kind!(reinforcements, "y1", y1),
         field_kind!(reinforcements, "x2", x2),
         field_kind!(reinforcements, "y2", y2),
+        ("reinforcements prestress", |d, v| {
+            let (i, r) = last(&mut d.reinforcements)?;
+            r.prestress = Some(v);
+            Some(format!("/reinforcements/{i}/prestress"))
+        }),
         field_kind!(piles, "x1", x1),
         field_kind!(piles, "y1", y1),
         field_kind!(piles, "x2", x2),

@@ -50,7 +50,9 @@ export function importDrawing(drawing: DxfDrawing, name: string): string {
     count(drawing.skippedLines ?? 0, "line", "lines"),
   ].filter((part) => part !== "");
   if (unreadable.length > 0) {
-    message += ` Skipped ${unreadable.join(" and ")} whose coordinates could not be read. Check the imported geometry.`;
+    const layers = drawing.skippedLayers ?? [];
+    const on = layers.length > 0 ? ` on layer${layers.length === 1 ? "" : "s"} ${layers.map((l) => `"${l}"`).join(", ")}` : "";
+    message += ` Skipped ${unreadable.join(" and ")}${on} whose coordinates could not be read. Check the imported geometry.`;
   }
   const skipped = Object.entries(drawing.skipped);
   if (skipped.length > 0) {

@@ -86,7 +86,7 @@ describe("importDwg", () => {
     const s = useAppStore.getState();
     expect(s.coordinates).toEqual([[0, -20], [0, -10], [20, -10], [40, 0], [60, 0], [60, -20]]);
     expect(s.materialBoundaries.map((b) => b.coordinates)).toEqual([[[0, -14], [60, -12]]]);
-    expect(message).toContain("Skipped 2 vertices and 1 line whose coordinates could not be read. Check the imported geometry.");
+    expect(message).toContain("Skipped 2 vertices and 1 line on layers \"outline\", \"layer\", \"other\" whose coordinates could not be read. Check the imported geometry.");
   });
 
   it("rejects a file that is not a DWG drawing, with the reason", async () => {
