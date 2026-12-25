@@ -8,6 +8,7 @@ use cslope_engine::api::ctx::{
     SearchPhase, Serial, SliceRetention,
 };
 use cslope_engine::error::{ErrorKind, Result as EngineResult};
+use cslope_engine::model::geometry_ops::jts::cancel::with_check;
 use cslope_engine::model::slope::{SearchPlane, Slope};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -15,10 +16,12 @@ use pyo3::types::PyDict;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ops::ControlFlow;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 /// A Python value read as an engine type (the JSON shape of the TypeScript
 /// engine: dicts with camelCase keys, lists, numbers, strings).
@@ -211,6 +214,50 @@ impl RunArgs {
     }
 }
 
+/// The least time between two looks for a signal from inside a division
+/// into regions. The division asks every 1024 steps (from a tenth of a
+/// millisecond to some ten apart); a look takes the GIL, which another
+/// Python thread may hold for milliseconds.
+const SIGNAL_CHECK_INTERVAL: Duration = Duration::from_millis(50);
+
+/// A stop check for the division into regions (`jts::cancel`): it runs
+/// Python's pending signal handlers, at most once in
+/// `SIGNAL_CHECK_INTERVAL`, and when one raises (Ctrl-C: KeyboardInterrupt)
+/// gives the exception to `raised` and stops the division. It is asked on
+/// the thread that divides; Python handles signals on its main thread
+/// only, so elsewhere it finds none.
+fn signal_check(raised: impl Fn(PyErr) + 'static) -> Rc<dyn Fn() -> bool> {
+    let last = Cell::new(Instant::now());
+    Rc::new(move || {
+        if last.get().elapsed() < SIGNAL_CHECK_INTERVAL {
+            return false;
+        }
+        last.set(Instant::now());
+        match Python::attach(|py| py.check_signals()) {
+            Ok(()) => false,
+            Err(e) => {
+                raised(e);
+                true
+            }
+        }
+    })
+}
+
+/// Runs `f` on this thread so that Ctrl-C stops a division into regions
+/// under it (hundreds of mutually crossing boundaries take seconds to
+/// minutes, issue #277): the KeyboardInterrupt is the error, whatever `f`
+/// made of the stopped division.
+pub fn interruptible<T>(f: impl FnOnce() -> T) -> PyResult<T> {
+    let interrupt: Rc<RefCell<Option<PyErr>>> = Rc::new(RefCell::new(None));
+    let slot = interrupt.clone();
+    let check = signal_check(move |e| *slot.borrow_mut() = Some(e));
+    let out = with_check(check, f);
+    match interrupt.take() {
+        Some(e) => Err(e),
+        None => Ok(out),
+    }
+}
+
 /// Runs `f` with the GIL released and a run context of `args`.
 ///
 /// Every progress event takes the GIL briefly: it checks for signals (a
@@ -218,6 +265,12 @@ impl RunArgs {
 /// callback, if any, with the event as a dict; a callback that returns
 /// `False` cancels the run (`AnalysisCancelled`), one that raises cancels it
 /// and its exception is raised again.
+///
+/// A division into regions on this thread (the model is built on it, before
+/// the first progress event) looks for signals too, and a
+/// `KeyboardInterrupt` there ends the run in the same way. A slope built on
+/// a thread of the pool (the samples of a reliability analysis) is divided
+/// without the check, as before.
 pub fn run<T, F>(py: Python<'_>, args: RunArgs, f: F) -> PyResult<T>
 where
     T: Send,
@@ -229,10 +282,18 @@ where
         threads,
         retention,
     } = args;
-    let (outcome, pending) = py.detach(move || {
+    let (outcome, pending, interrupt) = py.detach(move || {
         let token = cancel.unwrap_or_default();
         let clock = NativeClock::new();
         let pending: RefCell<Option<PyErr>> = RefCell::new(None);
+        let interrupt: Rc<RefCell<Option<PyErr>>> = Rc::new(RefCell::new(None));
+        let check = {
+            let (slot, token) = (interrupt.clone(), token.clone());
+            signal_check(move |e| {
+                token.cancel();
+                *slot.borrow_mut() = Some(e);
+            })
+        };
         let mut hook = |event: ProgressEvent| -> ControlFlow<()> {
             Python::attach(|py| {
                 if let Err(e) = py.check_signals() {
@@ -274,10 +335,15 @@ where
                 evaluator,
                 retention,
             };
-            f(&mut ctx)
+            with_check(check, || f(&mut ctx))
         };
-        (outcome, pending.into_inner())
+        (outcome, pending.into_inner(), interrupt.take())
     });
+    // (a division stopped by a signal: the signal's exception, whatever the
+    // run made of the stopped division)
+    if let Some(e) = interrupt {
+        return Err(e);
+    }
     match outcome {
         Ok(v) => Ok(v),
         // (a run that stopped for a callback's exception or a signal raises it)

@@ -7,8 +7,10 @@
 //! below. The committed WebAssembly engine's results were made with it, so
 //! this file is that port,
 //! unchanged apart from spelling the hexadecimal float constants as bits,
-//! `fma` as `libm::fma` and `max`/`min` of the two non-negative, non-NaN
-//! operands as comparisons.
+//! `fma` as `libm::fma`, `max`/`min` of the two non-negative, non-NaN
+//! operands as comparisons, and the two differences of squares of the exact
+//! path as wrapping subtractions (what a release build computes; a build
+//! with overflow checks panicked there, issue #276).
 //!
 //! Source: rust-lang/compiler-builtins, `libm/src/math/hypot.rs`
 //! (origin: core-math/src/binary64/hypot/hypot.c, Copyright (c) 2022
@@ -179,7 +181,8 @@ fn as_hypot_hard(x: f64, y: f64) -> f64 {
         rm += 1 + (rm >= (1u64 << 53)) as u64;
         let tm: u64 = rm << k;
         let rm2: u64 = tm.wrapping_mul(tm);
-        d = m2 as i64 - rm2 as i64;
+        // (wrapping: the two squares are taken modulo 2^64, issue #276)
+        d = (m2 as i64).wrapping_sub(rm2 as i64);
 
         if d <= 0 {
             break;
@@ -190,7 +193,7 @@ fn as_hypot_hard(x: f64, y: f64) -> f64 {
         // exact
     } else if op == om {
         let tm: u64 = (rm << k) - (1 << (k - (rm <= (1u64 << 53)) as i32));
-        d = m2 as i64 - (tm.wrapping_mul(tm)) as i64;
+        d = (m2 as i64).wrapping_sub(tm.wrapping_mul(tm) as i64);
 
         if d == 0 {
             rm -= rm & 1;

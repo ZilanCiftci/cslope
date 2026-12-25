@@ -588,6 +588,15 @@ impl LineIntersector {
         self.result = self.compute_intersect(p1, p2, p3, p4);
     }
 
+    /// The state `compute_intersection` leaves for two segments that do
+    /// not intersect, for a caller that already knows they do not (the
+    /// intersection points of an earlier call stay, as they do there).
+    pub fn set_no_intersection(&mut self, p1: &Coord, p2: &Coord, p3: &Coord, p4: &Coord) {
+        self.input = [[*p1, *p2], [*p3, *p4]];
+        self.is_proper = false;
+        self.result = NO_INTERSECTION;
+    }
+
     /// `isInteriorIntersection()`: an intersection point that is not an
     /// endpoint of both input segments.
     pub fn is_interior_intersection(&self) -> bool {

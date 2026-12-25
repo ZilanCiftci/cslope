@@ -2,7 +2,7 @@
 //! scripting below the one-call `analyse` (ARCHITECTURE.md §4).
 
 use crate::errors::IntoPyResult;
-use crate::run::{from_py, run, to_py, PyCancelToken, RunArgs};
+use crate::run::{from_py, interruptible, run, to_py, PyCancelToken, RunArgs};
 use cslope_engine::api::ctx::SliceRetention;
 use cslope_engine::api::run_analysis::{analysis_result, display_points};
 use cslope_engine::fem::analysis::{analyze_fem, FemAnalysisOptions};
@@ -67,7 +67,7 @@ impl PySlope {
     fn new(definition: &Bound<'_, PyAny>) -> PyResult<Self> {
         let def: SlopeDefinition = from_py(definition, "slope definition")?;
         let canonical = to_canonical_slope_definition(&def, None).py()?;
-        let slope = build_slope(&canonical).py()?;
+        let slope = interruptible(|| build_slope(&canonical))?.py()?;
         Ok(PySlope {
             slope,
             canonical,

@@ -19,8 +19,8 @@
 //! and that is reproduced with the same chains and recursion.
 
 use super::algorithm::{
-    env_intersects_seg, js_max, js_min, js_round, octant, Coord, Envelope, JtsError, JtsResult,
-    LineIntersector, PrecisionModel,
+    env_intersects_seg, js_max, js_min, js_round, octant, orientation_index, Coord, Envelope,
+    JtsError, JtsResult, LineIntersector, PrecisionModel,
 };
 use super::envelope_index::{has_nan, EnvelopeIndex};
 use std::cmp::Ordering;
@@ -376,6 +376,38 @@ impl HotPixel {
         self.intersects_tolerance_square(li, p0, p1)
     }
 
+    /// The intersection of the segment with the side of the pixel from
+    /// corner `e` to the next one, left in `li`.
+    ///
+    /// The line intersector asks on which side of the segment each end of
+    /// the pixel's side lies, so the four sides asked for each of the four
+    /// corners twice. Here each corner is asked once and its side kept in
+    /// `sides`. When both corners of a pixel side are strictly on one side
+    /// of the segment, the intersector answers "no intersection" (from its
+    /// envelope test or from these two orientations, which are the same
+    /// numbers), so the call is left out and that answer is set. In every
+    /// other case the intersector is called as before. Most segments a
+    /// long line is tested against pass the pixel at a distance, with all
+    /// four corners on one side (issue #277).
+    fn side_intersection(
+        &self,
+        li: &mut LineIntersector,
+        p0: &Coord,
+        p1: &Coord,
+        e: usize,
+        sides: &mut [Option<i32>; 4],
+    ) {
+        let next = (e + 1) % 4;
+        let mut side =
+            |k: usize| *sides[k].get_or_insert_with(|| orientation_index(p0, p1, &self.corner[k]));
+        let (a, b) = (side(e), side(next));
+        if (a > 0 && b > 0) || (a < 0 && b < 0) {
+            li.set_no_intersection(p0, p1, &self.corner[e], &self.corner[next]);
+        } else {
+            li.compute_intersection(p0, p1, &self.corner[e], &self.corner[next]);
+        }
+    }
+
     fn intersects_tolerance_square(
         &self,
         li: &mut LineIntersector,
@@ -384,25 +416,26 @@ impl HotPixel {
     ) -> bool {
         let mut intersects_left = false;
         let mut intersects_bottom = false;
-        li.compute_intersection(p0, p1, &self.corner[0], &self.corner[1]);
+        let mut sides: [Option<i32>; 4] = [None; 4];
+        self.side_intersection(li, p0, p1, 0, &mut sides);
         if li.is_proper() {
             return true;
         }
-        li.compute_intersection(p0, p1, &self.corner[1], &self.corner[2]);
+        self.side_intersection(li, p0, p1, 1, &mut sides);
         if li.is_proper() {
             return true;
         }
         if li.has_intersection() {
             intersects_left = true;
         }
-        li.compute_intersection(p0, p1, &self.corner[2], &self.corner[3]);
+        self.side_intersection(li, p0, p1, 2, &mut sides);
         if li.is_proper() {
             return true;
         }
         if li.has_intersection() {
             intersects_bottom = true;
         }
-        li.compute_intersection(p0, p1, &self.corner[3], &self.corner[0]);
+        self.side_intersection(li, p0, p1, 3, &mut sides);
         if li.is_proper() {
             return true;
         }
@@ -638,4 +671,269 @@ pub fn snap_round_node(lines: &[Vec<Coord>], scale: f64) -> JtsResult<Vec<Vec<Co
         s.split(&mut out);
     }
     Ok(out.into_iter().filter(|l| l.len() >= 2).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::algorithm::COLLINEAR_INTERSECTION;
+    use super::*;
+
+    /// `HotPixel.intersects` as it was before issue #277: every side of
+    /// the pixel through the line intersector.
+    fn intersects_reference(
+        hp: &HotPixel,
+        li: &mut LineIntersector,
+        p0: &Coord,
+        p1: &Coord,
+    ) -> bool {
+        let (p0, p1) = if hp.scale == 1.0 {
+            (*p0, *p1)
+        } else {
+            (
+                Coord::new(js_round(p0.x * hp.scale), js_round(p0.y * hp.scale)),
+                Coord::new(js_round(p1.x * hp.scale), js_round(p1.y * hp.scale)),
+            )
+        };
+        let (p0, p1) = (&p0, &p1);
+        let seg_minx = js_min(p0.x, p1.x);
+        let seg_maxx = js_max(p0.x, p1.x);
+        let seg_miny = js_min(p0.y, p1.y);
+        let seg_maxy = js_max(p0.y, p1.y);
+        let outside =
+            hp.maxx < seg_minx || hp.minx > seg_maxx || hp.maxy < seg_miny || hp.miny > seg_maxy;
+        if outside {
+            return false;
+        }
+        let mut intersects_left = false;
+        let mut intersects_bottom = false;
+        li.compute_intersection(p0, p1, &hp.corner[0], &hp.corner[1]);
+        if li.is_proper() {
+            return true;
+        }
+        li.compute_intersection(p0, p1, &hp.corner[1], &hp.corner[2]);
+        if li.is_proper() {
+            return true;
+        }
+        if li.has_intersection() {
+            intersects_left = true;
+        }
+        li.compute_intersection(p0, p1, &hp.corner[2], &hp.corner[3]);
+        if li.is_proper() {
+            return true;
+        }
+        if li.has_intersection() {
+            intersects_bottom = true;
+        }
+        li.compute_intersection(p0, p1, &hp.corner[3], &hp.corner[0]);
+        if li.is_proper() {
+            return true;
+        }
+        if intersects_left && intersects_bottom {
+            return true;
+        }
+        if *p0 == hp.pt {
+            return true;
+        }
+        if *p1 == hp.pt {
+            return true;
+        }
+        false
+    }
+
+    /// Everything the intersector holds, as bits (NaN included).
+    fn state(li: &LineIntersector) -> [u64; 14] {
+        let c = |p: &Coord| [p.x.to_bits(), p.y.to_bits()];
+        let mut out = [0u64; 14];
+        out[0] = li.result as u64;
+        out[1] = li.is_proper() as u64;
+        let points = [
+            li.int_pt[0],
+            li.int_pt[1],
+            li.input[0][0],
+            li.input[0][1],
+            li.input[1][0],
+            li.input[1][1],
+        ];
+        for (k, p) in points.iter().enumerate() {
+            let [x, y] = c(p);
+            out[2 + 2 * k] = x;
+            out[3 + 2 * k] = y;
+        }
+        out
+    }
+
+    /// The pixel test with each corner's side asked once gives the answer
+    /// of the test through four intersector calls, and leaves the
+    /// intersector in the same state, over 400 000 segments: at random,
+    /// on the pixel's own grid (along its sides, through and ending on its
+    /// corners and centre), of no length, a hair off a corner, far away,
+    /// with NaN and infinite coordinates, and with pixels that collapse
+    /// (coordinates too large for a half) or are not on a grid (scale 1).
+    #[test]
+    fn the_pixel_test_is_the_one_through_four_intersector_calls() {
+        let mut seed = 277u64;
+        let mut next = move || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((seed >> 11) as f64) / ((1u64 << 53) as f64)
+        };
+        let special = [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            0.0,
+            -0.0,
+            5e-324,
+            -5e-324,
+            1e-300,
+            1e300,
+            -1e300,
+            f64::MAX,
+            9007199254740992.0,
+            4503599627370496.5,
+        ];
+        let scales = [1.0, 1e7, 2.0, 0.5, 1.0, 1e7, 3.0, 1e-3];
+        let mut li_new = LineIntersector::new(Some(PrecisionModel::fixed(1e7)));
+        let mut li_old = li_new.clone();
+        let (mut cases, mut hits, mut reached, mut along) = (0u32, 0u32, 0u32, 0u32);
+        for k in 0..40_000usize {
+            let scale = scales[k % scales.len()];
+            // the pixel's point, in scaled units: whole, or anything for
+            // scale 1 (there it is not rounded)
+            let (cx, cy) = match (k / 8) % 6 {
+                0 => (0.0, 0.0),
+                1 => (
+                    (next() * 200.0 - 100.0).floor(),
+                    (next() * 200.0 - 100.0).floor(),
+                ),
+                2 => (next() * 200.0 - 100.0, next() * 200.0 - 100.0),
+                3 => ((next() * 2e9).floor(), -(next() * 2e9).floor()),
+                4 => (9007199254740992.0 * (1.0 + (next() * 4.0).floor()), 3.0),
+                _ => (
+                    special[(next() * special.len() as f64) as usize],
+                    (next() * 10.0).floor(),
+                ),
+            };
+            let hp = HotPixel::new(Coord::new(cx / scale, cy / scale), scale);
+            // (the scaled point the pixel got: the segments are placed
+            // about it)
+            let (px, py) = (hp.pt.x, hp.pt.y);
+            for family in 0..10usize {
+                let half = |r: f64| (r * 9.0).floor() / 2.0 - 2.0;
+                let (a, b): ([f64; 2], [f64; 2]) = match family {
+                    // anywhere within a few pixels
+                    0 => (
+                        [px + next() * 6.0 - 3.0, py + next() * 6.0 - 3.0],
+                        [px + next() * 6.0 - 3.0, py + next() * 6.0 - 3.0],
+                    ),
+                    // on the grid of halves: along the sides, through and
+                    // on the corners and the centre
+                    1 | 2 => (
+                        [px + half(next()), py + half(next())],
+                        [px + half(next()), py + half(next())],
+                    ),
+                    // no length
+                    3 => {
+                        let p = if next() < 0.5 {
+                            [px + half(next()), py + half(next())]
+                        } else {
+                            [px + next() * 2.0 - 1.0, py + next() * 2.0 - 1.0]
+                        };
+                        (p, p)
+                    }
+                    // through a corner or a hair beside it
+                    4 | 5 => {
+                        let c = hp.corner[(next() * 4.0) as usize];
+                        let hair = |v: f64, r: f64| {
+                            if r < 0.25 {
+                                f64::from_bits(v.to_bits().wrapping_add(1))
+                            } else if r < 0.5 {
+                                f64::from_bits(v.to_bits().wrapping_sub(1))
+                            } else {
+                                v
+                            }
+                        };
+                        let (dx, dy) = (next() * 8.0 - 4.0, next() * 8.0 - 4.0);
+                        let (t0, t1) = if family == 4 {
+                            (next() * 3.0, next() * 3.0)
+                        } else {
+                            ((next() * 4.0).floor(), (next() * 4.0).floor())
+                        };
+                        (
+                            [hair(c.x - t0 * dx, next()), hair(c.y - t0 * dy, next())],
+                            [hair(c.x + t1 * dx, next()), hair(c.y + t1 * dy, next())],
+                        )
+                    }
+                    // a long line passing at a distance, or not
+                    6 | 7 => {
+                        let off = if family == 6 {
+                            next() * 2000.0 - 1000.0
+                        } else {
+                            next() * 4.0 - 2.0
+                        };
+                        let slope = next() * 2.0 - 1.0;
+                        (
+                            [px - 1e6, py + off - 1e6 * slope],
+                            [px + 1e6 * next(), py + off + 1e6 * slope * next()],
+                        )
+                    }
+                    // one special coordinate
+                    8 => {
+                        let mut v = [
+                            px + half(next()),
+                            py + half(next()),
+                            px + next() * 4.0 - 2.0,
+                            py + next() * 4.0 - 2.0,
+                        ];
+                        v[(next() * 4.0) as usize] =
+                            special[(next() * special.len() as f64) as usize];
+                        ([v[0], v[1]], [v[2], v[3]])
+                    }
+                    // an end on the pixel's point or on a corner
+                    _ => {
+                        let c = if next() < 0.5 {
+                            hp.pt
+                        } else {
+                            hp.corner[(next() * 4.0) as usize]
+                        };
+                        let other = [px + next() * 6.0 - 3.0, py + next() * 6.0 - 3.0];
+                        if next() < 0.5 {
+                            ([c.x, c.y], other)
+                        } else {
+                            (other, [c.x, c.y])
+                        }
+                    }
+                };
+                // back to model units (for scale 1, 2 and 0.5 exactly)
+                let p0 = Coord::new(a[0] / scale, a[1] / scale);
+                let p1 = Coord::new(b[0] / scale, b[1] / scale);
+                let before = state(&li_new);
+                let new = hp.intersects(&mut li_new, &p0, &p1);
+                let old = intersects_reference(&hp, &mut li_old, &p0, &p1);
+                assert_eq!(
+                    new, old,
+                    "pixel {:?} scale {scale}, {p0:?} to {p1:?}",
+                    hp.pt
+                );
+                assert_eq!(
+                    state(&li_new),
+                    state(&li_old),
+                    "pixel {:?} scale {scale}, {p0:?} to {p1:?}",
+                    hp.pt
+                );
+                cases += 1;
+                hits += new as u32;
+                reached += (state(&li_new) != before) as u32;
+                along +=
+                    (state(&li_new) != before && li_new.result == COLLINEAR_INTERSECTION) as u32;
+            }
+        }
+        // the cases are of the kinds meant: through the pixel and not,
+        // most past the envelope test, many along a side of the pixel
+        assert_eq!(cases, 400_000);
+        assert!(hits > 100_000 && cases - hits > 100_000, "{hits}");
+        assert!(reached > 200_000, "{reached}");
+        assert!(along > 20_000, "{along}");
+    }
 }

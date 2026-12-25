@@ -14,7 +14,7 @@ mod sheet;
 mod slope;
 
 use crate::errors::IntoPyResult;
-use crate::run::{from_py, run, to_py, PyCancelToken, RunArgs};
+use crate::run::{from_py, interruptible, run, to_py, PyCancelToken, RunArgs};
 use cslope_engine::api::run_analysis::run_analysis;
 use cslope_engine::api::summary::summarize_result;
 use cslope_engine::fem::summary::{run_fem_summary, run_fem_summary_with_bounds};
@@ -192,7 +192,9 @@ fn validate<'py>(
         Some(o) if !o.is_none() => Some(from_py(o, "analysis options")?),
         _ => None,
     };
-    to_py(py, &validate_definition::validate(&v, o.as_ref()))
+    // (the validation divides the model into regions: Ctrl-C stops it)
+    let issues = interruptible(|| validate_definition::validate(&v, o.as_ref()))?;
+    to_py(py, &issues)
 }
 
 /// What a result means (``summarize_result``): F and whether it is a
@@ -356,7 +358,7 @@ fn assign_unassigned_regions<'py>(
     definition: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let mut def = self::definition(definition)?;
-    cslope_project::assign_unassigned_regions(&mut def);
+    interruptible(|| cslope_project::assign_unassigned_regions(&mut def))?;
     to_py(py, &def)
 }
 
