@@ -1069,12 +1069,6 @@ pub fn slope_set_material_boundaries(handle: u32, lines: JsValue) -> JsResult<()
 }
 
 #[wasm_bindgen]
-pub fn slope_set_material_boundary(handle: u32, coordinates: JsValue) -> JsResult<bool> {
-    let c = pts(coordinates, "coordinates")?;
-    with_slope_mut(handle, |s| s.set_material_boundary(&c))?.js()
-}
-
-#[wasm_bindgen]
 pub fn slope_set_water_table(handle: u32, options: JsValue) -> JsResult<()> {
     let o: WaterTableInput = from_js(options, "water table")?;
     with_slope_mut(handle, |s| s.set_water_table(&o))?.js()

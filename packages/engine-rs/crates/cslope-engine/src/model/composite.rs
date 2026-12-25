@@ -145,7 +145,7 @@ pub fn composite_floor(
         }
     }
     let mut xs = unique_numbers(xs_set);
-    js::array::sort_by(&mut xs, |a, b| a - b);
+    js::array::sort_by_number(&mut xs, |&a| a);
 
     let mut pts: Vec<Pt> = Vec::new();
     let mut bare: Vec<[f64; 2]> = Vec::new();

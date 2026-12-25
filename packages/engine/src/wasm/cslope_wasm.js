@@ -2603,19 +2603,6 @@ export function slope_set_material_boundaries(handle, lines) {
 }
 
 /**
- * @param {number} handle
- * @param {any} coordinates
- * @returns {boolean}
- */
-export function slope_set_material_boundary(handle, coordinates) {
-    const ret = wasm.slope_set_material_boundary(handle, coordinates);
-    if (ret[2]) {
-        throw takeFromExternrefTable0(ret[1]);
-    }
-    return ret[0] !== 0;
-}
-
-/**
  * Gives table entry `index` the key of the JavaScript object made for it.
  * @param {number} handle
  * @param {number} index
@@ -2811,38 +2798,6 @@ export function solve_slice_normal(w, x_left, e_left, eff_c, tan_phi, cos_a, sin
  */
 export function solved_effective_normals(handle, slices, fos, lff_array) {
     const ret = wasm.solved_effective_normals(handle, slices, fos, lff_array);
-    if (ret[2]) {
-        throw takeFromExternrefTable0(ret[1]);
-    }
-    return takeFromExternrefTable0(ret[0]);
-}
-
-/**
- * @param {Float64Array | number[]} px
- * @param {Float64Array | number[]} py
- * @param {Float64Array | number[]} lx
- * @param {Float64Array | number[]} ly
- * @returns {any}
- */
-export function split_polygon_by_polyline(px, py, lx, ly) {
-    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
-    try {
-        ptr0 = passArrayF64ToWasm0(px, wasm.__wbindgen_malloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passArrayF64ToWasm0(py, wasm.__wbindgen_malloc);
-        len1 = WASM_VECTOR_LEN;
-        ptr2 = passArrayF64ToWasm0(lx, wasm.__wbindgen_malloc);
-        len2 = WASM_VECTOR_LEN;
-        ptr3 = passArrayF64ToWasm0(ly, wasm.__wbindgen_malloc);
-        len3 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 8, 8); }
-        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 8, 8); }
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 8, 8); }
-        throw e;
-    }
-    const ret = wasm.split_polygon_by_polyline(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }

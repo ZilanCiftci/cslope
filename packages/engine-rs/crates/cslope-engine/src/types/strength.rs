@@ -770,7 +770,7 @@ pub fn interpolate_function(points: &[[f64; 2]], x: f64) -> f64 {
         points
     } else {
         let mut copy = points.to_vec();
-        js::array::sort_by(&mut copy, |a, b| a[0] - b[0]);
+        js::array::sort_by_number(&mut copy, |a| a[0]);
         sorted_copy = copy;
         &sorted_copy
     };

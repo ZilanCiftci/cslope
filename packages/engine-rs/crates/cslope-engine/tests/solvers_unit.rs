@@ -320,7 +320,7 @@ fn analyses_layered_slope_with_bishop() {
     let clay = s.insert_material(mat("Clay", 20.0, 25.0, 10.0));
     let sand = s.insert_material(mat("Sand", 19.0, 32.0, 0.0));
     s.set_external_boundary(&SLOPE_COORDS).unwrap();
-    s.set_material_boundary(&[[0.0, -5.0], [50.0, -5.0]])
+    s.set_material_boundaries(&[vec![[0.0, -5.0], [50.0, -5.0]]])
         .unwrap();
     s.assign_material([25.0, -3.0], clay).unwrap();
     s.assign_material([25.0, -12.0], sand).unwrap();

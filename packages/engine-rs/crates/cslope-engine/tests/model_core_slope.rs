@@ -96,28 +96,23 @@ fn uses_a_placeholder_material_without_add_material_add_material_ignores_duplica
 }
 
 #[test]
-fn material_boundaries_need_the_external_boundary_and_two_points() {
+fn material_boundaries_need_the_external_boundary() {
     assert!(
         err(Slope::new().set_material_boundaries(&[vec![[0.0, 0.0], [1.0, 0.0]]]))
             .contains("External boundary must be set")
     );
-    assert!(
-        err(model().set_material_boundary(&[[0.0, 0.0]])).contains("at least 2 coordinate points")
-    );
-    assert!(err(model().set_material_boundary(&[])).contains("at least 2"));
 }
 
 #[test]
-fn set_material_boundary_reports_whether_it_split_anything() {
+fn a_material_boundary_outside_the_model_splits_nothing() {
+    let across = vec![[0.0, 2.0], [40.0, -2.0]];
+    let outside = vec![[0.0, 50.0], [40.0, 50.0]];
     let mut s = model();
-    assert!(s
-        .set_material_boundary(&[[0.0, 2.0], [40.0, -2.0]])
-        .unwrap());
+    s.set_material_boundaries(std::slice::from_ref(&across))
+        .unwrap();
     assert_eq!(s.material_geometries().len(), 2);
-    // Entirely outside the model.
-    assert!(!s
-        .set_material_boundary(&[[0.0, 50.0], [40.0, 50.0]])
-        .unwrap());
+    s.set_material_boundaries(&[across, outside]).unwrap();
+    assert_eq!(s.material_geometries().len(), 2);
     assert!(!s.split_failed());
 }
 

@@ -1452,7 +1452,7 @@ impl SrmSearch {
             .iter()
             .filter(|t| t.converged && t.start_f > 0.0)
             .collect();
-        js::array::sort_by(&mut sorted, |a, b| a.f - b.f);
+        js::array::sort_by_number(&mut sorted, |a| a.f);
         let conv: Vec<&SrmTrial> = (0..sorted.len())
             .filter(|&k| k == 0 || sorted[k].f > sorted[k - 1].f)
             .map(|k| sorted[k])

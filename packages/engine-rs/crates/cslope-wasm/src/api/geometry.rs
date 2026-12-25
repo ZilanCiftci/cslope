@@ -37,16 +37,6 @@ pub fn get_surface_line(px: &[f64], py: &[f64]) -> JsResult<JsValue> {
 }
 
 #[wasm_bindgen]
-pub fn split_polygon_by_polyline(
-    px: &[f64],
-    py: &[f64],
-    lx: &[f64],
-    ly: &[f64],
-) -> JsResult<JsValue> {
-    to_js(&g::split_polygon_by_polyline(px, py, lx, ly).js()?)
-}
-
-#[wasm_bindgen]
 pub fn polygonize_regions(px: &[f64], py: &[f64], lines_js: JsValue) -> JsResult<JsValue> {
     to_js(&g::polygonize_regions(px, py, &lines(lines_js)?).js()?)
 }

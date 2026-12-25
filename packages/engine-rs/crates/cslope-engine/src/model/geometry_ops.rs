@@ -3,7 +3,7 @@
 //! Geometry operations for slope analysis.
 //!
 //! The TypeScript file uses jsts (the JavaScript port of the JTS Topology
-//! Suite) to split polygons and to cut the slope into regions. jsts is
+//! Suite) to cut the slope into regions. jsts is
 //! replaced by `jts`, a self-contained port of exactly the jsts 2.12.1 code
 //! paths used here (snap-rounding noding, the overlay union of linework,
 //! the polygonizer, interior points and point location), with the same
@@ -20,20 +20,6 @@ use serde::{Deserialize, Serialize};
 
 /// A point `[x, y]`.
 pub type Pt = [f64; 2];
-
-/// A polygon piece as x and y arrays.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PolygonXY {
-    pub px: Vec<f64>,
-    pub py: Vec<f64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SplitPolygonResult {
-    pub pieces: Vec<PolygonXY>,
-    pub split_failed: bool,
-}
 
 /// A polyline as x and y arrays.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -322,7 +308,7 @@ pub fn clip_line_to_surface(wx: &[f64], wy: &[f64], sx: &[f64], sy: &[f64]) -> O
         .chain([lo, hi])
         .filter(|&x| x >= lo && x <= hi)
         .collect();
-    js::array::sort_by(&mut sorted, |a, b| a - b);
+    js::array::sort_by_number(&mut sorted, |&a| a);
     let breaks: Vec<f64> = (0..sorted.len())
         .filter(|&i| i == 0 || sorted[i] - sorted[i - 1] > 1e-9)
         .map(|i| sorted[i])
@@ -400,17 +386,6 @@ fn average_y_over_x(px: &[f64], py: &[f64]) -> f64 {
     js::array::sum(py.iter().copied()) / py.len() as f64
 }
 
-// ── splitPolygonByPolyline (jsts replaced by `jts`) ───────────────
-
-/// `px.map((x, i) => new Coordinate(x, py[i]))`: one coordinate per x; a
-/// missing y (`py` shorter, `undefined` in TypeScript) is NaN.
-fn coords_of(px: &[f64], py: &[f64]) -> Vec<Coord> {
-    px.iter()
-        .enumerate()
-        .map(|(i, &x)| Coord::new(x, at(py, i)))
-        .collect()
-}
-
 /// `xs[i]`, NaN past the end (TypeScript's `undefined` in arithmetic and
 /// comparisons; unequal x and y arrays must not panic).
 fn at(xs: &[f64], i: usize) -> f64 {
@@ -426,24 +401,13 @@ fn to_coords(ring: &[Pt]) -> Vec<Coord> {
 }
 
 /// `GeometryFactory.createLinearRing` validation (an
-/// `IllegalArgumentException` in jsts): the `LineString` constructor checks
-/// first (one point), then the `LinearRing` (closed, at least 4 points).
+/// `IllegalArgumentException` in jsts) of a ring of at least 4 points: it is
+/// closed.
 fn validate_linear_ring(ring: &[Coord]) -> Result<(), EngineError> {
-    if ring.len() == 1 {
-        return Err(EngineError::new(
-            "Invalid number of points in LineString (found 1 - must be 0 or >= 2)",
-        ));
-    }
-    if !ring.is_empty() && ring[0] != ring[ring.len() - 1] {
+    if ring[0] != ring[ring.len() - 1] {
         return Err(EngineError::new(
             "Points of LinearRing do not form a closed linestring",
         ));
-    }
-    if !ring.is_empty() && ring.len() < 4 {
-        return Err(EngineError::new(format!(
-            "Invalid number of points in LinearRing (found {} - must be 0 or >= 4)",
-            js::num::to_string(ring.len() as f64)
-        )));
     }
     Ok(())
 }
@@ -455,141 +419,6 @@ fn polygon_contains(ring: &[Coord], p: &Option<Coord>) -> bool {
         None => false,
         Some(p) => locate_in_polygon_ring(p, ring) == Location::Interior,
     }
-}
-
-/// Split a polygon into pieces along a polyline.
-///
-/// Algorithm:
-/// 1. Node the polygon boundary with the cutting line (union inserts
-///    intersection vertices into both geometries).
-/// 2. Polygonize the noded edges to rebuild closed polygons.
-/// 3. Filter to keep only polygons whose interior lies inside the original.
-///
-/// Correctly handles concave polygons, multiple crossings, collinear
-/// edges, and shared vertices — all cases that tripped up the hand-rolled
-/// implementation.
-///
-/// `px`, `py`: polygon (closed, first == last); `lx`, `ly`: polyline.
-/// Returns the pieces (closed), or the original if the polyline doesn't
-/// split the polygon.
-pub fn split_polygon_by_polyline(
-    px: &[f64],
-    py: &[f64],
-    lx: &[f64],
-    ly: &[f64],
-) -> Result<Vec<PolygonXY>, EngineError> {
-    Ok(split_polygon_by_polyline_detailed(px, py, lx, ly)?.pieces)
-}
-
-pub fn split_polygon_by_polyline_detailed(
-    px: &[f64],
-    py: &[f64],
-    lx: &[f64],
-    ly: &[f64],
-) -> Result<SplitPolygonResult, EngineError> {
-    // Ensure polygon is closed (each array on its own, as TypeScript; an
-    // empty or short array reads NaN)
-    let mut cpx = px.to_vec();
-    let mut cpy = py.to_vec();
-    if (at(&cpx, 0) - at(&cpx, cpx.len().wrapping_sub(1))).abs() > 1e-12
-        || (at(&cpy, 0) - at(&cpy, cpy.len().wrapping_sub(1))).abs() > 1e-12
-    {
-        cpx.push(at(&cpx, 0));
-        cpy.push(at(&cpy, 0));
-    }
-    let original = |failed: bool| SplitPolygonResult {
-        pieces: vec![PolygonXY {
-            px: cpx.clone(),
-            py: cpy.clone(),
-        }],
-        split_failed: failed,
-    };
-
-    // Build the geometries
-    let polygon = coords_of(&cpx, &cpy);
-    validate_linear_ring(&polygon)?;
-
-    let line = coords_of(lx, ly);
-    if line.len() < 2 {
-        return Ok(original(false));
-    }
-
-    // Quick bail-out if line doesn't touch the polygon (jsts's relate
-    // computation; it throws on a self-crossing outline, outside the try)
-    match jts::relate::polygon_intersects_line(&polygon, &line) {
-        Ok(true) => {}
-        Ok(false) => return Ok(original(false)),
-        Err(e) => return Err(EngineError::new(e.message())),
-    }
-
-    let split = || -> JtsResult<Vec<PolygonXY>> {
-        // Node the polygon boundary with the cutting line
-        let noded = jts::overlay::union_ring_line(&polygon, &line)?;
-
-        // Polygonize the noded edges
-        let (polys, _) = jts::polygonize::polygonize(&noded)?;
-
-        // Filter to polygons inside the original
-        let mut results = Vec::new();
-        for p in &polys {
-            if polygon_contains(&polygon, &jts::interior_point::interior_point(p)?) {
-                let holes: Vec<Vec<Pt>> = p.holes.iter().map(|h| to_xy(h)).collect();
-                // A piece around a closed boundary (lens) has a hole. The engine's
-                // polygons are single rings, so cut the hole in through a bridge;
-                // dropping it made the lens count twice (weight) and gave its
-                // slices the surrounding material.
-                let ring = keyhole_ring(&to_xy(&p.shell), &holes);
-                results.push(PolygonXY {
-                    px: ring.iter().map(|c| c[0]).collect(),
-                    py: ring.iter().map(|c| c[1]).collect(),
-                });
-            }
-        }
-        Ok(results)
-    };
-
-    // If the split fails for any reason, return the original polygon
-    // unsplit, but make the failure explicit for diagnostics.
-    let Ok(mut results) = split() else {
-        return Ok(original(true));
-    };
-
-    if results.is_empty() {
-        return Ok(original(false));
-    }
-
-    // Only accept a clean split: no sliver pieces and the pieces add up
-    // to the original. Re-splitting with a line that runs along an
-    // existing edge produced zero-area and duplicated "phantom" pieces.
-    let xy = |px: &[f64], py: &[f64]| {
-        px.iter()
-            .zip(py.iter())
-            .map(|(&x, &y)| [x, y])
-            .collect::<Vec<Pt>>()
-    };
-    let parent_area = signed_area(&xy(&cpx, &cpy)).abs();
-    let areas: Vec<f64> = results
-        .iter()
-        .map(|r| signed_area(&xy(&r.px, &r.py)).abs())
-        .collect();
-    let eps = 1e-9 * js::math::max(1.0, parent_area);
-    let total = js::array::sum(areas.iter().copied());
-    if results.len() > 1
-        && (areas.iter().any(|&a| a <= eps)
-            || (total - parent_area).abs() > 1e-6 * js::math::max(1.0, parent_area))
-    {
-        return Ok(original(false));
-    }
-
-    // Sort by average y descending so upper (surface-side) pieces come first,
-    // matching the expected order for slope analysis.
-    let avg = |p: &PolygonXY| js::array::sum(p.py.iter().copied()) / p.py.len() as f64;
-    js::array::sort_by(&mut results, |a, b| avg(b) - avg(a));
-
-    Ok(SplitPolygonResult {
-        pieces: results,
-        split_failed: false,
-    })
 }
 
 // ── Helper: Create a GeometryWithMaterial ─────────────────────────
@@ -639,7 +468,7 @@ fn vertical_extents_at(px: &[f64], py: &[f64], x: f64, out: &mut Vec<[f64; 2]>) 
     if ys.len() < 2 {
         return;
     }
-    js::array::sort_by(&mut ys, |a, b| a - b);
+    js::array::sort_by_number(&mut ys, |&a| a);
     let mut k = 0;
     while k + 1 < ys.len() {
         out.push([ys[k], ys[k + 1]]);
@@ -685,7 +514,7 @@ pub fn material_layer_top_at(
     }
     let mut top = top?;
     // Climb through same-material regions stacked directly on top.
-    js::array::sort_by(&mut extents, |a, b| a[0] - b[0]);
+    js::array::sort_by_number(&mut extents, |a| a[0]);
     for &[lo, hi] in &extents {
         if lo <= top + tol(top) && hi > top {
             top = hi;

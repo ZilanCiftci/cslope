@@ -272,7 +272,7 @@ impl BlockSearch {
         let [entry_l, entry_r, exit_l, exit_r] = slope.limits();
         let min_length = js::math::max(slope.min_failure_distance(), 0.0);
         let mut base = gene.points.clone();
-        js::array::sort_by(&mut base, |p, q| p[0] - q[0]);
+        js::array::sort_by_number(&mut base, |p| p[0]);
         for i in 1..base.len() {
             if base[i][0] - base[i - 1][0] < 1e-9 * self.span {
                 return Ok(None);
@@ -339,7 +339,7 @@ impl BlockSearch {
         scale: f64,
     ) -> Result<Gene> {
         let mut sorted = points.clone();
-        js::array::sort_by(&mut sorted, |p, q| p[0] - q[0]);
+        js::array::sort_by_number(&mut sorted, |p| p[0]);
         let first = sorted[0];
         let last = sorted[sorted.len() - 1];
         let active = match slope.block_active_angle() {
@@ -480,9 +480,7 @@ fn best_distinct_indices(planes: &[SearchPlane], count: usize, span: f64) -> Vec
     let mut solved: Vec<usize> = (0..planes.len())
         .filter(|&i| planes[i].fos.is_some_and(f64::is_finite))
         .collect();
-    js::array::sort_by(&mut solved, |&a, &b| {
-        planes[a].fos.unwrap_or(0.0) - planes[b].fos.unwrap_or(0.0)
-    });
+    js::array::sort_by_number(&mut solved, |&i| planes[i].fos.unwrap_or(0.0));
     let mut chosen: Vec<usize> = Vec::new();
     for i in solved {
         if chosen.len() >= count {

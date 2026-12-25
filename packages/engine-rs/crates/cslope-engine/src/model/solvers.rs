@@ -1015,10 +1015,11 @@ fn solve_effective_normals_in(
 }
 
 /// `[...lffArray].sort((a, b) => a[3] - b[3])[0]`: the entry with the
-/// smallest gap (the first of equal ones; V8's sort for NaN gaps).
+/// smallest gap (the first of equal ones). A NaN gap makes the comparator
+/// inconsistent; the order is then that of JavaScript's sort.
 fn smallest_gap(lff: &[[f64; 4]]) -> [f64; 4] {
-    // With finite gaps the comparator is consistent and V8's sort stable:
-    // its first entry is the first of the smallest, found without a copy.
+    // With finite gaps the comparator is consistent and the sort stable: its
+    // first entry is the first of the smallest, found without a copy.
     if lff.iter().all(|e| e[3].is_finite()) {
         let mut best = lff[0];
         for e in &lff[1..] {
@@ -1029,7 +1030,7 @@ fn smallest_gap(lff: &[[f64; 4]]) -> [f64; 4] {
         return best;
     }
     let mut sorted = lff.to_vec();
-    js::array::sort_by(&mut sorted, |a, b| a[3] - b[3]);
+    js::array::insertion_sort_by(&mut sorted, |a, b| a[3] - b[3]);
     sorted[0]
 }
 
@@ -1262,7 +1263,7 @@ pub fn analyse_morgenstern_price_with(
     fs_f = f2;
 
     lff_array.push([lambda2, fs_m, fs_f, (fs_m - fs_f).abs()]);
-    js::array::sort_by(&mut lff_array, |a, b| a[0] - b[0]);
+    js::array::sort_by_number(&mut lff_array, |a| a[0]);
     if mp_pair_meets(fs_m, fs_f, tol) {
         return Ok(mp(
             Some(crossing_fos(&lff_array, lambda2, fs_m, fs_f)),
@@ -1378,7 +1379,7 @@ pub fn analyse_morgenstern_price_with(
                 pushing_f = tf.pushing;
                 resisting_f = tf.resisting;
                 lff_array.push([lambda_new, fs_m, fs_f, (fs_m - fs_f).abs()]);
-                js::array::sort_by(&mut lff_array, |a, b| a[0] - b[0]);
+                js::array::sort_by_number(&mut lff_array, |a| a[0]);
 
                 if mp_pair_meets(fs_m, fs_f, tol) {
                     return Ok(mp(
@@ -1591,9 +1592,7 @@ impl AnalyseSlopeSteps {
 
 /// `planes.sort((a, b) => (a.fos ?? ∞) − (b.fos ?? ∞))`.
 pub fn sort_by_fos(planes: &mut [SearchPlane]) {
-    js::array::sort_by(planes, |a, b| {
-        a.fos.unwrap_or(f64::INFINITY) - b.fos.unwrap_or(f64::INFINITY)
-    });
+    js::array::sort_by_number(planes, |p| p.fos.unwrap_or(f64::INFINITY));
 }
 
 /// `{ ...p, fos: null, slices: null, crack: undefined, converged: true }`.

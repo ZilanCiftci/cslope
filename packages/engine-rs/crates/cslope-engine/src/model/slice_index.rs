@@ -924,7 +924,8 @@ mod tests {
             };
             s.set_material_boundaries(&[layer(-0.3 * h)]).unwrap();
             check(&mut r, &s);
-            s.set_material_boundary(&layer(-0.6 * h)).unwrap();
+            s.set_material_boundaries(&[layer(-0.3 * h), layer(-0.6 * h)])
+                .unwrap();
             check(&mut r, &s);
             check(&mut r, &before);
 

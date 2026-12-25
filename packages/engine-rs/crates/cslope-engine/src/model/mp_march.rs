@@ -419,9 +419,7 @@ pub fn solve_force_f(p: &SliceArrays, lambda: f64, seed: f64) -> Option<ForceRoo
         return None;
     }
     // Normally one root; with several, the one nearest the seed.
-    js::array::sort_by(&mut roots, |x, y| {
-        js::math::log(x / seed).abs() - js::math::log(y / seed).abs()
-    });
+    js::array::sort_by_number(&mut roots, |x| js::math::log(x / seed).abs());
     Some(ForceRoot {
         f: roots[0],
         count: roots.len(),
@@ -767,7 +765,7 @@ pub fn solve_morgenstern_price_fast(
                 .copied()
                 .collect();
             roots.push(nw);
-            js::array::sort_by(&mut roots, |a, b| a.lambda - b.lambda);
+            js::array::sort_by_number(&mut roots, |a| a.lambda);
             let mut chosen = nw;
             for x in &roots {
                 if x.lambda.abs() < chosen.lambda.abs() {

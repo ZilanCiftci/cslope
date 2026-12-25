@@ -281,7 +281,7 @@ pub fn build_envelope(slope: &Slope, r: &Reinforcement) -> ReinforcementEnvelope
             let mut breaks = vec![0.0, start, length];
             breaks.extend(ground_crossings(slope, r, length));
             let mut st = unique_numbers(breaks.into_iter().filter(|&v| v >= 0.0 && v <= length));
-            js::array::sort_by(&mut st, |u, v| u - v);
+            js::array::sort_by_number(&mut st, |&u| u);
             let mut from_end1 = vec![0.0; st.len()];
             for k in 1..st.len() {
                 let mid = (st[k - 1] + st[k]) / 2.0;

@@ -298,9 +298,7 @@ pub fn sgi3d_factor_of_safety(
 
     // F_3D ≥ F_2D: once a surface's F_2D is past the smallest F_3D found, none further is lower
     let mut sorted = planes.clone();
-    js::array::sort_by(&mut sorted, |a, b| {
-        a.fos.unwrap_or(f64::NAN) - b.fos.unwrap_or(f64::NAN)
-    });
+    js::array::sort_by_number(&mut sorted, |p| p.fos.unwrap_or(f64::NAN));
     let mut best: Option<Sgi3dSurface> = None;
     for p in sorted {
         if let Some(b) = &best {

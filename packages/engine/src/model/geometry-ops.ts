@@ -55,30 +55,6 @@ export function getSurfaceLine(px: number[], py: number[]): { x: number[]; y: nu
 }
 
 /**
- * Split a polygon into pieces along a polyline, using JSTS.
- *
- * Algorithm:
- * 1. Node the polygon boundary with the cutting line (union inserts
- *    intersection vertices into both geometries).
- * 2. Polygonize the noded edges to rebuild closed polygons.
- * 3. Filter to keep only polygons whose interior lies inside the original.
- *
- * Correctly handles concave polygons, multiple crossings, collinear
- * edges, and shared vertices — all cases that tripped up the hand-rolled
- * implementation.
- *
- * @param px Polygon x-coordinates (closed, first == last).
- * @param py Polygon y-coordinates (closed, first == last).
- * @param lx Polyline x-coordinates.
- * @param ly Polyline y-coordinates.
- * @returns Array of polygon pieces as {px, py} (closed).
- *          Returns [original] if the polyline doesn't split the polygon.
- */
-export function splitPolygonByPolyline(px: number[], py: number[], lx: number[], ly: number[]): { px: number[]; py: number[] }[] {
-  return wasm().split_polygon_by_polyline(px, py, lx, ly);
-}
-
-/**
  * Cut the slope polygon by all boundary polylines at once and return the
  * faces inside it (with holes for enclosed lenses).
  *

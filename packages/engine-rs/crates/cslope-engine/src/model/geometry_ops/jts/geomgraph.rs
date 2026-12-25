@@ -8,8 +8,7 @@
 //! visits chain pairs is reproduced exactly.
 
 use super::algorithm::{
-    cmp_num, env_intersects_seg, js_max, js_min, quadrant, Coord, Envelope, JtsResult,
-    LineIntersector,
+    env_intersects_seg, js_max, js_min, quadrant, Coord, Envelope, JtsResult, LineIntersector,
 };
 use super::envelope_index::{has_nan, EnvelopeIndex};
 use std::cmp::Ordering;
@@ -49,9 +48,6 @@ pub struct Edge {
     pub ei_list: Vec<EdgeIntersection>,
     /// `MonotoneChainIndexer.getChainStartIndices`, computed on first use.
     start_index: Option<Vec<usize>>,
-    /// `isIsolated()`: no intersection found by a `SegmentIntersector`
-    /// that records them (the relate computation's).
-    pub is_isolated: bool,
 }
 
 impl Edge {
@@ -60,7 +56,6 @@ impl Edge {
             pts,
             ei_list: Vec::new(),
             start_index: None,
-            is_isolated: true,
         }
     }
 
@@ -190,15 +185,10 @@ fn find_chain_end(pts: &[Coord], start: usize) -> JtsResult<usize> {
 pub struct SegmentIntersector {
     pub li: LineIntersector,
     include_proper: bool,
-    record_isolated: bool,
     is_done_when_proper_int: bool,
     pub is_done: bool,
     pub has_intersection: bool,
     pub has_proper: bool,
-    /// A proper intersection not at a boundary node of either geometry.
-    pub has_proper_interior: bool,
-    /// `setBoundaryNodes`: the boundary node coordinates of both graphs.
-    bdy_nodes: Option<[Vec<Coord>; 2]>,
 }
 
 impl SegmentIntersector {
@@ -207,36 +197,10 @@ impl SegmentIntersector {
         SegmentIntersector {
             li,
             include_proper,
-            record_isolated: false,
             is_done_when_proper_int: false,
             is_done: false,
             has_intersection: false,
             has_proper: false,
-            has_proper_interior: false,
-            bdy_nodes: None,
-        }
-    }
-
-    /// `new SegmentIntersector(li, includeProper, true)`: edges with an
-    /// intersection are marked as not isolated.
-    pub fn recording_isolated(li: LineIntersector, include_proper: bool) -> SegmentIntersector {
-        SegmentIntersector {
-            record_isolated: true,
-            ..SegmentIntersector::new(li, include_proper)
-        }
-    }
-
-    pub fn set_boundary_nodes(&mut self, bdy_nodes0: Vec<Coord>, bdy_nodes1: Vec<Coord>) {
-        self.bdy_nodes = Some([bdy_nodes0, bdy_nodes1]);
-    }
-
-    /// `isBoundaryPoint(li, bdyNodes)`.
-    fn is_boundary_point(&self) -> bool {
-        match &self.bdy_nodes {
-            None => false,
-            Some(nodes) => nodes
-                .iter()
-                .any(|list| list.iter().any(|pt| self.li.is_intersection(pt))),
         }
     }
 
@@ -289,10 +253,6 @@ impl SegmentIntersector {
         if !self.li.has_intersection() {
             return Ok(());
         }
-        if self.record_isolated {
-            edges[e0].is_isolated = false;
-            edges[e1].is_isolated = false;
-        }
         if !self.is_trivial_intersection(edges, e0, s0, e1, s1) {
             self.has_intersection = true;
             if self.include_proper || !self.li.is_proper() {
@@ -303,9 +263,6 @@ impl SegmentIntersector {
                 self.has_proper = true;
                 if self.is_done_when_proper_int {
                     self.is_done = true;
-                }
-                if !self.is_boundary_point() {
-                    self.has_proper_interior = true;
                 }
             }
         }
@@ -367,16 +324,11 @@ pub fn sweep_intersections(
     // prepareEvents: a stable sort by x, inserts before deletes. The insert
     // event of a delete is tracked through the permutation.
     let mut order: Vec<usize> = (0..events.len()).collect();
-    crate::js::array::sort_by(&mut order, |&a, &b| {
-        let (ea, eb) = (&events[a], &events[b]);
-        if ea.x < eb.x {
-            return -1.0;
-        }
-        if ea.x > eb.x {
-            return 1.0;
-        }
-        cmp_num(ea.kind.cmp(&eb.kind))
-    });
+    crate::js::array::sort_by_number_then(
+        &mut order,
+        |&i| events[i].x,
+        |&i| usize::from(events[i].kind),
+    );
     for (pos, &ev) in order.iter().enumerate() {
         if events[ev].kind == 2 {
             let ins = events[ev].insert_event;

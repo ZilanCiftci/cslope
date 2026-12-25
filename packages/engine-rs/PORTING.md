@@ -112,7 +112,7 @@ types, data and docs and calls the engine), and the steps below apply to
    ideally bit for bit. Comments that explain the engineering (sources,
    reasons) are carried over. Where JavaScript semantics matter, reproduce
    them: `Math.round` (half up, not half away from zero), `%` on negatives,
-   `Number.EPSILON`, `toFixed`, sort stability (`js::array::sort_by`),
+   `Number.EPSILON`, `toFixed`, sort stability (`js::array::sort_by_number`),
    `NaN` comparisons (`!(a > b)` is not `a <= b`), `||` vs `??` on 0 and
    NaN, `Math.max`/`min` (NaN and -0: `js::math::max`), `x ** 2` is
    `js::math::pow(x, 2.0)` not `x * x`, sums start at +0 (`js::array::sum`,
@@ -387,46 +387,59 @@ porters. Each names where it lives.
   the monotone-chain sweep line (`SimpleMCSweepLineIntersector`, first
   intersection per edge key kept, so visiting order is reproduced);
   `OverlayOp` union of linework with `EdgeNodingValidator` and the
-  `SnapIfNeededOverlayOp` fallback (`SnapOverlayOp`: common bits removed,
-  `GeometrySnapper`), which the region split of two regression tests
-  needs; `MCIndexSnapRounder` (hot pixels in scaled integer coordinates,
-  the chain recursion that decides which segments a hot pixel is tested
-  against; only intersection points are rounded, input vertices never
-  move); `Polygonizer` with `IsValidOp` for rings (including its quirks:
+  `SnapIfNeededOverlayOp` fallback (`SnapOverlayOp`: common bits removed;
+  it has nothing to snap to in a unary union), which the region split of
+  two regression tests needs; `MCIndexSnapRounder` (hot pixels in scaled
+  integer coordinates, the chain recursion that decides which segments a
+  hot pixel is tested against; only intersection points are rounded, input
+  vertices never move); `Polygonizer` with `IsValidOp` for rings (including its quirks:
   the closing-pair test against the last point index, the first
   intersection skipped); `InteriorPointArea`; point location by ray
-  crossing (`polygon.contains(point)` = location interior);
-  `polygon.intersects(line)` as `RelateOp.intersects` (`jts/relate.rs`:
-  `RectangleIntersects` for an axis-aligned rectangle, else the full
-  `RelateComputer` with edge-end stars and their labelling), because its
-  answer on degenerate input is jsts's own: a cutting line of one distinct
-  point meets a polygon only at its first vertex (a rectangle anywhere),
-  and a self-crossing or self-touching outline throws "side location
-  conflict [ (x, y, NaN) ]" outside the try, so
-  `splitPolygonByPolylineDetailed` throws (reachable through
-  `setMaterialBoundary` with an invalid outline). One simplification,
-  argued in the code: the noding validator tests every pair of segments
+  crossing (`polygon.contains(point)` = location interior). The split of a
+  polygon by one line (`splitPolygonByPolyline`, `setMaterialBoundary`) and
+  what only it used (`RelateOp.intersects`, the overlay of a ring with a
+  line, `GeometrySnapper`) were ported too, and removed on 2026-12-25
+  (DECISIONS.md): models are cut by all boundaries at once. One
+  simplification, argued in the code: the noding validator tests every pair of segments
   whose x ranges overlap (a sweep over the segments sorted by least x)
   instead of pairs from different monotone chains (pairs within a chain
   can never fail it); same verdict, cost of the overlapping pairs (40
   lines of 1000 vertices: 99 ms instead of 2.7 s). Differential tests
   compare the public functions and the jsts primitives themselves (union,
   snap-rounded noding, polygonizer) bit for bit.
-- **Sorts are V8's TimSort** (js/array.rs): `js::array::sort_by` ports
-  `Array.prototype.sort` of V8 12.4 (`third_party/v8/builtins/array-sort.tq`,
-  the V8 of the Node and Electron the app ships with): runs, binary
-  insertion to the minimum run length, the merge stack, galloping with the
-  adaptive threshold, a NaN comparison as 0. The comparator is called on
-  the same pairs in the same order as in V8, so an inconsistent comparator
-  (NaN keys, `a - b` of infinities) gives V8's order, and it never panics
-  (std's `sort_by` panics on such comparators since Rust 1.81). The
-  `js-sort` fixtures (Node) check 2020 arrays, 1092 of them with
-  inconsistent comparators.
+- **Sorts are std's stable sort** (js/array.rs; until 2026-12-25 a port of
+  V8's TimSort). A stable sort gives one order only when the comparator is
+  consistent, so std's gives JavaScript's: with keys that are numbers or
+  infinities the order is exactly as before. std's sort may panic on an
+  inconsistent comparator (since Rust 1.81), and `a - b` is that with a NaN.
+  For NaN keys `js::array::sort_by_number` (and `sort_by_number_then`, with
+  a second key) therefore has two ways: fewer than 64 items go through
+  `js::array::insertion_sort_by`, which never panics and makes V8's
+  comparisons up to that length, so the order is as before; 64 or more are
+  sorted by std with the NaN last, which can be another order than
+  JavaScript's. Four lists have a comparator that can be inconsistent:
+  - the λ pairs of Morgenstern-Price by their gap, in `smallest_gap` and in
+    `extrapolate_lambda` (`insertion_sort_by`; the gap of two factors that
+    overflowed is NaN);
+  - the edges at a node of the region split by orientation
+    (`insertion_sort_by`; rounded for nearly collinear edges);
+  - the sweep events of the region split by x (jts/geomgraph.rs,
+    `sort_by_number_then`), for a NaN vertex.
+
+  No analysis of the verification or of the golden files has a NaN key.
+  What does: `nan_coordinates_in_layer_tops_do_not_panic` (the sorts of
+  `vertical_extents_at` and `material_layer_top_at` in geometry_ops.rs) and
+  `a_nan_vertex_beside_a_full_boundary_divides_as_in_javascript` (the sweep),
+  finite coordinates so large (about 1e200) that an intersection overflows
+  (the sweep), and a NaN in a definition that is not validated: a dict given
+  to Python's `analyse` or `Slope`, a DXF or DWG drawing with an unreadable
+  coordinate. The order can decide the result there: the factor of safety
+  of a waternet with a NaN x, or whether a NaN in a boundary makes the
+  division fail.
 - **Accepted divergences in the geometry on malformed input** (no panics,
   covered by fuzzing against TypeScript): (1) NaN coordinates in a polygon
-  or line given to `splitPolygonByPolylineDetailed` /
-  `polygonizeRegions`: jsts keeps nodes and edge ends in red-black tree
-  maps whose `compareTo` calls NaN equal to everything, so which entries
+  or line given to `polygonizeRegions`: jsts keeps nodes and edge ends in
+  red-black tree maps whose `compareTo` calls NaN equal to everything, so which entries
   merge depends on the tree's shape; the port's sorted lists can merge
   others (about 2 % of random NaN cases differ). Infinite coordinates
   agree. (2) x and y arrays of different lengths: TypeScript reads a
@@ -770,10 +783,10 @@ porters. Each names where it lives.
   (`resume(&mut self, &Slope) -> Result<Step<T>>`, `batch()`,
   `Step::{Batch, Done}`); `InParallel` is the lockstep combinator.
   `AnalyseSlopeSteps` has the stages of analyseSlope (first pass, block,
-  refined, local, optimise). `run_steps` evaluates each batch with the
-  `RunCtx`'s evaluator; with progress or cancellation set it evaluates in
-  chunks of 256 surfaces and reports/cancels between chunks, otherwise in
-  one call (results identical either way).
+  refined, local, optimise). `run_steps_with_hint` evaluates each batch
+  with the `RunCtx`'s evaluator; with progress or cancellation set it
+  evaluates in chunks of 256 surfaces and reports/cancels between chunks,
+  otherwise in one call (results identical either way).
 - **RunCtx** (api/ctx.rs, ARCHITECTURE.md §2.2, §7): progress callback
   (`ControlFlow::Break` cancels), `CancelToken`, clock, evaluator (`Serial`
   default; `Rayon` behind the `rayon` feature, batches under 32 run

@@ -1046,7 +1046,7 @@ pub fn get_slices(
             .map(|[ix, _]| ix)
             .filter(|&ix| ix > entry_x && ix < x1)
             .collect();
-        js::array::sort_by(&mut cuts, |a, b| a - b);
+        js::array::sort_by_number(&mut cuts, |&a| a);
         let mut ends = Vec::with_capacity(cuts.len() + 2);
         ends.push(entry_x);
         ends.extend_from_slice(&cuts);
@@ -1339,7 +1339,7 @@ pub fn get_slices(
     for v in all_slices.iter_mut() {
         *v += 0.0;
     }
-    js::array::sort_by(&mut all_slices, |a, b| a - b);
+    js::array::sort_by_number(&mut all_slices, |&a| a);
     let all_slices_arr: Vec<f64> = (0..all_slices.len())
         .filter(|&i| i == 0 || all_slices[i] - all_slices[i - 1] > SLICE_DEDUP_TOLERANCE)
         .map(|i| all_slices[i])
@@ -1378,7 +1378,7 @@ pub fn get_slices(
         }
     }
 
-    js::array::sort_by(&mut final_x, |a, b| a - b);
+    js::array::sort_by_number(&mut final_x, |&a| a);
     let slices_x = final_x;
     let n_slices = slices_x.len() - 1;
     let b_array: Vec<f64> = (0..n_slices)

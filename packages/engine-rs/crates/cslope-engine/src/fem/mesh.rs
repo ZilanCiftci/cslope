@@ -670,7 +670,7 @@ pub fn mesh_domain(input: &MeshInput) -> Result<TriMesh> {
                 pts.push((t, c));
             }
         }
-        js::array::sort_by(&mut pts, |p, q| p.0 - q.0);
+        js::array::sort_by_number(&mut pts, |p| p.0);
         let mut chain = Vec::with_capacity(pts.len() + 2);
         chain.push(a);
         chain.extend(pts.iter().map(|p| p.1));

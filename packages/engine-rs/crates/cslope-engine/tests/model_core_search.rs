@@ -349,7 +349,7 @@ fn fit_polyline_property_starts_and_ends_on_the_ground_lies_below_it_follows_the
     for i in 0..150 {
         let n = 2 + (r() * 4.0).floor() as usize;
         let mut xs: Vec<f64> = (0..n).map(|_| uniform(&mut r, -5.0, 45.0)).collect();
-        cslope_engine::js::array::sort_by(&mut xs, |a, b| a - b);
+        cslope_engine::js::array::sort_by_number(&mut xs, |&x| x);
         let shaped = i % 2 == 0;
         let pts: Vec<Pt> = xs
             .iter()

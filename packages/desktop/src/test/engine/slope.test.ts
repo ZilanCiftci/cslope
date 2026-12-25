@@ -171,33 +171,39 @@ describe("Material boundaries and assignment", () => {
   });
 
   it("splits into correct number of geometries", () => {
-    slope.setMaterialBoundary([
-      [0, -5],
-      [50, -5],
-    ]);
-    slope.setMaterialBoundary([
-      [0, -10],
-      [50, -10],
+    slope.setMaterialBoundaries([
+      [
+        [0, -5],
+        [50, -5],
+      ],
+      [
+        [0, -10],
+        [50, -10],
+      ],
     ]);
     // expected: 3 geometries
     expect(slope.materialGeometries.length).toBe(3);
   });
 
   it("assigns materials to correct regions", () => {
-    slope.setMaterialBoundary([
-      [0, -5],
-      [50, -5],
-    ]);
-    slope.setMaterialBoundary([
-      [0, -10],
-      [50, -10],
+    slope.setMaterialBoundaries([
+      [
+        [0, -5],
+        [50, -5],
+      ],
+      [
+        [0, -10],
+        [50, -10],
+      ],
     ]);
 
     slope.assignMaterial([1, -1], CLAY);
     slope.assignMaterial([1, -6], SAND);
     slope.assignMaterial([1, -11], ROCK);
 
-    const names = slope.materialGeometries.map((mg) => mg.material.name);
+    // from the top down (setMaterialBoundaries gives the regions in no order of depth)
+    const top = (mg: { py: ArrayLike<number> }) => Math.max(...Array.from(mg.py));
+    const names = [...slope.materialGeometries].sort((a, b) => top(b) - top(a)).map((mg) => mg.material.name);
     expect(names).toEqual(["Clay", "Sand", "Rock"]);
   });
 
@@ -458,13 +464,15 @@ describe("Integration: multi-layer slope with loads", () => {
     s.setExternalBoundary(SLOPE_BOUNDARY);
 
     // Add material boundaries
-    s.setMaterialBoundary([
-      [0, -5],
-      [50, -5],
-    ]);
-    s.setMaterialBoundary([
-      [0, -10],
-      [50, -10],
+    s.setMaterialBoundaries([
+      [
+        [0, -5],
+        [50, -5],
+      ],
+      [
+        [0, -10],
+        [50, -10],
+      ],
     ]);
 
     // Assign materials

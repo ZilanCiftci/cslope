@@ -91,15 +91,8 @@ impl Dissection<'_> {
     // bipartite graph of the edges that cross the split.
     fn try_split(&mut self, nodes: &[usize], c: &[f64]) -> Split {
         let mut sorted = nodes.to_vec();
-        // (c[a] − c[b] || a − b: a zero or NaN difference falls back to the index)
-        js::array::sort_by(&mut sorted, |&a, &b| {
-            let d = c[a] - c[b];
-            if d != 0.0 && !d.is_nan() {
-                d
-            } else {
-                a as f64 - b as f64
-            }
-        });
+        // (c[a] − c[b] || a − b: equal coordinates in the order of the index)
+        js::array::sort_by_number_then(&mut sorted, |&i| c[i], |&i| i);
         let mid = sorted.len() >> 1;
         let left = sorted[..mid].to_vec();
         let right = sorted[mid..].to_vec();

@@ -117,20 +117,22 @@ describe("T-ACADS Validation", () => {
     ];
 
     s.setExternalBoundary(T_ACADS_BOUNDARY);
-    s.setMaterialBoundary([
-      [0, -11],
-      [18, -11],
-      [30, -8],
-      [20, -6],
-      [16, -4],
-      [0, -4],
-      [0, -11],
-    ]);
-    s.setMaterialBoundary([
-      [0, -11],
-      [18, -11],
-      [30, -8],
-      [40, -10],
+    s.setMaterialBoundaries([
+      [
+        [0, -11],
+        [18, -11],
+        [30, -8],
+        [20, -6],
+        [16, -4],
+        [0, -4],
+        [0, -11],
+      ],
+      [
+        [0, -11],
+        [18, -11],
+        [30, -8],
+        [40, -10],
+      ],
     ]);
     s.assignMaterial([1, -1], materials[0]);
     s.assignMaterial([1, -5], materials[1]);

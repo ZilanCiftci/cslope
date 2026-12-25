@@ -86,7 +86,7 @@ pub fn data_point_specified(x: f64, x_start: f64, x_end: f64, points: &[[f64; 2]
             ]
         })
         .collect();
-    js::array::sort_by(&mut normalized, |a, b| a[0] - b[0]);
+    js::array::sort_by_number(&mut normalized, |a| a[0]);
 
     if normalized.is_empty() {
         return halfsine(x, x_start, x_end);
@@ -158,7 +158,8 @@ pub fn extrapolate_lambda(lff_array: &[[f64; 3]]) -> Result<[f64; 2]> {
 
     // Sort by |FS - FS_force| (ascending — closest pair first)
     let mut sorted = lff_array.to_vec();
-    js::array::sort_by(&mut sorted, |a, b| {
+    // (a NaN gap makes the comparator inconsistent)
+    js::array::insertion_sort_by(&mut sorted, |a, b| {
         (a[1] - a[2]).abs() - (b[1] - b[2]).abs()
     });
     let [lambda1, fs1, fs_force1] = sorted[0];

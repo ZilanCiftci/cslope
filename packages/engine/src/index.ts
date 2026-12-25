@@ -184,7 +184,6 @@ export type { SearchPlane } from "./model/slope";
 
 export {
   getSurfaceLine,
-  splitPolygonByPolyline,
   polygonizeRegions,
   lineSegmentIntersection,
   createGeometryWithMaterial,

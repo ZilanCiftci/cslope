@@ -21,8 +21,7 @@ use crate::model::canonical::{get_domain_x, mirror_x};
 use crate::model::composite::{composite_floor, CompositeFloor};
 use crate::model::geometry_ops::{
     clip_line_to_surface, create_geometry_with_material, get_surface_line, keyhole_ring,
-    polygonize_regions_detailed, polyline_y_at_side, split_polygon_by_polyline_detailed, Polyline,
-    Side,
+    polygonize_regions_detailed, polyline_y_at_side, Polyline, Side,
 };
 use crate::model::reinforcement::{
     build_envelope, build_pile_profile, PileProfile, ReinforcementEnvelope,
@@ -1701,41 +1700,6 @@ impl Slope {
         Ok(())
     }
 
-    /// Split by a boundary polyline; returns true when any piece was split.
-    pub fn set_material_boundary(&mut self, coordinates: &[Pt]) -> Result<bool> {
-        if coordinates.len() < 2 {
-            return Err(EngineError::new(
-                "Material boundary needs at least 2 coordinate points",
-            ));
-        }
-
-        let lx: Vec<f64> = coordinates.iter().map(|c| c[0]).collect();
-        let ly: Vec<f64> = coordinates.iter().map(|c| c[1]).collect();
-
-        let mut new_geometries: Vec<GeometryWithMaterial> = Vec::new();
-        let mut changed = false;
-        for mg in &self.material_geometries {
-            let split = split_polygon_by_polyline_detailed(&mg.px, &mg.py, &lx, &ly)?;
-            if split.split_failed {
-                self.split_failure_count += 1;
-            }
-            if split.pieces.len() > 1 {
-                changed = true;
-            }
-            for piece in &split.pieces {
-                new_geometries.push(create_geometry_with_material(
-                    &piece.px,
-                    &piece.py,
-                    mg.material,
-                    true,
-                ));
-            }
-        }
-        self.material_geometries = new_geometries;
-        self.reset_results(); // σ′v, pile pressures and results depend on the materials
-        Ok(changed)
-    }
-
     /// Assign a material to the region containing the given coordinate.
     ///
     /// `material`: an id of this slope's table (`add_material`,
@@ -1896,7 +1860,7 @@ impl Slope {
         // the ends of a short line got no pore pressure at all.
         if self.external_boundary_px.len() >= 3 {
             let mut order: Vec<usize> = (0..wx.len()).collect();
-            js::array::sort_by(&mut order, |&a, &b| wx[a] - wx[b]);
+            js::array::sort_by_number(&mut order, |&i| wx[i]);
             let mut xs: Vec<f64> = order.iter().map(|&i| wx[i]).collect();
             let mut ys: Vec<f64> = order.iter().map(|&i| wy[i]).collect();
             let x_min = js::math::min_of(&self.external_boundary_px);
@@ -2424,7 +2388,7 @@ impl Slope {
         // Sort by x-coordinate. A circle through a surface vertex is found on
         // both adjacent segments; drop the duplicate or the plane's entry and
         // exit collapse into one point and the plane is discarded.
-        js::array::sort_by(&mut intersections, |a, b| a[0] - b[0]);
+        js::array::sort_by_number(&mut intersections, |a| a[0]);
         // (in place; each point is compared with the one before it in the
         // sorted list, kept or not, as TypeScript's filter does)
         let mut kept = 0;

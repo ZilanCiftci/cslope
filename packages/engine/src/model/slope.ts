@@ -765,11 +765,6 @@ export class Slope {
     wasm().slope_set_material_boundaries(this._h, lines);
   }
 
-  /** Split by a boundary polyline; returns true when any piece was split. */
-  setMaterialBoundary(coordinates: [number, number][]): boolean {
-    return wasm().slope_set_material_boundary(this._h, coordinates);
-  }
-
   /**
    * Assign a material to the region containing the given coordinate.
    *

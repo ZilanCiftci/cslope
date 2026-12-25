@@ -21,15 +21,6 @@ pub enum JtsError {
     Cancelled,
 }
 
-impl JtsError {
-    pub fn message(&self) -> &str {
-        match self {
-            JtsError::Runtime(m) | JtsError::Other(m) => m,
-            JtsError::Cancelled => "cancelled",
-        }
-    }
-}
-
 pub type JtsResult<T> = Result<T, JtsError>;
 
 /// `Assert.isTrue`: an `AssertionFailedException` (a runtime exception).
@@ -79,15 +70,6 @@ impl Coord {
 }
 
 pub use crate::js::math::{max as js_max, min as js_min, round as js_round};
-
-/// A Java comparator result as the number a JS comparator returns.
-pub fn cmp_num(o: Ordering) -> f64 {
-    match o {
-        Ordering::Less => -1.0,
-        Ordering::Equal => 0.0,
-        Ordering::Greater => 1.0,
-    }
-}
 
 /// A JTS `Envelope` (never null here; a null envelope is an `Option`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -208,14 +190,6 @@ impl Envelope {
     /// `Envelope.contains(Coordinate)` (= covers).
     pub fn contains_point(&self, p: &Coord) -> bool {
         p.x >= self.minx && p.x <= self.maxx && p.y >= self.miny && p.y <= self.maxy
-    }
-
-    pub fn width(&self) -> f64 {
-        self.maxx - self.minx
-    }
-
-    pub fn height(&self) -> f64 {
-        self.maxy - self.miny
     }
 }
 
@@ -611,11 +585,6 @@ impl LineIntersector {
             }
         }
         false
-    }
-
-    /// `isIntersection(pt)`.
-    pub fn is_intersection(&self, pt: &Coord) -> bool {
-        (0..self.result).any(|i| self.int_pt[i] == *pt)
     }
 
     /// `getEdgeDistance(segmentIndex, intIndex)`.

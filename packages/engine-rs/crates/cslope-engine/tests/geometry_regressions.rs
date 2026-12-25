@@ -1,118 +1,50 @@
 //! Regression tests from the review of the geometry port (degenerate and
-//! malformed input: split_polygon "point …", "bowtie …", "spike", "one
-//! vertex", "short py", …; layer_top "NaN …").
+//! malformed input: boundaries of one point, "short py"; layer_top "NaN …").
 
+use cslope_engine::math::polygon::calculate_polygon_area;
 use cslope_engine::model::geometry_ops::*;
 
-fn closed(px: &[f64], py: &[f64]) -> SplitPolygonResult {
-    let mut px = px.to_vec();
-    let mut py = py.to_vec();
-    px.push(px[0]);
-    py.push(py[0]);
-    SplitPolygonResult {
-        pieces: vec![PolygonXY { px, py }],
-        split_failed: false,
-    }
+/// The regions of the polygon with the boundary `line`: one, as large as
+/// the polygon, and no failure.
+fn assert_whole(px: &[f64], py: &[f64], line: &[Pt]) {
+    let r = polygonize_regions_detailed(px, py, &[line.to_vec()]).unwrap();
+    assert_eq!(r.faces.len(), 1, "{line:?}");
+    assert!(!r.failed, "{line:?}");
+    let area = |ring: &[Pt]| {
+        let (x, y): (Vec<f64>, Vec<f64>) = ring.iter().map(|p| (p[0], p[1])).unzip();
+        calculate_polygon_area(&x, &y)
+    };
+    assert_eq!(area(&r.faces[0].outer), calculate_polygon_area(px, py));
+    assert!(r.faces[0].holes.is_empty());
 }
 
 #[test]
-fn a_cutting_line_of_one_point_meets_a_polygon_only_at_its_first_vertex() {
-    // jsts's relate drops a line of fewer than two distinct points; what is
-    // left is the polygon's only graph node, its first vertex. So the
-    // polygon comes back unchanged (not re-noded) unless the point is that
-    // vertex.
+fn a_boundary_of_one_point_leaves_a_polygon_whole() {
     let (px, py) = ([0.0, 10.0, 5.0], [0.0, 0.0, 8.0]);
-    for (lx, ly) in [
-        ([10.0, 10.0], [0.0, 0.0]), // another vertex
-        ([5.0, 5.0], [0.0, 0.0]),   // on an edge
-        ([5.0, 5.0], [3.0, 3.0]),   // inside
-        ([20.0, 20.0], [1.0, 1.0]), // outside
+    for p in [
+        [10.0, 0.0], // a vertex
+        [5.0, 0.0],  // on an edge
+        [5.0, 3.0],  // inside
+        [20.0, 1.0], // outside
     ] {
-        let r = split_polygon_by_polyline_detailed(&px, &py, &lx, &ly).unwrap();
-        assert_eq!(r, closed(&px, &py), "point ({}, {})", lx[0], ly[0]);
+        assert_whole(&px, &py, &[p, p]);
     }
-    // at the first vertex the split runs (and finds nothing to cut)
-    let r =
-        split_polygon_by_polyline_detailed(&px, &py, &[0.0, 0.0, 0.0], &[0.0, 0.0, 0.0]).unwrap();
-    assert_eq!(r.pieces.len(), 1);
-    assert!(!r.split_failed);
+    // the first vertex, three times
+    assert_whole(&px, &py, &[[0.0, 0.0]; 3]);
 }
 
 #[test]
-fn a_cutting_line_of_one_point_meets_a_rectangle_anywhere_on_it() {
-    // A rectangle takes jsts's RectangleIntersects path: the point's
-    // envelope is in the rectangle's. The split then runs and leaves one
-    // piece (re-noded, so its start vertex may move).
+fn a_boundary_of_one_point_leaves_a_rectangle_whole() {
     let (px, py) = ([0.0, 10.0, 10.0, 0.0, 0.0], [0.0, 0.0, 10.0, 10.0, 0.0]);
-    for (x, y) in [(5.0, 5.0), (10.0, 5.0), (10.0, 10.0), (0.0, 0.0)] {
-        let r = split_polygon_by_polyline_detailed(&px, &py, &[x, x], &[y, y]).unwrap();
-        assert_eq!(r.pieces.len(), 1);
-        assert!(!r.split_failed);
+    for p in [[5.0, 5.0], [10.0, 5.0], [10.0, 10.0], [0.0, 0.0]] {
+        assert_whole(&px, &py, &[p, p]);
     }
-    // the same square with a repeated vertex is not a rectangle to jsts
+    // the same square with a repeated vertex
     let (px, py) = (
         [0.0, 10.0, 10.0, 10.0, 0.0, 0.0],
         [0.0, 0.0, 0.0, 10.0, 10.0, 0.0],
     );
-    let r = split_polygon_by_polyline_detailed(&px, &py, &[5.0, 5.0], &[5.0, 5.0]).unwrap();
-    assert_eq!(
-        r.pieces,
-        vec![PolygonXY {
-            px: px.to_vec(),
-            py: py.to_vec()
-        }]
-    );
-}
-
-#[test]
-fn a_self_touching_outline_throws_as_jsts() {
-    // TypeScript's polygon.intersects(line) throws outside the try.
-    let err = split_polygon_by_polyline_detailed(
-        &[6.0, 6.0, 1.0, 9.0, 9.0],
-        &[6.0, 9.0, 6.0, 6.0, 6.0],
-        &[6.0, 6.0],
-        &[6.0, 9.0],
-    )
-    .unwrap_err();
-    assert_eq!(err.message, "side location conflict [ (6, 6, NaN) ]");
-    let err = split_polygon_by_polyline_detailed(
-        &[0.0, 4.0, 8.0, 4.0, 0.0, 4.0],
-        &[0.0, 4.0, 0.0, 8.0, 4.0, 4.0],
-        &[4.0, 4.0],
-        &[-1.0, 9.0],
-    )
-    .unwrap_err();
-    assert_eq!(err.message, "side location conflict [ (4, 4, NaN) ]");
-    // a large coordinate is printed as JavaScript prints it
-    let o = 6.5e6 + 0.125;
-    let err = split_polygon_by_polyline_detailed(
-        &[6.0 + o, 6.0 + o, 1.0 + o, 9.0 + o, 9.0 + o],
-        &[6.0, 9.0, 6.0, 6.0, 6.0],
-        &[6.0 + o, 6.0 + o],
-        &[6.0, 9.0],
-    )
-    .unwrap_err();
-    assert_eq!(
-        err.message,
-        "side location conflict [ (6500006.125, 6, NaN) ]"
-    );
-}
-
-#[test]
-fn a_one_vertex_polygon_fails_as_a_line_string() {
-    let err =
-        split_polygon_by_polyline_detailed(&[1.0], &[1.0], &[0.0, 10.0], &[5.0, 5.0]).unwrap_err();
-    assert_eq!(
-        err.message,
-        "Invalid number of points in LineString (found 1 - must be 0 or >= 2)"
-    );
-    let err =
-        split_polygon_by_polyline_detailed(&[1.0, 2.0], &[1.0, 1.0], &[0.0, 10.0], &[5.0, 5.0])
-            .unwrap_err();
-    assert_eq!(
-        err.message,
-        "Invalid number of points in LinearRing (found 3 - must be 0 or >= 4)"
-    );
+    assert_whole(&px, &py, &[[5.0, 5.0], [5.0, 5.0]]);
 }
 
 #[test]
@@ -128,8 +60,6 @@ fn unequal_x_and_y_lengths_do_not_panic() {
         (&short[..], &long[..]),
         (&long[..], &empty[..]),
     ] {
-        let _ = split_polygon_by_polyline_detailed(a, b, &[-1.0, 11.0], &[5.0, 5.0]);
-        let _ = split_polygon_by_polyline_detailed(&long, &long, a, b);
         let _ = polyline_y_at_x(a, b, 5.0);
         let _ = get_surface_line(a, b);
         let _ = polyline_y_at_side(a, b, 5.0, Side::Left);
@@ -143,13 +73,9 @@ fn unequal_x_and_y_lengths_do_not_panic() {
         let g = create_geometry_with_material(a, b, MaterialId(0), false);
         let _ = material_layer_top_at(&[g], MaterialId(0), 5.0, 2.0);
     }
-    // the cases that agree with TypeScript
-    let r = split_polygon_by_polyline_detailed(
-        &[0.0, 10.0, 10.0, 0.0],
-        &short,
-        &[-1.0, 11.0],
-        &[5.0, 5.0],
-    );
+    // the cases that agree with TypeScript: without a y of its own the first
+    // vertex is not equal to its copy that closes the ring
+    let r = polygonize_regions_detailed(&long, &empty, &[vec![[-1.0, 5.0], [11.0, 5.0]]]);
     assert_eq!(
         r.unwrap_err().message,
         "Points of LinearRing do not form a closed linestring"
@@ -161,6 +87,44 @@ fn unequal_x_and_y_lengths_do_not_panic() {
         false,
     );
     assert_eq!(material_layer_top_at(&[g], MaterialId(0), 5.0, 2.0), None);
+}
+
+#[test]
+fn a_nan_vertex_beside_a_full_boundary_divides_as_in_javascript() {
+    // The x ranges of the chains are sorted with a NaN among them, where
+    // the order is that of JavaScript's sort: the line with the NaN end is
+    // left out and the other divides the rectangle. With the NaN last the
+    // division fails.
+    let r = polygonize_regions_detailed(
+        &[0.0, 100.0, 100.0, 0.0],
+        &[0.0, 0.0, 50.0, 50.0],
+        &[
+            vec![[-10.0, 10.0], [110.0, 10.0]],
+            vec![[0.0, 10.0], [f64::NAN, 10.0]],
+        ],
+    )
+    .unwrap();
+    assert!(!r.failed);
+    let outer: Vec<_> = r.faces.iter().map(|f| f.outer.clone()).collect();
+    assert_eq!(
+        outer,
+        [
+            [
+                [100.0, 10.0],
+                [100.0, 0.0],
+                [0.0, 0.0],
+                [0.0, 10.0],
+                [100.0, 10.0]
+            ],
+            [
+                [0.0, 10.0],
+                [0.0, 50.0],
+                [100.0, 50.0],
+                [100.0, 10.0],
+                [0.0, 10.0]
+            ],
+        ]
+    );
 }
 
 #[test]

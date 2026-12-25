@@ -365,9 +365,7 @@ pub fn solve_clarabel(prog: &ConicProgram, time_limit: f64) -> ConicSolution {
     let mut nzval = vec![0.0f64; nnz];
     for j in 0..n {
         let mut order: Vec<usize> = (0..rows_of[j].len()).collect();
-        js::array::sort_by(&mut order, |&p, &q| {
-            rows_of[j][p] as f64 - rows_of[j][q] as f64
-        });
+        order.sort_by_key(|&i| rows_of[j][i]);
         for (at, i) in (colptr[j]..).zip(order) {
             rowval[at] = rows_of[j][i];
             nzval[at] = vals_of[j][i];

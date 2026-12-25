@@ -82,15 +82,7 @@ pub fn interior_point(poly: &Polygon) -> JtsResult<Option<Coord>> {
             crossings.len().is_multiple_of(2),
             "Interior Point robustness failure: odd number of scanline crossings",
         )?;
-        crate::js::array::sort_by(&mut crossings, |a, b| {
-            if a < b {
-                -1.0
-            } else if a > b {
-                1.0
-            } else {
-                0.0
-            }
-        });
+        crate::js::array::sort_by_number(&mut crossings, |&x| x);
         let mut width_best = 0.0;
         for k in (0..crossings.len()).step_by(2) {
             let (x1, x2) = (crossings[k], crossings[k + 1]);

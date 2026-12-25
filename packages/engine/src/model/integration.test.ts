@@ -202,9 +202,11 @@ describe("Integration: Multiple materials", () => {
     });
 
     s.setExternalBoundary(T_ACADS_BOUNDARY);
-    s.setMaterialBoundary([
-      [0, -5],
-      [50, -5],
+    s.setMaterialBoundaries([
+      [
+        [0, -5],
+        [50, -5],
+      ],
     ]);
     s.assignMaterial([25, -3], clay);
     s.assignMaterial([25, -12], sand);
@@ -335,9 +337,11 @@ describe("Integration: High-strength and impenetrable exclusion", () => {
     // Slope with a high-strength layer at y = -5
     const s = new Slope();
     s.setExternalBoundary(T_ACADS_BOUNDARY);
-    s.setMaterialBoundary([
-      [0, -5],
-      [50, -5],
+    s.setMaterialBoundaries([
+      [
+        [0, -5],
+        [50, -5],
+      ],
     ]);
     s.assignMaterial([25, -3], clay);
     s.assignMaterial([25, -12], rock);
@@ -377,9 +381,11 @@ describe("Integration: High-strength and impenetrable exclusion", () => {
     // Slope with impenetrable bedrock at y = -5
     const s = new Slope();
     s.setExternalBoundary(T_ACADS_BOUNDARY);
-    s.setMaterialBoundary([
-      [0, -5],
-      [50, -5],
+    s.setMaterialBoundaries([
+      [
+        [0, -5],
+        [50, -5],
+      ],
     ]);
     s.assignMaterial([25, -3], clay);
     s.assignMaterial([25, -12], bedrock);
@@ -408,9 +414,11 @@ describe("Integration: High-strength and impenetrable exclusion", () => {
     const bedrock = new Material({ name: "Bedrock", unitWeight: 26, model: { kind: "impenetrable", unitWeight: 26 } });
     const s = new Slope();
     s.setExternalBoundary(T_ACADS_BOUNDARY);
-    s.setMaterialBoundary([
-      [0, -12],
-      [50, -12],
+    s.setMaterialBoundaries([
+      [
+        [0, -12],
+        [50, -12],
+      ],
     ]);
     s.assignMaterial([25, -3], clay);
     s.assignMaterial([25, -13], bedrock);
@@ -432,9 +440,11 @@ describe("Integration: High-strength and impenetrable exclusion", () => {
     // With composite surfaces off the same circle is rejected.
     const circleAbove = new Slope();
     circleAbove.setExternalBoundary(T_ACADS_BOUNDARY);
-    circleAbove.setMaterialBoundary([
-      [0, -12],
-      [50, -12],
+    circleAbove.setMaterialBoundaries([
+      [
+        [0, -12],
+        [50, -12],
+      ],
     ]);
     circleAbove.assignMaterial([25, -3], clay);
     circleAbove.assignMaterial([25, -13], bedrock);
@@ -460,9 +470,11 @@ describe("Integration: High-strength and impenetrable exclusion", () => {
 
     const s = new Slope();
     s.setExternalBoundary(T_ACADS_BOUNDARY);
-    s.setMaterialBoundary([
-      [0, -5],
-      [50, -5],
+    s.setMaterialBoundaries([
+      [
+        [0, -5],
+        [50, -5],
+      ],
     ]);
     s.assignMaterial([25, -3], clay);
     s.assignMaterial([25, -12], bedrock);
@@ -493,9 +505,11 @@ describe("Integration: High-strength and impenetrable exclusion", () => {
 
     const s = new Slope();
     s.setExternalBoundary(T_ACADS_BOUNDARY);
-    s.setMaterialBoundary([
-      [0, -5],
-      [50, -5],
+    s.setMaterialBoundaries([
+      [
+        [0, -5],
+        [50, -5],
+      ],
     ]);
     s.assignMaterial([25, -3], clay);
     s.assignMaterial([25, -12], rock);

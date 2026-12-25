@@ -812,7 +812,7 @@ fn choose_seeds<'a>(
         .filter(|(basin, plane)| !covered.contains(basin) && fos(plane) <= limit)
         .map(|(_, plane)| *plane)
         .collect();
-    js::array::sort_by(&mut extra, |a, b| fos(a) - fos(b));
+    js::array::sort_by_number(&mut extra, |a| fos(a));
     extra.truncate(MAX_BASIN_SEEDS);
     best.extend(extra);
     best

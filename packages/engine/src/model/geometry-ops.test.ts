@@ -6,7 +6,7 @@
 import { describe, it, expect } from "vitest";
 import {
   getSurfaceLine,
-  splitPolygonByPolyline,
+  polygonizeRegions,
   lineSegmentIntersection,
 } from "./geometry-ops";
 import { calculatePolygonArea } from "../math/index";
@@ -88,89 +88,61 @@ describe("getSurfaceLine", () => {
   });
 });
 
-// ── splitPolygonByPolyline ────────────────────────────────────────
+// ── polygonizeRegions ─────────────────────────────────────────────
 
-describe("splitPolygonByPolyline", () => {
+/** Areas of the regions of the polygon cut by horizontal lines at `levels`, smallest first. */
+function layerAreas(px: number[], py: number[], levels: number[]): number[] {
+  const lines = levels.map((y): [number, number][] => [[0, y], [Math.max(...px), y]]);
+  return polygonizeRegions(px, py, lines)
+    .map((f) => Math.abs(calculatePolygonArea(f.outer.map((p) => p[0]), f.outer.map((p) => p[1]))))
+    .sort((a, b) => a - b);
+}
+
+describe("polygonizeRegions", () => {
   it("splits a rectangle horizontally into two equal pieces", () => {
     // Rectangle: (0,0), (10,0), (10,-10), (0,-10), (0,0)
     // Cut at y=-5
-    const px = [0, 10, 10, 0, 0];
-    const py = [0, 0, -10, -10, 0];
-    const pieces = splitPolygonByPolyline(px, py, [0, 10], [-5, -5]);
+    const areas = layerAreas([0, 10, 10, 0, 0], [0, 0, -10, -10, 0], [-5]);
 
-    expect(pieces.length).toBe(2);
+    expect(areas.length).toBe(2);
 
     // Both pieces should have area ~50
-    const areas = pieces.map((p) => Math.abs(calculatePolygonArea(p.px, p.py)));
-    areas.sort((a, b) => a - b);
     expect(areas[0]).toBeCloseTo(50, 1);
     expect(areas[1]).toBeCloseTo(50, 1);
 
     // Total area should equal original
-    const totalArea = areas[0] + areas[1];
-    expect(totalArea).toBeCloseTo(100, 1);
+    expect(areas[0] + areas[1]).toBeCloseTo(100, 1);
   });
 
   it("splits the slope polygon horizontally", () => {
     // Slope: (0,0), (20,0), (40,-10), (50,-10), (50,-15), (0,-15), (0,0)
     // Cut at y=-5
-    // upper: area of (0,0), (20,0), (30,-5), (0,-5) = 125
-    // lower: area of remaining
     const px = [0, 20, 40, 50, 50, 0, 0];
     const py = [0, 0, -10, -10, -15, -15, 0];
-    const pieces = splitPolygonByPolyline(px, py, [0, 50], [-5, -5]);
+    const areas = layerAreas(px, py, [-5]);
 
-    expect(pieces.length).toBe(2);
+    expect(areas.length).toBe(2);
 
     // Original area
     const origArea = Math.abs(calculatePolygonArea(px, py));
-    const areas = pieces.map((p) => Math.abs(calculatePolygonArea(p.px, p.py)));
-    const totalArea = areas[0] + areas[1];
-    expect(totalArea).toBeCloseTo(origArea, 1);
+    expect(areas[0] + areas[1]).toBeCloseTo(origArea, 1);
 
     // Upper piece: trapezoid (0,0)→(20,0)→(30,-5)→(0,-5)
     // Area = 0.5 * (20 + 30) * 5 = 125
-    const upperArea = Math.min(...areas);
-    const lowerArea = Math.max(...areas);
-    expect(upperArea).toBeCloseTo(125, 0);
-    expect(lowerArea).toBeCloseTo(origArea - 125, 0);
+    expect(areas[0]).toBeCloseTo(125, 0);
+    expect(areas[1]).toBeCloseTo(origArea - 125, 0);
   });
 
   it("returns original polygon if line does not intersect", () => {
-    const px = [0, 10, 10, 0, 0];
-    const py = [0, 0, -10, -10, 0];
     // Line above polygon
-    const pieces = splitPolygonByPolyline(px, py, [0, 10], [5, 5]);
-    expect(pieces.length).toBe(1);
+    expect(layerAreas([0, 10, 10, 0, 0], [0, 0, -10, -10, 0], [5]).length).toBe(1);
   });
 
-  it("handles two successive splits for 3 material layers", () => {
-    // Split rectangle into 3 horizontal layers
-    const px = [0, 10, 10, 0, 0];
-    const py = [0, 0, -15, -15, 0];
-
-    // First split at y=-5
-    const pieces1 = splitPolygonByPolyline(px, py, [0, 10], [-5, -5]);
-    expect(pieces1.length).toBe(2);
-
-    // Second split at y=-10 on the larger piece
-    let allPieces: { px: number[]; py: number[] }[] = [];
-    for (const piece of pieces1) {
-      const sub = splitPolygonByPolyline(
-        piece.px,
-        piece.py,
-        [0, 10],
-        [-10, -10],
-      );
-      allPieces = allPieces.concat(sub);
-    }
-    expect(allPieces.length).toBe(3);
+  it("two boundaries give 3 material layers", () => {
+    const areas = layerAreas([0, 10, 10, 0, 0], [0, 0, -15, -15, 0], [-5, -10]);
+    expect(areas.length).toBe(3);
 
     // Each layer should have area 50
-    const areas = allPieces.map((p) =>
-      Math.abs(calculatePolygonArea(p.px, p.py)),
-    );
-    areas.sort((a, b) => a - b);
     for (const a of areas) {
       expect(a).toBeCloseTo(50, 0);
     }

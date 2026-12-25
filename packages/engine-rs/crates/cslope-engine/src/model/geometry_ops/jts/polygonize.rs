@@ -12,8 +12,8 @@
 //! node order and the order of the directed edges, all reproduced here.
 
 use super::algorithm::{
-    assert_true, cmp_num, is_ccw, locate_point_in_ring, orientation_index, Coord, Envelope,
-    JtsError, JtsResult, Location,
+    assert_true, is_ccw, locate_point_in_ring, orientation_index, Coord, Envelope, JtsError,
+    JtsResult, Location,
 };
 use super::cancel::tick;
 use super::geomgraph::is_valid_ring;
@@ -188,7 +188,9 @@ impl Graph {
         if !self.nodes[n].sorted {
             let mut out = std::mem::take(&mut self.nodes[n].out);
             let des = &self.des;
-            crate::js::array::sort_by(&mut out, |&a, &b| {
+            // (rounding in orientation_index could make the order of nearly
+            // collinear edges inconsistent)
+            crate::js::array::insertion_sort_by(&mut out, |&a, &b| {
                 let (ea, eb) = (&des[a], &des[b]);
                 if ea.quadrant > eb.quadrant {
                     return 1.0;
@@ -495,16 +497,6 @@ impl StrNode {
 
 const NODE_CAPACITY: usize = 10;
 
-fn compare_doubles(a: f64, b: f64) -> f64 {
-    if a > b {
-        1.0
-    } else if a < b {
-        -1.0
-    } else {
-        0.0
-    }
-}
-
 fn centre_x(e: &Envelope) -> f64 {
     (e.minx + e.maxx) / 2.0
 }
@@ -523,9 +515,7 @@ fn make_node(children: Vec<StrNode>) -> StrNode {
 
 /// `AbstractSTRtree.createParentBoundables` (sorted by centre y).
 fn parents_of_slice(mut children: Vec<StrNode>) -> Vec<StrNode> {
-    crate::js::array::sort_by(&mut children, |a, b| {
-        compare_doubles(centre_y(&a.bounds()), centre_y(&b.bounds()))
-    });
+    crate::js::array::sort_by_number(&mut children, |c| centre_y(&c.bounds()));
     let mut parents: Vec<Vec<StrNode>> = vec![Vec::new()];
     for c in children {
         if parents.last().expect("non-empty").len() == NODE_CAPACITY {
@@ -540,9 +530,7 @@ fn parents_of_slice(mut children: Vec<StrNode>) -> Vec<StrNode> {
 fn create_parent_boundables(mut children: Vec<StrNode>) -> JtsResult<Vec<StrNode>> {
     let n = children.len();
     let min_leaf_count = n.div_ceil(NODE_CAPACITY);
-    crate::js::array::sort_by(&mut children, |a, b| {
-        compare_doubles(centre_x(&a.bounds()), centre_x(&b.bounds()))
-    });
+    crate::js::array::sort_by_number(&mut children, |c| centre_x(&c.bounds()));
     let slice_count = (min_leaf_count as f64).sqrt().ceil() as usize;
     let slice_capacity = n.div_ceil(slice_count);
     let mut parents = Vec::new();
@@ -620,23 +608,17 @@ fn envelope_geometry(e: &Option<Envelope>) -> (i32, Vec<Coord>) {
     }
 }
 
-fn compare_envelope_geometries(a: &(i32, Vec<Coord>), b: &(i32, Vec<Coord>)) -> f64 {
+fn compare_envelope_geometries(a: &(i32, Vec<Coord>), b: &(i32, Vec<Coord>)) -> Ordering {
     if a.0 != b.0 {
-        return (a.0 - b.0) as f64;
-    }
-    match (a.1.is_empty(), b.1.is_empty()) {
-        (true, true) => return 0.0,
-        (true, false) => return -1.0,
-        (false, true) => return 1.0,
-        _ => {}
+        return a.0.cmp(&b.0);
     }
     for (p, q) in a.1.iter().zip(b.1.iter()) {
         let c = p.compare(q);
         if c != Ordering::Equal {
-            return cmp_num(c);
+            return c;
         }
     }
-    cmp_num(a.1.len().cmp(&b.1.len()))
+    a.1.len().cmp(&b.1.len())
 }
 
 /// `new Polygonizer(); add(lines); getPolygons()` and the number of
@@ -700,9 +682,8 @@ pub fn polygonize(lines: &[Vec<Coord>]) -> JtsResult<(Vec<Polygon>, usize)> {
     }
     // Collections.sort(shellList, EnvelopeComparator)
     let keys: Vec<(i32, Vec<Coord>)> = rings.iter().map(|r| envelope_geometry(&r.env())).collect();
-    crate::js::array::sort_by(&mut shells, |&a, &b| {
-        compare_envelope_geometries(&keys[a], &keys[b])
-    });
+    // (valid rings, so no NaN in the keys)
+    shells.sort_by(|&a, &b| compare_envelope_geometries(&keys[a], &keys[b]));
     let polys = shells
         .iter()
         .map(|&s| Polygon {

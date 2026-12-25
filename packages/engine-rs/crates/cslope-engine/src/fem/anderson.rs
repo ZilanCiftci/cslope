@@ -46,15 +46,6 @@ impl Anderson {
         }
     }
 
-    /// Forget the history (e.g. after the problem changed).
-    pub fn reset(&mut self) {
-        self.d_g.clear();
-        self.d_f.clear();
-        self.gram.clear();
-        self.prev_g = None;
-        self.prev_f = None;
-    }
-
     /// One step: `x` the iterate that went in, `g` = G(x) that came out; `g`
     /// is overwritten by the accelerated next iterate.
     pub fn step(&mut self, x: &[f64], g: &mut [f64]) {

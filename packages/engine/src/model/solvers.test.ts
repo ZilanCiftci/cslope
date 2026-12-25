@@ -385,9 +385,11 @@ describe("Multi-material slope analysis", () => {
     });
 
     s.setExternalBoundary(SLOPE_COORDS);
-    s.setMaterialBoundary([
-      [0, -5],
-      [50, -5],
+    s.setMaterialBoundaries([
+      [
+        [0, -5],
+        [50, -5],
+      ],
     ]);
     s.assignMaterial([25, -3], clay);
     s.assignMaterial([25, -12], sand);
