@@ -28,6 +28,7 @@ use crate::model::reinforcement::{
     build_envelope, build_pile_profile, PileProfile, ReinforcementEnvelope,
 };
 use crate::model::search::MaterialInterface;
+use crate::model::slice_index::SliceIndex;
 use crate::model::surface::BelowGround;
 use crate::model::waternet::Waternet;
 use crate::types::analysis::{
@@ -733,6 +734,9 @@ pub struct Slope {
     pub(crate) below_ground: OnceLock<BelowGround>,
     pub(crate) material_interfaces: OnceLock<Vec<MaterialInterface>>,
 
+    /// The slices' lookups in the geometry (not in TypeScript).
+    pub(crate) slice_index: OnceLock<SliceIndex>,
+
     /// Bumped on every mutation (facade caches key on it).
     version: u64,
 }
@@ -813,6 +817,7 @@ impl Slope {
             dangling_boundaries: Vec::new(),
             below_ground: OnceLock::new(),
             material_interfaces: OnceLock::new(),
+            slice_index: OnceLock::new(),
             version: 0,
         }
     }
@@ -876,6 +881,11 @@ impl Slope {
 
     pub fn material_geometries(&self) -> &[GeometryWithMaterial] {
         &self.material_geometries
+    }
+
+    /// What the slices look up in the geometry, prepared at the first use.
+    pub fn slice_index(&self) -> &SliceIndex {
+        self.slice_index.get_or_init(|| SliceIndex::new(self))
     }
 
     pub fn surface_line_xy(&self) -> Option<&Polyline> {
@@ -1582,6 +1592,8 @@ impl Slope {
 
         self.external_boundary_px = px.clone();
         self.external_boundary_py = py.clone();
+        // (now, not only by `reset_results` at the end: a step between may fail)
+        self.slice_index = OnceLock::new();
         // the extent canonical.rs mirrors about (toModelX)
         self.domain_x = Some(get_domain_x(coordinates));
 
@@ -2367,6 +2379,12 @@ impl Slope {
         if self.external_boundary_px.len() < 3 || self.external_boundary_py.len() < 3 {
             return false;
         }
+        // Most points asked for are in the middle of the soil.
+        if let Some(ground) = &self.surface_line {
+            if self.slice_index().surely_inside(ground, x, y) {
+                return true;
+            }
+        }
         is_point_in_polygon(x, y, &self.external_boundary_px, &self.external_boundary_py)
     }
 
@@ -2453,9 +2471,11 @@ impl Slope {
     pub fn materials_changed(&mut self) {
         let below_ground = std::mem::take(&mut self.below_ground);
         let material_interfaces = std::mem::take(&mut self.material_interfaces);
+        let slice_index = std::mem::take(&mut self.slice_index);
         self.reset_results();
         self.below_ground = below_ground;
         self.material_interfaces = material_interfaces;
+        self.slice_index = slice_index;
     }
 
     fn reset_results(&mut self) {
@@ -2467,10 +2487,12 @@ impl Slope {
         self.reinforcement_envelopes = OnceLock::new();
         self.pile_profiles = OnceLock::new();
         // The geometry caches of surface.rs and search.rs (WeakMaps keyed on
-        // the geometry there): every change of the geometry or its materials
-        // comes through here (`materials_changed` puts them back).
+        // the geometry there) and the slices' index: every change of the
+        // geometry or its materials comes through here (`materials_changed`
+        // puts them back).
         self.below_ground = OnceLock::new();
         self.material_interfaces = OnceLock::new();
+        self.slice_index = OnceLock::new();
         self.version += 1;
     }
 }

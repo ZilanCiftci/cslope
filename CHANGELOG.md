@@ -16,6 +16,7 @@ All notable changes to cSlope. Versions follow [semantic versioning](https://sem
 - Python: Ctrl-C also stops the division of a model with many crossing boundaries into regions (in validation, `analyse()` and `Slope`), not only the analysis.
 - Less memory: a `cslope.Slope` in Python keeps the slices of its critical surface only (under 1 MB after a default search instead of about 24 MB), and an analysis holds the slices of one trial surface per thread at a time instead of thousands: for 15 000 surfaces of 50 slices, 15 MB instead of 260 MB on one thread, and about 310 MB instead of 1 000 MB for the whole process on four. No result changes.
 - Faster analyses over several threads in the app: the trial surfaces pass between the threads as plain numbers, without their slices. On four threads of a four-core computer a small model takes about 0.06 s instead of 0.14 s, a non-circular search 0.27 s instead of 0.7 s and 15 000 surfaces of 50 slices 0.9 s instead of 1.7 s; the first two were slower than on one thread before. No result changes.
+- Faster limit equilibrium analyses with the same results: a ground line of 140 points takes about half the computing, a Monte Carlo analysis of 1 000 samples 14 % less (38 % less in Python), and other searches about 5 % less.
 - Help › About has a link **Ask a question**, to the forum for questions and ideas (Discussions on GitHub).
 
 ## [0.2.0] - 2026-12-20

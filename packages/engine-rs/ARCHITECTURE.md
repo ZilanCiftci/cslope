@@ -184,7 +184,12 @@ Child slopes refer only to their own material table. Ids must never cross slopes
 - **`createSlice`.** The TS version takes closures (`waterForMaterial`, `base`, `waterForWeight`, `porePressureAt`) and returns a fresh object per slice. Rust uses:
   - a `SliceContext<'a>` built once per surface, holding per-material water lines `Vec<Option<&WaterLine>>` indexed by `MaterialId`, an `enum Base { Circle{..}, Polyline(&[Pt]), Composite{..} }` and `Option<&Waternet>`;
   - `fn create_slice(ctx: &SliceContext, scratch: &mut SliceScratch, …) -> Option<Slice>` with no heap work in the common case.
-- **Polygon clipping.** `SliceScratch { ax, ay, bx, by: Vec<f64> }`, grown by doubling exactly like `ensureClipCapacity`, with the same arithmetic order. Material polygons are skipped by their cached `x_min` / `x_max` (TS does this too).
+- **Polygon clipping.** `SliceScratch { ax, ay, bx, by: Vec<f64> }`, grown by doubling exactly like `ensureClipCapacity`, with the same arithmetic order. Material polygons are skipped by their cached `x_min` / `x_max` (TS does this too), and by `y_max` when they lie wholly below the slice's base (`SliceIndex::wholly_below`; not a region with an edge vertical but for rounding, whose clip can reach above it).
+- **Geometry index** (`model/slice_index.rs`, `Slope::slice_index`, a lazy cache like the others; not in TS). TS scans the ground, the external boundary and every region for each slice, which took half the time of a model with a ground of 140 points. The index is built once per geometry:
+  - a region of many vertices is cut down to those that matter to the slice's strip before it is clipped;
+  - a point between the model's sides, above its floor and below the ground is inside the external boundary without ray casting. Points at a vertex of the ground are not answered this way: on a vertical face the ray casting decides, as before;
+  - lines of 16 points and more whose x never decrease (the ground, water lines) are read by bisection (`interpolation::segments_at`).
+  Models of few points gain nothing from it (about 2 % more instructions). `SliceIndex::default()` leaves the regions, the boundary and the check of the bases against the ground to the plain scans; the tests in the file compare the two, and the bisection with the scan.
 - **Solver arrays** (`getSlicePropertyArrays` allocates about 25 `Float64Array`s per solve) become a `SliceArrays` of SoA `Vec<f64>`s, cleared and refilled per surface.
 - **Object spreads in `analyseSlope`** (`{...p, fos: null, slices: null, crack: undefined, converged: true}`) become `p.clone_for_evaluation()`. It clones geometry only. The `points` `Vec` clone is the only allocation.
 - **Slice retention.** TS keeps `slices` on every evaluated plane: about 12k planes × about 50 slices in a non-circular run, a few hundred MB in JS. Rust uses `enum SliceRetention { All, Critical }` on `RunCtx`.
@@ -192,7 +197,7 @@ Child slopes refer only to their own material table. Ids must never cross slopes
   - `Critical` is used by the app, the browser version and Python: `run_analysis`, the facade's `analyseSlope` and the reliability analysis. The evaluator drops each plane's slices once the plane is evaluated, and the critical plane is evaluated again at the end, which gives the same slices.
   - A Monte Carlo sample (`MonteCarloSampler::sample_on`) is one surface, evaluated once under either: it keeps the slices until the next sample instead of dropping and restoring them.
   - Results are identical. Only the memory differs.
-- **Rule for optimisations:** an optimisation may never change which branch is taken or the order of float operations. Example: `getYAtX` must keep its linear first-segment-wins scan at vertical steps. Every optimisation lands with a differential test.
+- **Rule for optimisations:** an optimisation may never change which branch is taken or the order of float operations. Example: `getYAtX` must keep its linear first-segment-wins scan at vertical steps (the bisection only skips segments that cannot contain x). Every optimisation lands with a differential test.
 
 ---
 

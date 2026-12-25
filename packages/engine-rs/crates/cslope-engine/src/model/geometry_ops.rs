@@ -14,7 +14,7 @@ pub mod jts;
 
 use crate::error::EngineError;
 use crate::js;
-use crate::math::interpolation::get_y_at_x;
+use crate::math::interpolation::{get_y_at_x, get_y_at_x_in, segments_at};
 use jts::algorithm::{locate_in_polygon_ring, Coord, JtsError, JtsResult, Location};
 use serde::{Deserialize, Serialize};
 
@@ -254,7 +254,12 @@ pub fn get_surface_line(px: &[f64], py: &[f64]) -> Result<Polyline, EngineError>
 /// "left" and "right" values differ.  Returns NaN when no segment on that
 /// side contains x.
 pub fn polyline_y_at_side(px: &[f64], py: &[f64], x: f64, side: Side) -> f64 {
-    for i in 0..px.len().saturating_sub(1) {
+    polyline_y_at_side_in(px, py, x, side, false)
+}
+
+/// `polyline_y_at_side`; `sorted` as `interpolation::is_sorted` gives it.
+fn polyline_y_at_side_in(px: &[f64], py: &[f64], x: f64, side: Side, sorted: bool) -> f64 {
+    for i in segments_at(px, x, sorted) {
         let a = js::math::min(px[i], px[i + 1]);
         let b = js::math::max(px[i], px[i + 1]);
         if b - a < 1e-12 {
@@ -276,7 +281,13 @@ pub fn polyline_y_at_side(px: &[f64], py: &[f64], x: f64, side: Side) -> f64 {
 /// y of a polyline at x approached from one side (at a vertical step the
 /// two sides differ), or its plain value where that side has no segment.
 pub fn polyline_y_from(px: &[f64], py: &[f64], x: f64, side: Side) -> f64 {
-    let y = polyline_y_at_side(px, py, x, side);
+    polyline_y_from_in(px, py, x, side, false)
+}
+
+/// `polyline_y_from`; `sorted` as `interpolation::is_sorted` gives it (the
+/// value is the same).
+pub fn polyline_y_from_in(px: &[f64], py: &[f64], x: f64, side: Side, sorted: bool) -> f64 {
+    let y = polyline_y_at_side_in(px, py, x, side, sorted);
     if y.is_finite() {
         y
     } else if py.len() < px.len() {
@@ -284,7 +295,7 @@ pub fn polyline_y_from(px: &[f64], py: &[f64], x: f64, side: Side) -> f64 {
         let padded: Vec<f64> = (0..px.len()).map(|i| at(py, i)).collect();
         get_y_at_x(px, &padded, x)
     } else {
-        get_y_at_x(px, py, x)
+        get_y_at_x_in(px, py, x, sorted)
     }
 }
 

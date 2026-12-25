@@ -14,6 +14,7 @@ pub mod reliability;
 pub mod result_warnings;
 pub mod search;
 pub mod sgi3d;
+pub mod slice_index;
 pub mod slices;
 pub mod slope;
 pub mod solvers;

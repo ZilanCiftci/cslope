@@ -665,8 +665,9 @@ porters. Each names where it lives.
   surface.ts (`belowGroundBoundary`) and search.ts (`materialInterfaces`),
   which depend only on the geometry and which material lies where, all
   changed through `reset_results`; `materials_changed` (new models of the
-  same materials) keeps these two. `basinOf`'s per-plane cache and the y-intersection
-  caches are dropped (pure functions).
+  same materials) keeps these two and the slices' geometry index
+  (model/slice_index.rs, not in TypeScript). `basinOf`'s per-plane cache
+  and the y-intersection caches are dropped (pure functions).
 - **Children**: `set_earlier_stage` / `set_drawdown_before` take ownership
   (`Option<Box<Slope>>`); `set_drawdown_before` returns the error of the
   options it passes on.

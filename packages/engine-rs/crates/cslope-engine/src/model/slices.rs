@@ -12,12 +12,15 @@
 use crate::error::{EngineError, Result};
 use crate::js;
 use crate::math::circle::{get_circle_line_intersections, get_circle_y_coordinate_at_x};
-use crate::math::interpolation::{get_y_at_x, get_y_at_x_many};
+use crate::math::interpolation::{get_y_at_x, get_y_at_x_in, get_y_at_x_many, is_sorted};
 use crate::math::loads::calculate_all_loads;
 use crate::math::polygon::is_point_in_polygon;
 use crate::model::composite::{floor_dip_tolerance, floor_y_at};
-use crate::model::geometry_ops::{material_layer_top_at, polyline_y_from, Polyline, Side};
+use crate::model::geometry_ops::{
+    material_layer_top_at, polyline_y_from, polyline_y_from_in, Polyline, Side,
+};
 use crate::model::reinforcement::{apply_reinforcement, effective_vertical_stress_with_loads};
+use crate::model::slice_index::SliceIndex;
 use crate::model::slope::{Pt, Slope};
 use crate::model::surface::{polyline_crossings_x, polyline_y_at};
 use crate::model::waternet::waternet_pore_pressure;
@@ -58,6 +61,8 @@ pub struct SliceScratch {
     /// A fragment in global coordinates (spatially varying unit weight).
     gx: Vec<f64>,
     gy: Vec<f64>,
+    /// A region cut down to a slice's strip (`SliceIndex::cut`).
+    cut: (Vec<f64>, Vec<f64>),
 }
 
 impl SliceScratch {
@@ -69,6 +74,7 @@ impl SliceScratch {
             by: vec![0.0; 64],
             gx: Vec::new(),
             gy: Vec::new(),
+            cut: (Vec::new(), Vec::new()),
         }
     }
 
@@ -271,6 +277,8 @@ pub struct SliceEnv<'a> {
     /// The material table the regions' `MaterialId`s index.
     pub materials: &'a [Material],
     pub material_geometries: &'a [GeometryWithMaterial],
+    /// The index of `material_geometries` (`Slope::slice_index`).
+    pub index: &'a SliceIndex,
     /// Per-material water (`waterForMaterial`).
     pub water_for_material: Option<&'a WaterForMaterial<'a>>,
     /// Base of a non-circular surface (straight within the slice); then
@@ -446,27 +454,29 @@ pub fn create_slice(
     // Σ γ·A·ȳ (local y), for the centre of gravity
     let mut weight_moment_y = 0.0;
 
-    for m in material_geometries {
+    // (the base of a circle sags below its ends)
+    let base_low = js::math::min(js::math::min(y0_bottom, y1_bottom), y_bottom);
+    for (k, m) in material_geometries.iter().enumerate() {
         // Fast X-bounds check
         if let (Some(x_max), Some(x_min)) = (m.x_max, m.x_min) {
             if x_max < x0 || x_min > x1 {
                 continue;
             }
         }
+        if env.index.wholly_below(k, x0, x1, base_low) {
+            continue;
+        }
         let material = &materials[m.material.0 as usize];
 
         // Step 1: Vertical clip (global coordinates), as clip_polygon_vertical.
         let n_in = m.px.len();
         scratch.ensure(2 * n_in + 8);
-        let mut n = clip_vertical_into(
-            &m.px,
-            &m.py,
-            n_in,
-            x0,
-            true,
-            &mut scratch.ax,
-            &mut scratch.ay,
-        );
+        let (px, py) = env
+            .index
+            .cut(k, m, x0, x1, &mut scratch.cut)
+            .unwrap_or((&m.px, &m.py));
+        let mut n =
+            clip_vertical_into(px, py, px.len(), x0, true, &mut scratch.ax, &mut scratch.ay);
         if n > 0 {
             n = clip_vertical_into(
                 &scratch.ax,
@@ -595,20 +605,23 @@ pub fn create_slice(
     // rejected as entering the rock.
     let mut lift_below = false;
     if let (true, Some(above)) = (base_inside, base_material) {
-        let holds_below = |g: &GeometryWithMaterial| {
+        let mut holds_below = |k: usize, g: &GeometryWithMaterial| {
             (match (g.x_min, g.x_max) {
                 (Some(x_min), Some(x_max)) => x >= x_min && x <= x_max,
                 _ => true,
-            }) && point_in_shifted_polygon(0.0, -lift, &g.px, &g.py, g.px.len(), x, y_bottom)
+            }) && {
+                let (px, py) = env
+                    .index
+                    .cut_for_point(k, g, x0, x1, &mut scratch.cut)
+                    .unwrap_or((&g.px, &g.py));
+                point_in_shifted_polygon(0.0, -lift, px, py, px.len(), x, y_bottom)
+            }
         };
-        if !material_geometries
-            .iter()
-            .any(|g| g.material == above && holds_below(g))
-        {
-            let below = material_geometries
-                .iter()
-                .find(|g| g.material != above && holds_below(g))
-                .map(|g| g.material);
+        let regions = || material_geometries.iter().enumerate();
+        if !regions().any(|(k, g)| g.material == above && holds_below(k, g)) {
+            let below = regions()
+                .find(|&(k, g)| g.material != above && holds_below(k, g))
+                .map(|(_, g)| g.material);
             if let Some(below) = below {
                 if !is_rock(&materials[below.0 as usize].model) {
                     let sigma = (total_weight / width) * js::math::pow(js::math::cos(alpha), 2.0);
@@ -893,6 +906,14 @@ fn line_y_from(line: &Polyline, x: f64, side: Side) -> f64 {
     polyline_y_from(&line.x, &line.y, x, side)
 }
 
+/// y of a line at each x, approached from one side.
+fn line_ys_from(line: &Polyline, xs: &[f64], side: Side) -> Vec<f64> {
+    let sorted = is_sorted(&line.x);
+    xs.iter()
+        .map(|&x| polyline_y_from_in(&line.x, &line.y, x, side, sorted))
+        .collect()
+}
+
 /// Water line that gives the free water standing on the ground at x: the
 /// line governing pore pressure in the material just below the ground
 /// there (its own line, else the main line), or None without water. x must
@@ -952,14 +973,8 @@ impl<'a> EdgeYsCache<'a> {
             Some(i) => i,
             None => {
                 let n = self.slices_x.len();
-                let left: Vec<f64> = self.slices_x[..n - 1]
-                    .iter()
-                    .map(|&x| line_y_from(line, x, Side::Right))
-                    .collect();
-                let right: Vec<f64> = self.slices_x[1..]
-                    .iter()
-                    .map(|&x| line_y_from(line, x, Side::Left))
-                    .collect();
+                let left = line_ys_from(line, &self.slices_x[..n - 1], Side::Right);
+                let right = line_ys_from(line, &self.slices_x[1..], Side::Left);
                 self.entries.push((key, left, right));
                 self.entries.len() - 1
             }
@@ -1007,6 +1022,7 @@ pub fn get_slices(
     let Some(surf_xy) = slope.surface_line_xy() else {
         return Err(EngineError::new("Surface line not defined"));
     };
+    let index = slope.slice_index();
     let poly: Option<&[Pt]> = points.filter(|p| p.len() >= 2);
     let arc_y = |x: f64| get_circle_y_coordinate_at_x(cx, cy, radius, x);
 
@@ -1381,7 +1397,7 @@ pub fn get_slices(
     let base_lift = 1e-6 * js::math::max(1.0, slope.model_height());
     for &sx in &sx_array {
         let y = base_y(sx);
-        if y < slope.get_external_y_intersection(sx)? - base_lift
+        if y < get_y_at_x_in(&surf_xy.x, &surf_xy.y, sx, index.ground_sorted) - base_lift
             && !slope.is_inside_external_boundary(sx, y + base_lift)
         {
             return Ok(Vec::new());
@@ -1431,14 +1447,8 @@ pub fn get_slices(
     // vertical face the averaged value would put the top below the base and
     // the slice next to the face would be dropped.
     let surface_y_from = |x: f64, side: Side| line_y_from(surf_xy, x, side);
-    let y_tops_l: Vec<f64> = slices_x[..n_slices]
-        .iter()
-        .map(|&x| surface_y_from(x, Side::Right))
-        .collect();
-    let y_tops_r: Vec<f64> = slices_x[1..]
-        .iter()
-        .map(|&x| surface_y_from(x, Side::Left))
-        .collect();
+    let y_tops_l = line_ys_from(surf_xy, &slices_x[..n_slices], Side::Right);
+    let y_tops_r = line_ys_from(surf_xy, &slices_x[1..], Side::Left);
 
     // Water table y-values
     // At the slice edges from the slice's own side, so that a vertical step
@@ -1451,14 +1461,8 @@ pub fn get_slices(
     let mut main_water: Option<(Vec<f64>, Vec<f64>, Vec<f64>)> = None;
     if let Some(w) = main_line {
         main_water = Some((
-            slices_x[..n_slices]
-                .iter()
-                .map(|&x| line_y_from(w, x, Side::Right))
-                .collect(),
-            slices_x[1..]
-                .iter()
-                .map(|&x| line_y_from(w, x, Side::Left))
-                .collect(),
+            line_ys_from(w, &slices_x[..n_slices], Side::Right),
+            line_ys_from(w, &slices_x[1..], Side::Left),
             get_y_at_x_many(&w.x, &w.y, &sx_array),
         ));
     }
@@ -1585,6 +1589,7 @@ pub fn get_slices(
         let env = SliceEnv {
             materials,
             material_geometries: slope.material_geometries(),
+            index,
             water_for_material: if slope.has_material_water_tables() {
                 Some(&water_for_material)
             } else {
