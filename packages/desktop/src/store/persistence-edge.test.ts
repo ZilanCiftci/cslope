@@ -306,6 +306,9 @@ describe("parseProjectFile: models", () => {
     ).toMatchObject({ runState: "done", progress: 1, result: { minFOS: 1.3 } });
     // A result the app cannot show is dropped.
     expect(parseOne({ runState: "done", result: { minFOS: 1.3 } })).toMatchObject({ runState: "idle", result: null });
+    // its warnings are kept as saved, also one of a kind this version does not know
+    const warnings = [{ code: "outline-crosses-itself", message: "A." }, { code: "of-a-later-version", message: "B." }];
+    expect(parseOne({ runState: "done", result: { ...result, warnings } }).result?.warnings).toEqual(warnings);
     // a 3D result is kept whole or dropped, the rest of the result stays
     const sgi3d = {
       factorOfSafety: 1.03, f2dCritical: 0.92, equation: "2-3",

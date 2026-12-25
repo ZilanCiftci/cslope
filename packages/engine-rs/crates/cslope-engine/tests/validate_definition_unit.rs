@@ -4,6 +4,7 @@
 //! code.
 #![allow(clippy::disallowed_methods)]
 
+use cslope_engine::math::polygon::outline_crossing;
 use cslope_engine::model::geometry_ops::polygonize_regions;
 use cslope_engine::types::validate_definition::{validate, Issue, Severity};
 use serde_json::{json, Value};
@@ -646,4 +647,143 @@ fn interslice_data_points_that_make_no_function_are_named() {
         Some(&json!({"intersliceFunction": "half-sine", "intersliceDataPoints": []})),
     );
     assert!(!other.iter().any(|i| i.code == "interslice-data-points"));
+}
+
+// ── an outline that crosses itself ───────────────────────────────
+
+const OUTLINE: [[f64; 2]; 6] = [
+    [0., -5.],
+    [0., 10.],
+    [10., 10.],
+    [30., 0.],
+    [45., 0.],
+    [45., -5.],
+];
+
+/// The outline with `more` points put in before point `at`.
+fn outline_with(at: usize, more: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let mut r = OUTLINE.to_vec();
+    r.splice(at..at, more.iter().copied());
+    r
+}
+
+#[test]
+fn an_outline_that_crosses_itself_is_a_warning() {
+    let def = |ring: &[[f64; 2]]| {
+        json!({
+            "coordinates": ring,
+            "materials": [{ "name": "A", "model": { "kind": "mohr-coulomb", "unitWeight": 19, "cohesion": 8, "frictionAngle": 28 } }],
+        })
+    };
+    assert!(validate(&def(&OUTLINE), None).is_empty());
+    // two points of the ground in the wrong order: the only issue
+    let mut r = OUTLINE;
+    r.swap(1, 2);
+    let issues = validate(&def(&r), None);
+    assert_eq!(issues.len(), 1, "{}", show(&issues));
+    assert_eq!(
+        warning_message(&def(&r), None, "/coordinates", "outline-crosses-itself"),
+        "The exterior boundary crosses itself near (8.182, 7.273): the ground surface and the regions are not what its points show, and the factor of safety is not reliable. Check the order and the position of its points."
+    );
+    // every swap of two points but the two that leave a simple outline
+    for i in 0..6 {
+        for j in i + 1..6 {
+            let mut r = OUTLINE;
+            r.swap(i, j);
+            let found = validate(&def(&r), None)
+                .iter()
+                .any(|i| i.code == "outline-crosses-itself");
+            assert_eq!(found, ![(2, 3), (3, 4)].contains(&(i, j)), "swap {i} {j}");
+        }
+    }
+}
+
+#[test]
+fn an_outline_that_only_touches_itself_does_not_cross_itself() {
+    // closed; a repeated point; an edge run back along itself; rounding
+    for ring in [
+        outline_with(6, &[OUTLINE[0]]),
+        outline_with(3, &[OUTLINE[2]]),
+        outline_with(3, &[[20., 5.], [20., 8.], [20., 5.]]),
+        outline_with(
+            3,
+            &[
+                [20., 5.],
+                [20.001, 5.001],
+                [20.001, 4.999],
+                [19.999, 5.0005],
+            ],
+        ),
+        // a notch whose bottom touches the base from above
+        outline_with(4, &[[38., 0.], [40., -5.], [42., 0.]]),
+    ] {
+        assert_eq!(outline_crossing(&ring), None, "{ring:?}");
+    }
+}
+
+#[test]
+fn an_outline_that_crosses_an_edge_at_one_of_its_points_crosses_itself() {
+    // the ground goes down through the base and up again, with a point on
+    // the base itself (points on a grid): both ways round, any first point
+    let ring = outline_with(4, &[[36., -5.], [38., -8.], [40., -5.]]);
+    for k in 0..ring.len() {
+        let mut r = ring.clone();
+        r.rotate_left(k);
+        for r in [r.clone(), r.into_iter().rev().collect()] {
+            let [x, y] = outline_crossing(&r).unwrap_or_else(|| panic!("{r:?}"));
+            assert!((x == 36. || x == 40.) && y == -5., "{x}, {y}");
+        }
+    }
+}
+
+#[test]
+fn the_crossing_of_an_outline_is_found_as_by_every_pair_of_its_edges() {
+    let mut seed = 1u32;
+    let mut random = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        f64::from(seed >> 8) / f64::from(1u32 << 24)
+    };
+    let mut crossed = 0;
+    for _ in 0..2000 {
+        // points round a circle, their radii and angles moved at random
+        let n = 5 + (random() * 8.0) as usize;
+        let shake = random() * 5.0;
+        let ring: Vec<[f64; 2]> = (0..n)
+            .map(|i| {
+                let a = (i as f64 + shake * random()) / n as f64 * std::f64::consts::TAU;
+                let r = 5.0 + 5.0 * random();
+                [r * a.cos(), r * a.sin()]
+            })
+            .collect();
+        let side = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
+            (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) > 0.0
+        };
+        let crosses = (0..n).any(|i| {
+            (i + 2..n).any(|j| {
+                let (a, b, c, d) = (ring[i], ring[i + 1], ring[j], ring[(j + 1) % n]);
+                (i > 0 || j < n - 1)
+                    && side(a, b, c) != side(a, b, d)
+                    && side(c, d, a) != side(c, d, b)
+            })
+        });
+        assert_eq!(outline_crossing(&ring).is_some(), crosses, "{ring:?}");
+        crossed += usize::from(crosses);
+    }
+    assert!((500..1500).contains(&crossed), "{crossed}");
+}
+
+#[test]
+fn no_verification_problem_has_an_outline_that_crosses_itself() {
+    let v = golden();
+    let cases = v["cases"].as_array().unwrap();
+    assert!(cases.len() > 80);
+    for c in cases {
+        assert!(
+            !validate(&c["definition"], None)
+                .iter()
+                .any(|i| i.code == "outline-crosses-itself"),
+            "{}",
+            c["id"]
+        );
+    }
 }

@@ -6,6 +6,7 @@
 
 use crate::error::Result;
 use crate::js;
+use crate::math::polygon::outline_crossing;
 use crate::model::search::plane_key;
 use crate::model::slope::{SearchPlane, Slope};
 use crate::model::solvers::{janbu_correction_factor, solved_effective_normals};
@@ -428,8 +429,24 @@ fn block_edge_parts(
     }
 }
 
+/// The outline (in model space) crosses itself (outline_crossing). The
+/// ground surface is then not the line through its upper points, nor the
+/// soil below it what is drawn, and nothing in the analysis stops on it.
+/// Used for the result's warning and for `validate`'s.
+pub fn outline_crossing_message(coords: &[[f64; 2]]) -> Option<String> {
+    let [x, y] = outline_crossing(coords)?;
+    let fmt = |v: f64| js::num::to_string(js::math::round(v * 1000.0) / 1000.0);
+    Some(format!(
+        "The exterior boundary crosses itself near ({}, {}): the ground surface and the regions are not what its points show, and the factor of safety is not reliable. Check the order and the position of its points.",
+        fmt(x),
+        fmt(y)
+    ))
+}
+
 /// Warnings for an analysed slope (after analyse_slope):
 ///
+/// - "outline-crosses-itself": the exterior boundary crosses itself
+///   (outline_crossing_message).
 /// - "dangling-boundary": a material boundary with an end inside a region
 ///   (off the outline and every other boundary after snapping) does not
 ///   split it, so the layer it was meant to bound is not in the model.
@@ -498,6 +515,15 @@ pub fn analysis_warnings(
         count: None,
         boundary_index: None,
     };
+    let (px, py) = slope.external_boundary_xy();
+    let outline = px
+        .iter()
+        .zip(py)
+        .map(|(&x, &y)| Ok([slope.to_model_x(x)?, y]))
+        .collect::<Result<Vec<[f64; 2]>>>()?;
+    if let Some(m) = outline_crossing_message(&outline) {
+        warnings.push(warn(AnalysisWarningCode::OutlineCrossesItself, m));
+    }
     for &i in slope.dangling_boundaries() {
         warnings.push(AnalysisWarning {
             boundary_index: Some(i),

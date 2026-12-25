@@ -27,6 +27,7 @@ use crate::math::polygon::{point_in_ring, point_on_ring};
 use crate::model::build_slope::build_slope;
 use crate::model::canonical::to_canonical_slope_definition;
 use crate::model::geometry_ops::{keyhole_ring, polygonize_regions_detailed};
+use crate::model::result_warnings::outline_crossing_message;
 use crate::model::slope::AnalysisOptionsPatch;
 use crate::types::slope_definition::{
     material_model_of, SlopeDefinition, WaterTableMode, WaterTableValue,
@@ -996,6 +997,14 @@ fn model_rules(def: &SlopeDefinition, pre: &str, out: &mut Vec<Issue>) {
     let tol = 1e-6 * (1.0 + (x_max - x_min).abs());
     let outside = |x: f64| x < x_min - tol || x > x_max + tol;
     let range = format!("{} to {}", fmt(x_min), fmt(x_max));
+
+    if let Some(m) = outline_crossing_message(coords) {
+        out.push(Issue::warning(
+            format!("{pre}/coordinates"),
+            "outline-crosses-itself",
+            m,
+        ));
+    }
 
     // Materials: at least one, unique names, valid models.
     if def.materials.is_empty() {

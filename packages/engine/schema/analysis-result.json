@@ -57,7 +57,8 @@
         "steep-entry-tension",
         "search-edge",
         "model-edge",
-        "local-surface"
+        "local-surface",
+        "outline-crosses-itself"
       ],
       "type": "string"
     },
