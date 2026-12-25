@@ -25,7 +25,7 @@ import type { SlopeDefinition } from "../types/slope-definition";
 import type { SearchPlane, Slope } from "../model/slope";
 import { wasm } from "../facade/internal";
 import { buildSlope } from "../model/build-slope";
-import { mapAnalysisResultToModelSpace, oppositeDirectionDefinition, resolveOrientation } from "../model/canonical";
+import { oppositeDirectionDefinition, resolveOrientation } from "../model/canonical";
 import { h } from "../facade/wire";
 
 export interface RunAnalysisHooks {
@@ -53,11 +53,12 @@ function analysisSlope(def: SlopeDefinition, options: Partial<AnalysisOptions>):
   return slope;
 }
 
-/** analyse with the search run by `analyse`: the same result. */
+/** analyse with the search run by `analyse`: the same result, in model coordinates. */
 async function analyseWith(def: SlopeDefinition, options: AnalysisOptions, run: AnalyseHook): Promise<AnalysisResult> {
   const start = performance.now();
   const slope = analysisSlope(def, options);
-  return analysisResult(slope, await run(slope, def, options), options, start);
+  const minFOS = await run(slope, def, options);
+  return assemble(slope, minFOS, options, start, def);
 }
 
 /** The lower FOS of the two directions, with the direction it slides in. */
@@ -83,16 +84,16 @@ export async function runAnalysisAsync(def: SlopeDefinition, options: AnalysisOp
   let result: AnalysisResult;
   if (both) {
     const oppositeDef = oppositeDirectionDefinition(def);
-    const ownResult = mapAnalysisResultToModelSpace(await analyseWith(def, options, analyse), def);
+    const ownResult = await analyseWith(def, options, analyse);
     let opposite: AnalysisResult | undefined;
     try {
-      opposite = mapAnalysisResultToModelSpace(await analyseWith(oppositeDef, options, analyse), oppositeDef);
+      opposite = await analyseWith(oppositeDef, options, analyse);
     } catch {
       opposite = undefined;
     }
     result = governingDirection(def, ownResult, opposite);
   } else {
-    result = mapAnalysisResultToModelSpace(await analyseWith(def, options, analyse), def);
+    result = await analyseWith(def, options, analyse);
   }
   result.elapsedMs = performance.now() - start;
   return result;
@@ -108,5 +109,10 @@ export function displayPoints(p: SearchPlane): [number, number][] | undefined {
 
 /** The result of an analysed slope (canonical space). */
 export function analysisResult(slope: Slope, minFOS: number | null, options: AnalysisOptions, start: number): AnalysisResult {
-  return wasm().analysis_result(h(slope), minFOS ?? undefined, options, performance.now() - start) as AnalysisResult;
+  return assemble(slope, minFOS, options, start);
+}
+
+/** analysisResult; with the canonical definition `def`, in model coordinates. */
+function assemble(slope: Slope, minFOS: number | null, options: AnalysisOptions, start: number, def?: SlopeDefinition): AnalysisResult {
+  return wasm().analysis_result(h(slope), minFOS ?? undefined, options, performance.now() - start, def) as AnalysisResult;
 }

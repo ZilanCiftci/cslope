@@ -5,20 +5,23 @@
 //!
 //! Steps cross as a handle: the facade's generator resumes the engine's
 //! state machine, yields each batch to the driver (which evaluates it, in
-//! JavaScript or on a pool of workers) and hands the evaluated planes back
-//! on the next resume. A reliability analysis's slope to analyse is moved
+//! JavaScript) and hands the evaluated planes back on the next resume. For a
+//! pool of workers the batch stays in the engine and its chunks cross as
+//! numbers (`steps_advance`, api/packed.rs). A reliability analysis's slope to analyse is moved
 //! into the slope registry while JavaScript analyses it.
 
 use crate::api::model::{call, js_to_engine};
+use crate::api::packed;
 use crate::api::slope::{insert_slope, remove_slope, with_slope, with_slope_mut};
 use crate::api::wire::{planes_from_js, planes_to_js};
 use crate::convert::{from_js, to_js};
 use crate::errors::{js_error, IntoJsResult};
 use crate::registry::Registry;
-use cslope_engine::api::ctx::{Clock, ProgressEvent, RunCtx};
+use cslope_engine::api::ctx::{Clock, EvalCtx, ProgressEvent, RunCtx, SliceRetention};
 use cslope_engine::api::run_analysis as ra;
-use cslope_engine::error::Result as EngineResult;
+use cslope_engine::error::{EngineError, Result as EngineResult};
 use cslope_engine::model::block_search::{block_search, block_search_steps};
+use cslope_engine::model::canonical::map_analysis_result_to_model_space;
 use cslope_engine::model::optimize::{
     optimise_non_circular, optimise_non_circular_steps_with, optimise_polylines,
     optimise_polylines_steps_with, OptimiseOptions,
@@ -26,7 +29,10 @@ use cslope_engine::model::optimize::{
 use cslope_engine::model::reliability as rel;
 use cslope_engine::model::search::set_entry_exit_planes;
 use cslope_engine::model::slope::{AnalysisOptionsPatch, SearchPlane, Slope};
-use cslope_engine::model::solvers::AnalyseSlopeSteps;
+use cslope_engine::model::solvers::{
+    evaluate_planes_ctx, get_morgenstern_price_solver, restore_critical_slices, AnalyseSlopeSteps,
+    EvalScratch,
+};
 use cslope_engine::model::steps::{BoxedSteps, PlaneSteps, Step};
 use cslope_engine::types::{SearchMethod, SlopeDefinition};
 use js_sys::Function;
@@ -286,21 +292,12 @@ fn resume(entry: &mut StepsEntry, back: Option<Vec<SearchPlane>>) -> JsResult<St
                 planes: None,
                 fos: None,
             }),
-            Step::Done(planes) => {
-                let best = planes.iter().find_map(|p| p.fos);
-                with_slope_mut(slope, |sl| {
-                    sl.set_search_results(planes);
-                    cslope_engine::model::solvers::restore_critical_slices(sl)
-                })?
-                .js()?;
-                crate::api::slope::mark_slices_dropped(slope);
-                Ok(StepOut {
-                    done: true,
-                    batch: None,
-                    planes: None,
-                    fos: Some(best),
-                })
-            }
+            Step::Done(planes) => Ok(StepOut {
+                done: true,
+                batch: None,
+                planes: None,
+                fos: Some(finish_analysis(slope, planes)?),
+            }),
         },
         Kind::Planes(s) => match step(s, slope, back)? {
             Step::Batch(_) => Ok(StepOut {
@@ -317,6 +314,122 @@ fn resume(entry: &mut StepsEntry, back: Option<Vec<SearchPlane>>) -> JsResult<St
             }),
         },
     }
+}
+
+/// The end of `analyseSlopeSteps`: the results on the slope, with the
+/// critical slices only; returns the minimum factor.
+fn finish_analysis(slope: u32, planes: Vec<SearchPlane>) -> JsResult<Option<f64>> {
+    let best = planes.iter().find_map(|p| p.fos);
+    with_slope_mut(slope, |sl| {
+        sl.set_search_results(planes);
+        restore_critical_slices(sl)
+    })?
+    .js()?;
+    crate::api::slope::mark_slices_dropped(slope);
+    Ok(best)
+}
+
+// ── an analysis on a pool of workers ─────────────────────────────
+//
+// (packages/engine/src/parallel/pool.ts; the batch stays in the engine)
+
+/// What `steps_advance` reached.
+#[derive(Serialize)]
+struct Advanced {
+    done: bool,
+    /// The surfaces of the batch to evaluate.
+    count: usize,
+    /// At the end: the minimum factor.
+    fos: Option<f64>,
+}
+
+/// The steps of `analyse_steps_new` with their slope's handle.
+fn with_analysis<R>(
+    handle: u32,
+    f: impl FnOnce(u32, &mut AnalyseSlopeSteps) -> JsResult<R>,
+) -> JsResult<R> {
+    STEPS.with(|r| {
+        let mut r = r.borrow_mut();
+        let entry = r.get_mut(handle).map_err(|e| js_error(&e.to_string()))?;
+        match &mut entry.kind {
+            Kind::Analyse(s) => f(entry.slope, s),
+            Kind::Planes(_) => Err(js_error("These steps are not an analysis.")),
+        }
+    })
+}
+
+/// Surfaces `[start, end)` of the batch.
+fn chunk(
+    steps: &mut AnalyseSlopeSteps,
+    start: usize,
+    end: usize,
+) -> EngineResult<&mut [SearchPlane]> {
+    (steps.batch().get_mut(start..end))
+        .ok_or_else(|| EngineError::range("The batch does not have these surfaces."))
+}
+
+/// Resumes an analysis whose last batch was evaluated with `steps_evaluate`
+/// and `steps_take_chunk`, to its next batch or its end.
+#[wasm_bindgen]
+pub fn steps_advance(handle: u32) -> JsResult<JsValue> {
+    with_analysis(handle, |slope, steps| {
+        let step = with_slope(slope, |sl| steps.resume(sl))?.js()?;
+        to_js(&match step {
+            Step::Batch(_) => Advanced {
+                done: false,
+                count: steps.batch().len(),
+                fos: None,
+            },
+            Step::Done(planes) => Advanced {
+                done: true,
+                count: 0,
+                fos: finish_analysis(slope, planes)?,
+            },
+        })
+    })
+}
+
+/// Surfaces `[start, end)` of the batch, for `evaluate_packed` of another
+/// thread's engine.
+#[wasm_bindgen]
+pub fn steps_pack_chunk(handle: u32, start: usize, end: usize) -> JsResult<Vec<f64>> {
+    with_analysis(handle, |_, steps| {
+        packed::pack_surfaces(chunk(steps, start, end).js()?).js()
+    })
+}
+
+/// The answer of `evaluate_packed` for surfaces `[start, end)`.
+#[wasm_bindgen]
+pub fn steps_take_chunk(handle: u32, start: usize, end: usize, data: &[f64]) -> JsResult<()> {
+    with_analysis(handle, |_, steps| {
+        packed::unpack_outcomes(data, chunk(steps, start, end).js()?).js()
+    })
+}
+
+/// Evaluates surfaces `[start, end)` of the batch here.
+#[wasm_bindgen]
+pub fn steps_evaluate(handle: u32, start: usize, end: usize) -> JsResult<()> {
+    with_analysis(handle, |slope, steps| {
+        let planes = chunk(steps, start, end).js()?;
+        with_slope(slope, |sl| evaluate_without_slices(sl, planes))?.js()
+    })
+}
+
+/// Evaluates the `count` surfaces of `steps_pack_chunk` on this thread's
+/// slope, for `steps_take_chunk`.
+#[wasm_bindgen]
+pub fn evaluate_packed(handle: u32, count: usize, data: &[f64]) -> JsResult<Vec<f64>> {
+    let mut planes = packed::unpack_surfaces(data, count).js()?;
+    with_slope(handle, |sl| evaluate_without_slices(sl, &mut planes))?.js()?;
+    packed::pack_outcomes(&mut planes).js()
+}
+
+fn evaluate_without_slices(slope: &Slope, planes: &mut [SearchPlane]) -> EngineResult<()> {
+    let ctx = EvalCtx {
+        mp_solver: get_morgenstern_price_solver(),
+        retention: SliceRetention::Critical,
+    };
+    evaluate_planes_ctx(slope, planes, &ctx, &mut EvalScratch::new())
 }
 
 // ── reliability ──────────────────────────────────────────────────
@@ -591,7 +704,7 @@ pub fn run_analysis(
     let clock = JsClock;
     // (the product path: the critical slices only, as the app's worker)
     let mut ctx = RunCtx {
-        retention: cslope_engine::api::ctx::SliceRetention::Critical,
+        retention: SliceRetention::Critical,
         progress: if on_progress.is_some() {
             Some(&mut progress)
         } else {
@@ -608,14 +721,17 @@ pub fn run_analysis(
 }
 
 /// `analysisResult(slope, minFOS, options, start)`: `elapsed_ms` is the
-/// time since `start`.
+/// time since `start`. With `def` (the canonical definition) the result is
+/// in model coordinates (`mapAnalysisResultToModelSpace`).
 #[wasm_bindgen]
 pub fn analysis_result(
     handle: u32,
     min_fos: Option<f64>,
     options: JsValue,
     elapsed_ms: f64,
+    def: JsValue,
 ) -> JsResult<JsValue> {
+    let def: Option<SlopeDefinition> = from_js(def, "slope definition")?;
     let options: AnalysisOptionsPatch = from_js(options, "analysis options")?;
     let dropped = crate::api::slope::slices_dropped(handle);
     let r = with_slope_mut(handle, |s| {
@@ -628,7 +744,10 @@ pub fn analysis_result(
     if dropped {
         crate::api::slope::mark_slices_dropped(handle);
     }
-    to_js(&r)
+    match def {
+        Some(def) => to_js(&map_analysis_result_to_model_space(&r, &def)),
+        None => to_js(&r),
+    }
 }
 
 #[wasm_bindgen]

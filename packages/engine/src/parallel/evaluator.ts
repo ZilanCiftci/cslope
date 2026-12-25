@@ -7,6 +7,8 @@ import type { AnalysisOptions } from "../types/analysis";
 import type { SlopeDefinition } from "../types/slope-definition";
 import { buildSlope } from "../model/build-slope";
 import type { Slope } from "../model/slope";
+import { wasm } from "../facade/internal";
+import { h } from "../facade/wire";
 import { evaluatePlanes, setMorgensternPriceSolver } from "../model/solvers";
 import { monteCarloSampler, type MonteCarloSampler, type RandomVariable } from "../model/reliability";
 import { planeWithoutSlices, type EvaluatorEndpoint, type ToEvaluator } from "./protocol";
@@ -36,6 +38,10 @@ export function serveEvaluator(endpoint: EvaluatorEndpoint): void {
     setMorgensternPriceSolver(c.mpSolver);
     return c;
   };
+  const slopeOf = (key: number): Slope => {
+    const c = context(key);
+    return (c.slope ??= buildAnalysisSlope(c.def, c.options));
+  };
   endpoint.listen((m: ToEvaluator) => {
     switch (m.type) {
       case "context":
@@ -50,10 +56,16 @@ export function serveEvaluator(endpoint: EvaluatorEndpoint): void {
         return;
       case "planes":
         try {
-          const c = context(m.key);
-          c.slope ??= buildAnalysisSlope(c.def, c.options);
-          evaluatePlanes(c.slope, m.planes);
+          evaluatePlanes(slopeOf(m.key), m.planes);
           endpoint.send({ type: "planes-done", job: m.job, planes: m.planes.map(planeWithoutSlices) });
+        } catch (err) {
+          endpoint.send({ type: "job-error", job: m.job, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      case "surfaces":
+        try {
+          const data = wasm().evaluate_packed(h(slopeOf(m.key)), m.count, m.data) as Float64Array<ArrayBuffer>;
+          endpoint.send({ type: "surfaces-done", job: m.job, data }, [data.buffer]);
         } catch (err) {
           endpoint.send({ type: "job-error", job: m.job, error: err instanceof Error ? err.message : String(err) });
         }

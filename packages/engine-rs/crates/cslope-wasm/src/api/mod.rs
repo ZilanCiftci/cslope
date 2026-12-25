@@ -11,6 +11,7 @@ pub mod fem_testing;
 pub mod geometry;
 pub mod math;
 pub mod model;
+mod packed;
 #[cfg(feature = "testing")]
 pub mod project_testing;
 pub mod slope;

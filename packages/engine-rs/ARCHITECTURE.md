@@ -625,7 +625,13 @@ pub struct Serial;                                         // default; wasm
 
 - WASM threads (SharedArrayBuffer, atomics, `-Z build-std`) need nightly Rust and cross-origin isolation under `file://`. Rejected.
 - Even serial, Rust/WASM is 8–11× faster than TS. Phase 6 ships with one engine per analysis worker.
-- If more speed is wanted, the design for multi-worker evaluation is the **deterministic replay driver**. It needs no rewrite of the search into a state machine, so the port stays faithful:
+- **As built**, the app spreads one analysis over several workers (`EvaluatorPool`, packages/engine/src/parallel): the search is a state machine after all (`PlaneSteps`), so no replay is needed.
+  - The coordinator's engine holds the steps and each batch (`steps_advance`). Batches under 16 surfaces are evaluated there; larger ones are split into chunks of at least 4 (the last may be smaller) between the evaluators and the coordinator (`steps_evaluate`).
+  - A chunk crosses as one transferred `Float64Array`: `steps_pack_chunk` → `evaluate_packed` in the evaluator's engine → `steps_take_chunk`. No JavaScript object is made per surface, and no slice leaves the engine that made it; the critical slices are evaluated again at the end.
+  - The layout is written once, in Rust (cslope-wasm `api/packed.rs`): the same function writes and reads, and it names every field of `SearchPlane`, so a new field does not compile until it is sent or listed as not sent. TypeScript passes the numbers on unread. A list of the wrong length is an error.
+  - The result is assembled and mapped to model coordinates in the engine (`analysis_result`), as on one thread.
+  - The result equals that of one thread bit for bit (parallel-result.test.ts).
+- The design considered before, for multi-worker evaluation without a state machine, was the **deterministic replay driver**:
   1. Helper workers each build the same `Slope` from `(definition, options)`. The build is deterministic, so all copies are identical.
   2. The coordinator runs `run_analysis` with `Evaluator = Replay { memo: Vec<Vec<PlaneOutcome>>, threshold }`.
   3. At the k-th batch of size ≥ threshold, if `memo[k]` exists it is applied. Otherwise the run aborts with `NeedBatch { k, planes }` (packed `Float64Array`, the spike's `eval_batch` layout).
@@ -735,7 +741,7 @@ What TypeScript remains in `packages/engine/src`, and why none of it is engine c
 | `types/*.ts` | Type declarations, data constants (defaults, ranges, partial factor presets, `MATERIAL_MODEL_LABELS`) and wrappers (`Material`, `Udl`, `LineLoad`, strength, validation) | Types and UI data the app reads at module load; the computation is the engine's |
 | `math/*.ts`, `model/*.ts` (but those below), `fem/*.ts`, `api/run-analysis.ts` | One wrapper per engine function; `model/slope.ts` is the `Slope` class over an engine handle (snapshot cache, material identity, setters) | Thin API: each call goes to `wasm()` or, for the tests' internal functions, `testCall` |
 | `model/steps.ts`, `api/run-analysis.ts` (`runAnalysisAsync`) | Drivers of the engine's step machines: hand each batch of surfaces to an evaluator (in the same thread or on a pool) and back | Control flow between workers; every surface is generated and evaluated by the engine |
-| `parallel/*.ts` | The evaluator pool and its message protocol (chunks of surfaces to workers, results back in order) | Worker orchestration, no computation |
+| `parallel/*.ts` | The evaluator pool and its message protocol (chunks of surfaces to workers, results back in order; the surfaces as numbers only the engine reads) | Worker orchestration, no computation |
 | `facade/*.ts` | Conversion at the boundary: slices and planes in bulk (`slice-codec.ts`), handles, material identity, write-back of changed slices | The boundary itself |
 | `verification/*.ts` | The verification problems (data), the tolerance policy (`agrees`, `referenceTolerance`), presentation (labels, formatting), thin runners (`runVerification`, `runFemVerification`, `runReliabilityCase`) over the engine; `layered()` builds problem definitions for tests | Data and the comparison with published values, not analysis |
 | `model/property-helpers.ts`, `model/verification-shard.ts`, `parallel/test-pool.ts` | Test support: seeded random models, test sharding, an in-process pool | Tests only, not exported |

@@ -2,6 +2,12 @@
  * Messages between a coordinator (the thread running a search) and its
  * evaluators (workers that evaluate trial surfaces for it). Everything is
  * plain data, sent by structured clone, which keeps every number exactly.
+ *
+ * The pool sends surfaces as numbers the engines on both sides read and
+ * write (crates/cslope-wasm/src/api/packed.rs defines the layout; nothing
+ * here depends on it): as objects, their copies between the threads cost
+ * more than the evaluation. An evaluator also takes them as objects
+ * ("planes").
  */
 
 import type { AnalysisOptions } from "../types/analysis";
@@ -27,6 +33,8 @@ export type ToEvaluator =
   | { type: "drop-context"; key: number }
   /** Evaluate the planes (without their slices) as evaluatePlanes does. */
   | { type: "planes"; job: number; key: number; planes: SearchPlane[] }
+  /** Evaluate `count` surfaces, packed by the coordinator's engine. */
+  | { type: "surfaces"; job: number; key: number; count: number; data: Float64Array<ArrayBuffer> }
   /** F of each set of values on the context's surface (monteCarloSampler). */
   | { type: "samples"; job: number; key: number; values: number[][] }
   /** The coordinator is done: forget every context. */
@@ -36,6 +44,8 @@ export type ToEvaluator =
 export type FromEvaluator =
   /** The planes as evaluated, in the order sent, without their slices. */
   | { type: "planes-done"; job: number; planes: SearchPlane[] }
+  /** What the evaluation gave for the surfaces, packed by the evaluator's engine. */
+  | { type: "surfaces-done"; job: number; data: Float64Array<ArrayBuffer> }
   | { type: "samples-done"; job: number; fos: (number | null)[] }
   | { type: "job-error"; job: number; error: string };
 
@@ -44,7 +54,8 @@ export type FromEvaluator =
  * for the browser's ports and workers).
  */
 export interface Endpoint<In, Out> {
-  send(message: Out): void;
+  /** `transfer`: buffers of the message to move instead of copying them (an endpoint may copy). */
+  send(message: Out, transfer?: Transferable[]): void;
   listen(handler: (message: In) => void): void;
   close?(): void;
 }
@@ -56,7 +67,7 @@ export type EvaluatorEndpoint = Endpoint<ToEvaluator, FromEvaluator>;
 
 /** Something with postMessage and onmessage: a MessagePort or a Worker. */
 export interface MessageTarget {
-  postMessage(message: unknown): void;
+  postMessage(message: unknown, transfer?: Transferable[]): void;
   onmessage: ((event: MessageEvent) => void) | null;
   close?(): void;
 }
@@ -64,7 +75,7 @@ export interface MessageTarget {
 /** An endpoint over a browser MessagePort or Worker. */
 export function webEndpoint<In, Out>(target: MessageTarget): Endpoint<In, Out> {
   return {
-    send: (message) => target.postMessage(message),
+    send: (message, transfer) => (transfer ? target.postMessage(message, transfer) : target.postMessage(message)),
     listen: (handler) => {
       target.onmessage = (event: MessageEvent) => handler(event.data as In);
     },
