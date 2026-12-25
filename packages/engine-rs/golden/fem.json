@@ -43,6 +43,25 @@
       "fos": 1.5712938527343756
     },
     {
+      "id": "V055",
+      "analysis": "strength-reduction",
+      "covers": "non-associated, K0 initial stresses",
+      "options": {
+        "elementSize": 2.8575,
+        "fTolerance": 0.002,
+        "materialParameters": {
+          "*": {
+            "youngsModulus": 100000,
+            "poissonsRatio": 0.3,
+            "dilationAngle": 0
+          }
+        },
+        "flowRule": "non-associated",
+        "initialStress": "k0"
+      },
+      "fos": 1.3809125000000004
+    },
+    {
       "id": "V093",
       "analysis": "strength-reduction",
       "covers": "Davis B",
@@ -56,13 +75,24 @@
     {
       "id": "V050b",
       "analysis": "strength-reduction",
-      "covers": "Davis B, weak layer, water table",
+      "covers": "Davis B, weak layer",
       "options": {
         "elementSize": 2.5,
         "fTolerance": 0.002,
         "flowRule": "davis-b"
       },
       "fos": 1.24609375
+    },
+    {
+      "id": "V003",
+      "analysis": "strength-reduction",
+      "covers": "Davis B, water table",
+      "options": {
+        "elementSize": 4.375,
+        "fTolerance": 0.002,
+        "flowRule": "davis-b"
+      },
+      "fos": 1.109375
     },
     {
       "id": "V020",
@@ -98,18 +128,6 @@
         }
       },
       "fos": 1.2890625
-    },
-    {
-      "id": "V093",
-      "analysis": "strength-reduction",
-      "covers": "Davis B, K0 initial stresses",
-      "options": {
-        "elementSize": 1.25,
-        "fTolerance": 0.002,
-        "flowRule": "davis-b",
-        "initialStress": "k0"
-      },
-      "fos": 1.357421875
     },
     {
       "id": "V106a",

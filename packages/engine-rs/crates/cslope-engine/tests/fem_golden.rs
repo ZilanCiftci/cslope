@@ -96,7 +96,7 @@ fn factors_of_safety_match_golden() {
         }
     });
     let failures = failures.into_inner().unwrap();
-    assert!(cases.len() >= 21, "too few analyses: {}", cases.len());
+    assert!(cases.len() >= 22, "too few analyses: {}", cases.len());
     assert!(
         failures.is_empty(),
         "{} finite element factors of safety that differ from the golden ones:\n{}",
