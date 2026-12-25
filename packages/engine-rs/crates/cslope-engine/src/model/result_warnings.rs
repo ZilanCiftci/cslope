@@ -8,10 +8,14 @@ use crate::error::Result;
 use crate::js;
 use crate::math::polygon::outline_crossing;
 use crate::model::search::plane_key;
-use crate::model::slope::{SearchPlane, Slope};
-use crate::model::solvers::{janbu_correction_factor, solved_effective_normals};
+use crate::model::slope::{AnalysisOptionsPatch, SearchPlane, Slope};
+use crate::model::solvers::{
+    evaluate_plane, janbu_correction_factor, solved_effective_normals, EvalScratch, MpSolver,
+};
 use crate::model::surface_slide::{frictional_surface_slide, surface_slide_message};
-use crate::types::analysis::{AnalysisMethod, AnalysisWarning, AnalysisWarningCode, SearchMethod};
+use crate::types::analysis::{
+    AnalysisMethod, AnalysisWarning, AnalysisWarningCode, SearchMethod, SurfaceRejection,
+};
 use crate::types::geometry::Slice;
 use crate::types::material::Material;
 use std::f64::consts::PI;
@@ -122,6 +126,104 @@ pub fn steep_entry_tension_message(slope: &Slope, plane: &SearchPlane, n: usize)
         "The surface enters the slope at {}° and {slices} on tension at the base (N′ < 0 or a low m_α), which soil cannot take; the factor of safety is then unreliable (higher or lower than with the steep part cut off). A tension crack cutting off the steep part (Options › Crack at base angle, for example 60–70°) removes it.",
         js::num::to_fixed(angle, 0)
     ))
+}
+
+/// Share of the reported minimum by which the Bishop factor of a surface
+/// left out must lie below it for the warning "lower-bishop-factor".
+pub const LOWER_BISHOP_MARGIN: f64 = 0.01;
+
+/// Morgenstern–Price (or Spencer) left circles out of the search because
+/// they reached no equilibrium, and the lowest of their Bishop factors lies
+/// below the reported minimum `fos` by more than LOWER_BISHOP_MARGIN: the
+/// minimum may then be too high. On a φ = 0 circle Bishop's factor is exact
+/// (moment equilibrium alone fixes it), also where no λ brings force
+/// equilibrium to the same factor: on a 10 m, 60° slope with cu = 40 kPa and
+/// γ = 18 kN/m³ the search ends at 1.239, and the lowest circle has 1.168
+/// (Taylor's chart: 1.16). None when it does not apply.
+///
+/// Not counted, as their Bishop factor says nothing:
+/// - non-circular surfaces and composite circles (see "bishop-non-circular");
+/// - a circle that Bishop's method rejects too (no convergence, a factor
+///   ≤ 0, m_α ≤ 0), or left out for another reason than equilibrium;
+/// - a circle that relies on tension at a base with friction (N′ < 0 where
+///   tan φ′ > 0, as "negative-effective-normal"): the tension there takes
+///   part of the resistance away, or adds to it, and F with it. Where φ = 0
+///   the resistance does not depend on N′.
+///
+/// The Bishop factor each evaluation starts from (the point λ = 0 of
+/// `lff_array`) picks the candidates, so an ordinary search costs one look
+/// at its surfaces. They are then evaluated by Bishop's method, the lowest
+/// first until one counts: the factor is the one a Bishop analysis gives.
+fn lower_bishop_message(slope: &Slope, fos: f64) -> Result<Option<String>> {
+    if slope.method() != AnalysisMethod::MorgensternPrice {
+        return Ok(None);
+    }
+    let limit = (1.0 - LOWER_BISHOP_MARGIN) * fos;
+    let mut left_out: Vec<(f64, &SearchPlane)> = slope
+        .search()
+        .iter()
+        .filter(|p| {
+            p.rejection == Some(SurfaceRejection::NotConverged)
+                && p.converged == Some(false)
+                && p.points.is_none()
+                && p.composite.is_none()
+        })
+        .filter_map(|p| {
+            let at_zero = p.lff_array.iter().flatten().find(|e| e[0] == 0.0)?;
+            (at_zero[1] > 0.0 && at_zero[1] < limit).then_some((at_zero[1], p))
+        })
+        .collect();
+    if left_out.is_empty() {
+        return Ok(None);
+    }
+    left_out.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let mut bishop = slope.clone();
+    bishop.set_search_results(Vec::new());
+    bishop.update_analysis_options(&AnalysisOptionsPatch {
+        method: Some(AnalysisMethod::Bishop.into()),
+        ..Default::default()
+    })?;
+    let mut scratch = EvalScratch::new();
+    for (_, p) in left_out {
+        let mut plane = p.clone();
+        evaluate_plane(&bishop, &mut plane, MpSolver::default(), &mut scratch)?;
+        let (Some(f), Some(mut slices)) = (plane.fos, plane.slices.take()) else {
+            continue;
+        };
+        if f >= limit || tension_with_friction(&bishop, &mut slices, f) {
+            continue;
+        }
+        let entry = plane.crack.unwrap_or(plane.lc);
+        return Ok(Some(format!(
+            "The minimum may be too high: a circle left out because it did not reach equilibrium, from {} to {}, has F = {} with Bishop's method, below the reported {}. Run Bishop to compare.",
+            show_point(slope.to_model_x(entry[0])?, entry[1]),
+            show_point(slope.to_model_x(plane.rc[0])?, plane.rc[1]),
+            js::num::to_fixed(f, 3),
+            js::num::to_fixed(fos, 3)
+        )));
+    }
+    Ok(None)
+}
+
+/// Whether a slice of a surface solved at `fos` has N′ < 0 on a base with
+/// friction (φ′ > 0, the undrained strength of a combined analysis not
+/// governing).
+fn tension_with_friction(slope: &Slope, slices: &mut [Slice], fos: f64) -> bool {
+    let Some(normals) = solved_effective_normals(slope, slices, fos, None) else {
+        return true;
+    };
+    let limit = negative_normal_limit(&normals);
+    slices
+        .iter()
+        .zip(&normals)
+        .any(|(s, &n)| n < limit && s.phi > 0.0 && s.undrained_governs != Some(true))
+}
+
+/// N′ below this counts as negative (see NEGATIVE_NORMAL_TOLERANCE).
+fn negative_normal_limit(normals: &[f64]) -> f64 {
+    let scale = js::math::max_of(&normals.iter().map(|n| n.abs()).collect::<Vec<f64>>());
+    -NEGATIVE_NORMAL_TOLERANCE * scale
 }
 
 fn slices_text(n: usize, verb: [&str; 2]) -> String {
@@ -488,6 +590,10 @@ pub(crate) fn show_point(x: f64, y: f64) -> String {
 ///   complete equilibrium on a surface entering steeper than
 ///   STEEP_ENTRY_LIMIT (steep_entry_message): the critical surface is a
 ///   closest pair, or no surface has a factor at all.
+/// - "lower-bishop-factor": Morgenstern–Price or Spencer left out a circle
+///   without equilibrium whose Bishop factor is lower than the minimum by
+///   more than LOWER_BISHOP_MARGIN (lower_bishop_message): the minimum may
+///   be too high.
 /// - "steep-entry-tension": the critical surface enters steeper than
 ///   STEEP_ENTRY_LIMIT and slices on its entry side rely on tension
 ///   (N′ < 0 or low m_α), with any method (steep_entry_tension_message).
@@ -502,7 +608,8 @@ pub(crate) fn show_point(x: f64, y: f64) -> String {
 ///   ground surface, the model's edge (model_edge_message): a wider model
 ///   may have a lower factor.
 ///
-/// Only the critical surface is checked (all surfaces when none solved).
+/// Only the critical surface is checked (all surfaces when none solved, and
+/// those left out for "lower-bishop-factor").
 /// `effective_normals` are its base N′ when the caller already has them
 /// (solved_effective_normals); otherwise they are solved here, on a copy of
 /// its slices: TypeScript's solve also rewrites `undrainedGoverns` on the
@@ -610,6 +717,11 @@ pub fn analysis_warnings(
             m.clone(),
         ));
     }
+    if let Some(fos) = crit.and_then(|c| c.fos) {
+        if let Some(m) = lower_bishop_message(slope, fos)? {
+            warnings.push(warn(AnalysisWarningCode::LowerBishopFactor, m));
+        }
+    }
     if let Some(m) = crit.and_then(|c| search_edge_message(slope, c)) {
         warnings.push(warn(AnalysisWarningCode::SearchEdge, m));
     }
@@ -640,15 +752,10 @@ pub fn analysis_warnings(
     // on tension at the base: N′ < 0 or a low m_α.
     let mut entry_tension = vec![false; slices.len().max(normals.as_ref().map_or(0, |n| n.len()))];
     if let Some(normals) = normals.as_ref().filter(|n| !n.is_empty()) {
-        let scale = js::math::max_of(&normals.iter().map(|n| n.abs()).collect::<Vec<f64>>());
-        let negative = normals
-            .iter()
-            .filter(|&&n| n < -NEGATIVE_NORMAL_TOLERANCE * scale)
-            .count();
+        let limit = negative_normal_limit(normals);
+        let negative = normals.iter().filter(|&&n| n < limit).count();
         for (i, &n) in normals.iter().enumerate() {
-            if n < -NEGATIVE_NORMAL_TOLERANCE * scale
-                && slices.get(i).is_some_and(|s| s.alpha > 0.0)
-            {
+            if n < limit && slices.get(i).is_some_and(|s| s.alpha > 0.0) {
                 entry_tension[i] = true;
             }
         }

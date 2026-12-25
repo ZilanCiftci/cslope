@@ -9,18 +9,24 @@ mod model_core_support;
 mod solvers_support;
 
 use cslope_engine::api::ctx::RunCtx;
+#[cfg(feature = "rayon")]
+use cslope_engine::api::{
+    ctx::{Rayon, SliceRetention},
+    run_analysis::run_analysis,
+};
 use cslope_engine::model::build_slope::build_slope;
 use cslope_engine::model::canonical::to_canonical_slope_definition;
 use cslope_engine::model::geometry_ops::polygonize_regions_detailed;
 use cslope_engine::model::result_warnings::{
     analysis_warnings, entry_inclination, shallow_cohesionless_message,
-    steep_entry_tension_message, M_ALPHA_WARNING_LIMIT,
+    steep_entry_tension_message, LOWER_BISHOP_MARGIN, M_ALPHA_WARNING_LIMIT,
 };
 use cslope_engine::model::slope::{AnalysisOptionsPatch, SearchPlane, Slope};
-use cslope_engine::model::solvers::{analyse_slope, solved_effective_normals};
+use cslope_engine::model::solvers::{analyse_slope, evaluate_planes, solved_effective_normals};
 use cslope_engine::model::surface_slide::{frictional_surface_slide, surface_slide_message};
 use cslope_engine::types::{
     default_analysis_options, AnalysisWarning, AnalysisWarningCode, Slice, SlopeDefinition,
+    SurfaceRejection,
 };
 use model_core_support::{close, def};
 use serde_json::{json, Value};
@@ -968,5 +974,263 @@ fn warns_when_the_outline_crosses_itself_where_the_user_drew_it() {
             build_slope(&canonical).err().unwrap().message,
             format!("The exterior boundary crosses itself near {at}, so the material boundaries could not be split into regions. Check the order and the position of its points.")
         );
+    }
+}
+
+// ── lower-bishop-factor ───────────────────────────────────────────
+
+/// A 10 m high slope of one soil at `angle`°, 10 m of soil below the toe.
+fn face_def(orientation: &str, angle: f64, model: Value) -> Value {
+    let run = 10.0 / (angle * DEG).tan();
+    let mut coordinates = vec![
+        [-30.0, -10.0],
+        [-30.0, 10.0],
+        [0.0, 10.0],
+        [run, 0.0],
+        [run + 30.0, 0.0],
+        [run + 30.0, -10.0],
+    ];
+    if orientation == "rtl" {
+        // mirrored about x = 0, sliding to the left
+        coordinates.iter_mut().for_each(|p| p[0] = -p[0]);
+        coordinates.reverse();
+    }
+    json!({
+        "orientation": orientation,
+        "coordinates": coordinates,
+        "materials": [{ "name": "Soil", "model": model }],
+    })
+}
+
+fn clay(cu: f64) -> Value {
+    json!({ "kind": "undrained", "unitWeight": 18, "undrainedShearStrength": cu })
+}
+
+/// The analysis with the options of a new project in the app.
+fn as_in_the_app(def: Value, method: &str, extra: Value) -> (f64, Slope) {
+    let mut o = json!({ "slices": 30, "iterations": 1000, "refinedIterations": 500, "tolerance": 0.001, "compositeSurfaces": true });
+    for (k, v) in extra.as_object().unwrap() {
+        o[k] = v.clone();
+    }
+    let (fos, slope) = run_verification(def, method, o);
+    (fos.expect("a valid surface"), slope)
+}
+
+fn lower_bishop(s: &Slope) -> Option<String> {
+    find(s, AnalysisWarningCode::LowerBishopFactor).map(|w| w.message)
+}
+
+/// The numbers after "F = " and "below the reported " of the message.
+fn factors(m: &str) -> [f64; 2] {
+    ["F = ", "below the reported "].map(|before| {
+        let rest = m.split(before).nth(1).unwrap();
+        let number = rest.split(' ').next().unwrap();
+        number.trim_end_matches('.').parse().unwrap()
+    })
+}
+
+#[test]
+fn warns_when_a_circle_left_out_has_a_lower_bishop_factor() {
+    for (orientation, ends) in [
+        ("ltr", "from (-7.642, 10) to (5.67, 0.18)"),
+        ("rtl", "from (7.642, 10) to (-5.67, 0.18)"),
+    ] {
+        let def = face_def(orientation, 60.0, clay(40.0));
+        let (fos, slope) = as_in_the_app(def.clone(), "Morgenstern-Price", json!({}));
+        let m = lower_bishop(&slope).expect("a warning");
+        assert_eq!(
+            m,
+            format!("The minimum may be too high: a circle left out because it did not reach equilibrium, {ends}, has F = 1.189 with Bishop's method, below the reported 1.239. Run Bishop to compare.")
+        );
+        close(fos, 1.239, 3);
+        // Taylor's chart (stability number 0.191 at 60°): F = 40 / (0.191 · 18 · 10).
+        let (bishop, _) = as_in_the_app(def, "Bishop", json!({}));
+        close(bishop, 40.0 / (0.191 * 180.0), 1);
+        assert!(bishop <= 1.189 && bishop < 0.95 * fos, "{bishop}");
+    }
+}
+
+#[test]
+fn the_factor_named_is_the_one_bishop_gives_the_circle() {
+    let def = face_def("ltr", 60.0, clay(40.0));
+    let (fos, mut slope) = as_in_the_app(def, "Morgenstern-Price", json!({}));
+    let [named, reported] = factors(&lower_bishop(&slope).unwrap());
+    close(reported, fos, 3);
+    // every circle left out, by Bishop's method: none is lower than the one named
+    let mut left_out: Vec<SearchPlane> = slope
+        .search()
+        .iter()
+        .filter(|p| p.converged == Some(false) && p.fos.is_none())
+        .cloned()
+        .collect();
+    assert!(left_out.len() > 100);
+    slope
+        .update_analysis_options(&serde_json::from_value(json!({ "method": "Bishop" })).unwrap())
+        .unwrap();
+    evaluate_planes(&slope, &mut left_out).unwrap();
+    let lowest = left_out.iter().filter_map(|p| p.fos).fold(9.0, f64::min);
+    close(named, lowest, 3);
+}
+
+#[test]
+fn spencer_warns_too_and_bishop_and_janbu_never() {
+    let def = |angle| face_def("ltr", angle, clay(40.0));
+    let spencer =
+        json!({ "intersliceFunction": "constant", "iterations": 300, "refinedIterations": 0 });
+    let warned = [55.0, 60.0, 65.0, 70.0].iter().any(|&a| {
+        lower_bishop(&as_in_the_app(def(a), "Morgenstern-Price", spencer.clone()).1).is_some()
+    });
+    assert!(warned);
+    for method in ["Bishop", "Janbu"] {
+        assert_eq!(
+            lower_bishop(&as_in_the_app(def(60.0), method, json!({})).1),
+            None
+        );
+    }
+}
+
+#[test]
+fn a_difference_within_the_margin_is_not_worth_a_warning() {
+    // 70°: a circle left out has a Bishop factor 0.9 % below the minimum
+    let def = face_def("ltr", 70.0, clay(40.0));
+    let (fos, mut slope) = as_in_the_app(def, "Morgenstern-Price", json!({}));
+    assert_eq!(lower_bishop(&slope), None);
+    let mut planes = slope.search().to_vec();
+    let lowest = planes
+        .iter()
+        .filter(|p| p.fos.is_none())
+        .filter_map(|p| p.lff_array.as_ref()?.iter().find(|e| e[0] == 0.0))
+        .map(|e| e[1])
+        .fold(9.0, f64::min);
+    assert!(lowest < 0.995 * fos && lowest > (1.0 - LOWER_BISHOP_MARGIN) * fos);
+    // the same circles under a minimum just above the margin
+    planes[0].fos = Some(lowest / (1.0 - LOWER_BISHOP_MARGIN) + 0.002);
+    slope.set_search_results(planes);
+    assert!(lower_bishop(&slope).is_some());
+}
+
+#[test]
+fn circles_whose_bishop_factor_says_nothing_are_not_named() {
+    // Drained, 75°: Bishop's factor of the lowest circle left out is 2 %
+    // lower, but rests on tension at bases with friction near the crest.
+    let def = json!({
+        "orientation": "ltr",
+        "coordinates": [[-15, -2.5], [-15, 5], [0, 5], [1.34, 0], [16.34, 0], [16.34, -2.5]],
+        "materials": [{ "name": "Soil", "model": mc(19.0, 6.0, 21.0) }],
+    });
+    let (fos, slope) = as_in_the_app(def, "Morgenstern-Price", json!({}));
+    let lowest = |s: &Slope| {
+        s.search()
+            .iter()
+            .filter(|p| p.fos.is_none())
+            .filter_map(|p| p.lff_array.as_ref()?.iter().find(|e| e[0] == 0.0))
+            .map(|e| e[1])
+            .filter(|&f| f > 0.0)
+            .fold(9.0, f64::min)
+    };
+    assert!(lowest(&slope) < 0.99 * fos, "{} {fos}", lowest(&slope));
+    assert_eq!(lower_bishop(&slope), None);
+
+    // Undrained: the circles named otherwise, as composite or non-circular
+    // surfaces or as left out for another reason than equilibrium.
+    let def = face_def("ltr", 60.0, clay(40.0));
+    let (_, slope) = as_in_the_app(def, "Morgenstern-Price", json!({}));
+    assert!(lower_bishop(&slope).is_some());
+    let changes: [fn(&mut SearchPlane); 3] = [
+        |p| p.composite = Some(vec![p.lc, p.rc]),
+        // (the circle's own arc as a polyline: Bishop has a factor for it too)
+        |p| {
+            let (x0, x1) = (p.lc[0], p.rc[0]);
+            let on_arc = |i: i32| {
+                let x = x0 + (x1 - x0) * f64::from(i) / 20.0;
+                [x, p.cy - (p.radius.powi(2) - (x - p.cx).powi(2)).sqrt()]
+            };
+            let mut points: Vec<_> = (0..=20).map(on_arc).collect();
+            (points[0], points[20]) = (p.lc, p.rc);
+            p.points = Some(points);
+        },
+        |p| p.rejection = Some(SurfaceRejection::TooShallow),
+    ];
+    for change in changes {
+        let mut planes = slope.search().to_vec();
+        planes
+            .iter_mut()
+            .filter(|p| p.fos.is_none())
+            .for_each(change);
+        let mut s = slope.clone();
+        s.set_search_results(planes);
+        assert_eq!(lower_bishop(&s), None);
+    }
+}
+
+#[test]
+fn ordinary_slopes_do_not_get_the_warning() {
+    let layered = json!({
+        "orientation": "ltr",
+        "coordinates": [[-30, -10], [-30, 8], [0, 8], [16, 0], [46, 0], [46, -10]],
+        "materials": [
+            { "name": "Fill", "model": mc(19.0, 3.0, 33.0) },
+            { "name": "Clay", "model": clay(45.0) },
+        ],
+        "materialBoundaries": [{ "coordinates": [[-30, 2], [12, 2]] }],
+        "regionAssignments": [
+            { "point": [-29, 5], "materialName": "Fill" },
+            { "point": [-29, -4], "materialName": "Clay" },
+        ],
+        "waterTable": { "mode": "custom", "value": [[-30, 4], [0, 3], [16, 0], [46, 0]] },
+        "udls": [{ "magnitude": 15, "x1": -7, "x2": -1 }],
+    });
+    for def in [
+        layered,
+        face_def("ltr", 27.0, clay(45.0)),
+        face_def("ltr", 34.0, mc(19.0, 5.0, 30.0)),
+        face_def("ltr", 45.0, mc(19.0, 12.0, 32.0)),
+    ] {
+        let (_, slope) = as_in_the_app(def, "Morgenstern-Price", json!({}));
+        assert_eq!(lower_bishop(&slope), None);
+    }
+}
+
+/// With design values every factor is that of the reduced strength.
+#[test]
+fn with_partial_factors_the_warning_compares_the_design_factors() {
+    let def = face_def("ltr", 60.0, clay(60.0));
+    let factors_of = json!({ "partialFactors": { "cu": 1.5, "cohesion": 1.3, "tanPhi": 1.3, "variableLoad": 1.4 } });
+    let (_, slope) = as_in_the_app(def, "Morgenstern-Price", factors_of);
+    assert_eq!(factors(&lower_bishop(&slope).unwrap()), [1.189, 1.239]);
+}
+
+#[cfg(feature = "rayon")]
+#[test]
+fn the_warning_is_the_same_on_one_and_four_threads() {
+    let def = face_def("ltr", 60.0, clay(40.0));
+    let (_, serial) = as_in_the_app(def.clone(), "Morgenstern-Price", json!({}));
+    let expected = lower_bishop(&serial);
+    assert!(expected.is_some());
+    let def: SlopeDefinition = serde_json::from_value(def).unwrap();
+    let canonical = to_canonical_slope_definition(&def, None).unwrap();
+    let options: AnalysisOptionsPatch = serde_json::from_value(json!({
+        "method": "Morgenstern-Price", "slices": 30, "iterations": 1000, "refinedIterations": 500,
+        "tolerance": 0.001, "compositeSurfaces": true,
+    }))
+    .unwrap();
+    for threads in [1, 4] {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap();
+        let result = pool.install(|| {
+            let evaluator = Rayon::default();
+            let mut ctx = RunCtx {
+                retention: SliceRetention::Critical,
+                ..RunCtx::with_evaluator(&evaluator)
+            };
+            run_analysis(&canonical, &options, &mut ctx).unwrap()
+        });
+        let warnings = result.warnings.unwrap();
+        let w = warnings
+            .iter()
+            .find(|w| w.code == AnalysisWarningCode::LowerBishopFactor);
+        assert_eq!(w.map(|w| w.message.clone()), expected, "{threads} threads");
     }
 }

@@ -38,6 +38,12 @@ const customs = {
   customSurfaces: [{ points: [[0, 30], [20, 18], [45, 18.5]] as [number, number][] }],
 };
 
+/** A 60° slope in clay: circles without equilibrium, some with a Bishop factor below the minimum. */
+const steepClay = {
+  coordinates: [[-30, -10], [-30, 10], [0, 10], [5.7735, 0], [35.7735, 0], [35.7735, -10]],
+  materials: [{ name: "Clay", model: { kind: "undrained", unitWeight: 18, undrainedShearStrength: 40 } }],
+} as unknown as SlopeDefinition;
+
 /** A property of the result that shows the model is of its kind. */
 type Shows = (r: AnalysisResult) => unknown;
 
@@ -46,6 +52,7 @@ const cases: [string, SlopeDefinition, Partial<AnalysisOptions>, Shows][] = [
   ["composite surfaces", onRock, { method: "Bishop", compositeSurfaces: true }, (r) => r.allSurfaces.some((s) => s.points)],
   ["custom surfaces, crack, minimum sizes", customs, { method: "Janbu", tensionCrackDepth: 3, minSlipArea: 40, minSlipDepth: 2 }, (r) => r.customSurfaces!.length === 3 && r.discardedBySize],
   ["water, Morgenstern-Price", problem("V063"), { method: "Morgenstern-Price" }, (r) => r.criticalSurface],
+  ["circles left out with a lower Bishop factor", steepClay, { method: "Morgenstern-Price" }, (r) => r.warnings?.some((w) => w.code === "lower-bishop-factor")],
   ["non-circular", problem("V050b"), { method: "Morgenstern-Price", intersliceFunction: "constant", nonCircularOptimization: true }, (r) => r.criticalSurface!.points],
   ["both directions", problem("V001"), { method: "Bishop", bothDirections: true }, (r) => r.slidingDirection],
 ];

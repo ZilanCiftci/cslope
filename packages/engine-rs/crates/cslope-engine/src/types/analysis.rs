@@ -706,6 +706,7 @@ pub enum AnalysisWarningCode {
     ModelEdge,
     LocalSurface,
     OutlineCrossesItself,
+    LowerBishopFactor,
 }
 
 /// Something about the input or the critical surface that the factor of
