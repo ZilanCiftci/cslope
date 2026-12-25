@@ -1008,6 +1008,9 @@ porters. Each names where it lives.
   invariant) are `EngineError::new` passed up through `Result`. Newton's
   failed tangent factorisation is caught as in TypeScript (the elastic
   stiffness takes the step).
+- **Newton's line search** forms the tangent at the full step only and,
+  after a shorter step, once more at the step taken; TypeScript formed it at
+  every trial step. The numbers are the same.
 - **Other choices**: `pile_forces` returns `Vec<(pile, PileForces)>` in the
   order first met (the `Map`); `build_piles` takes the model's data in
   `PileInput` (its two closures become `gauss_unit_weight` with the
