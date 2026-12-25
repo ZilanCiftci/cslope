@@ -313,6 +313,40 @@ describe(tool("edit_loads"), () => {
     expect(store().udls).toEqual([]);
   });
 
+  it("turns down a negative magnitude of either kind, added or changed, and says what to do instead", () => {
+    for (const kind of ["distributed", "line"] as const) {
+      const before = modelSnapshot();
+      const added = call("edit_loads", { kind, action: "add", magnitude: -20 });
+      expect(added.ok).toBe(false);
+      expect(modelSnapshot()).toBe(before);
+      expect(added.error).toBe(
+        `The magnitude of a ${kind === "line" ? "line load" : "distributed load"} cannot be negative, got -20. A load acts downward (a line load along its angle), and cSlope has no upward load. ` +
+          "Give a magnitude of 0 or more for a downward load; to take away load, lower the magnitude of an existing load or remove it. " +
+          "If the user wants an uplift force, say that it cannot be modeled as a load.",
+      );
+      const id = (call("edit_loads", { kind, action: "add", magnitude: 20 }).data as { id: string }).id;
+      const loaded = modelSnapshot();
+      expect(call("edit_loads", { kind, action: "update", id, magnitude: -0.5 }).ok).toBe(false);
+      expect(modelSnapshot()).toBe(loaded);
+      expect(call("edit_loads", { kind, action: "update", id, magnitude: 0 }).ok).toBe(true);
+    }
+  });
+
+  it("does not copy a negative magnitude to a new load, and leaves one the call does not name", () => {
+    // as an imported file can give it
+    store().addUdl();
+    const id = store().udls[0].id;
+    store().updateUdl(id, { magnitude: -20 });
+    const before = modelSnapshot();
+    const added = call("edit_loads", { kind: "distributed", action: "add" });
+    expect(added.ok).toBe(false);
+    expect(modelSnapshot()).toBe(before);
+    expect(added.error).toMatch(/^Give the magnitude of the new distributed load: without one it takes that of the last load, which is negative\. /);
+    expect(call("edit_loads", { kind: "distributed", action: "add", magnitude: 5 }).ok).toBe(true);
+    expect(call("edit_loads", { kind: "distributed", action: "update", id, x1: 1 }).ok).toBe(true);
+    expect(call("edit_loads", { kind: "distributed", action: "remove", id }).ok).toBe(true);
+  });
+
   it("adds an inclined line load and turns down fields of the other kind", () => {
     const r = call("edit_loads", { kind: "line", action: "add", magnitude: 40, x: 10, angle: 30 });
     expect(r.changes).toEqual(["Added a line load of 40 kN/m at x 10 m."]);

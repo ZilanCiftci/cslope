@@ -53,6 +53,24 @@ function changedParts<T extends { expressions?: object }>(before: T, after: T, l
   );
 }
 
+/**
+ * A negative load is refused, as the Python package refuses it: the engine
+ * takes the size of the value, so "−20" would act as 20 downward.
+ * `given`: the value, or none when the last load's would be copied.
+ */
+function negativeRejection(what: string, given: number | undefined) {
+  const wrong =
+    given !== undefined
+      ? `The magnitude of a ${what} cannot be negative, got ${num(given)}`
+      : `Give the magnitude of the new ${what}: without one it takes that of the last load, which is negative`;
+  return reject(
+    `${wrong}. A load acts downward (a line load along its angle), and cSlope has no upward load. ` +
+      "Give a magnitude of 0 or more for a downward load; to take away load, lower the magnitude of an existing load or remove it. " +
+      "If the user wants an uplift force, say that it cannot be modeled as a load.",
+    [{ path: "/magnitude", message: "Must be 0 or more." }],
+  );
+}
+
 export const editLoadsTool = defineTool<Input>({
   name: "edit_loads",
   description:
@@ -67,7 +85,7 @@ export const editLoadsTool = defineTool<Input>({
       kind: { type: "string", enum: ["distributed", "line"] },
       action: { type: "string", enum: ["add", "update", "remove"] },
       id: idSchema('For "update" and "remove": the load\'s id (get_model ids.distributedLoads or ids.lineLoads).'),
-      magnitude: { type: "number", description: "q (kPa) or P (kN/m)." },
+      magnitude: { type: "number", description: "q (kPa) or P (kN/m), 0 or more: a load acts downward." },
       x1: { type: "number", description: "Distributed: start x (m)." },
       x2: { type: "number", description: "Distributed: end x (m)." },
       direction: { type: "string", enum: ["vertical", "normal"], description: "Distributed: vertical, or normal to the ground." },
@@ -88,6 +106,11 @@ export const editLoadsTool = defineTool<Input>({
     const distributed = input.kind === "distributed";
     const what = distributed ? "distributed load" : "line load";
     const list: readonly { id: string }[] = distributed ? s.udls : s.lineLoads;
+    if (input.action !== "remove") {
+      // (a new load takes the value of the last one when none is given)
+      const copied = input.action === "add" && input.magnitude === undefined ? (list.at(-1) as UdlRow | LineLoadRow | undefined)?.magnitude : undefined;
+      if ((input.magnitude ?? copied ?? 0) < 0) return negativeRejection(what, input.magnitude);
+    }
     const { patch } = distributed ? fieldsOf(input, UDL_FIELDS) : fieldsOf(input, LINE_FIELDS);
     if (input.action === "add") {
       if (distributed) s.addUdl();

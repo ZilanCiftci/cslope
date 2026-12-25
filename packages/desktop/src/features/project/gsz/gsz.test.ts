@@ -254,6 +254,21 @@ describe(".gsz import", () => {
     expect(Number.isFinite(fos(imp.definition))).toBe(true);
   });
 
+  it("names the loads that are negative in the file and are read as acting downward", () => {
+    const imported = (xml: string) => gszToDefinition({ ...parseGszXml(xml), results: new Map() }, 1);
+    const note = (imp: { notes: string[] }) => imp.notes.filter((n) => /negative/.test(n));
+    const down = imported(XML);
+    expect(note(down)).toEqual([]);
+    const up = imported(XML.replace("<Pressure>20<", "<Pressure>-20<").replace("<Value>40<", "<Value>-40<"));
+    expect(note(up)).toEqual([
+      "2 loads are negative in the file and read as acting downward, as if positive: a surcharge of −20 kN/m³ over x = 2–8; a line load of −40 kN/m at x = 5. Check their direction.",
+    ]);
+    expect(fos(up.definition, up.options)).toBe(fos(down.definition, down.options));
+    expect(note(imported(XML.replace("<Value>40<", "<Value>-40<").replace('Plunge="90" Trend="0"', 'Plunge="60" Trend="90"')))).toEqual([
+      "1 load is negative in the file and read as acting downward (an inclined one along its angle), as if positive: a line load of −40 kN/m at x = 5 (30° from the downward vertical). Check its direction.",
+    ]);
+  });
+
   it("imports a surcharge normal to the ground as a load normal to it, and exports it back", async () => {
     const xml = XML.replace("<Pressure>20</Pressure>", "<Pressure>20</Pressure><Direction>Normal</Direction>");
     const imp = gszToDefinition({ ...parseGszXml(xml), results: new Map() }, 1);

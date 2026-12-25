@@ -31,6 +31,12 @@ Open **Model › Loads & support › Line loads**. Each row is a line load **P (
 
 **Load point y (m)** is the elevation of the load point, for a load on a wall face; empty (*ground*) puts the load on the ground at x. It is used for an inclined load only: the field is grayed out while the angle is 0, since a vertical load acts the same at any height.
 
+## Negative loads in an imported file
+
+> 2 loads are negative in the file and read as acting downward, as if positive: a distributed load of −20 kPa over x = 4–10; a line load of −50 kN/m at x = 13. Check their direction.
+
+cSlope has no upward load: q and P act downward (an inclined line load along its angle), and the analysis takes the size of a negative value. When a .gsz, .stix or .sli file gives a load a negative value, the import message names it. If the load was meant to act upward, delete it or replace it; as it stands it acts the opposite way.
+
 ## How loads enter the analysis
 
 A load on the ground above a slice adds to the slice's weight. The horizontal part of a load normal to the ground acts on the slice as a horizontal force at the ground, with its moment about the center of the slip surface. A load outside the sliding mass has no effect on that slip surface. The finite element strength reduction takes a normal load normal to the ground; the limit analysis bounds take its vertical part only. All load values accept [parameters](/docs/geometry#parameters).
