@@ -1070,13 +1070,18 @@ pub fn newton_at_f(
         let mut accepted = false;
         let mut best_alpha = 0.0;
         let mut best_rn = rn0;
-        for _ in 0..LS_STEPS {
+        // The tangent is assembled at the full step only, which is usually the
+        // one taken; after a shorter step it is assembled below, for the step
+        // taken.
+        let mut with_tangent = true;
+        for step in 0..LS_STEPS {
             for i in 0..neq {
                 trial_u[i] = u[i] + alpha * du[i];
             }
+            with_tangent = step == 0;
             let rt = residual(
                 &trial_u,
-                true,
+                with_tangent,
                 &mut kt,
                 &mut fint,
                 &mut stress,
@@ -1105,7 +1110,7 @@ pub fn newton_at_f(
                 iterations: it,
             });
         }
-        if !accepted || alpha != best_alpha {
+        if !with_tangent || !accepted || alpha != best_alpha {
             // The step with the lowest residual is taken; its stresses and
             // tangent are evaluated again (the trial points overwrote them).
             for i in 0..neq {

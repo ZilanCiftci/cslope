@@ -209,7 +209,7 @@ types, data and docs and calls the engine), and the steps below apply to
 | math | math/* | done (unit tests ported; differential fixtures `math`) |
 | geometry | model/geometry-ops.ts (jsts replaced) | done: bit-identical to jsts on all fixtures incl. the importer fuzz corpus |
 | canonical, waternet | model/canonical.ts, model/waternet.ts | done (unit tests ported; differential fixtures `canonical`) |
-| fem leaves | fem/sparse, anderson, elements, mesh, conic | done: bit-identical to the fixtures (meshes, factors, solves, Anderson steps, Clarabel solutions) |
+| fem leaves | fem/sparse, anderson, elements, mesh, conic | done: bit-identical to the fixtures (meshes, factors, solves, Anderson steps, Clarabel solutions); since 2026-12-25 the symmetric factors and solves agree with the fixtures within rounding only (factorisation by supernodes, below) |
 | model core | model/slope, composite, surface, reinforcement, search, build-slope | done (JSON read as TypeScript reads it: differential fixtures `json-compat`, 11,014 material models, definitions, options, setter sequences): SlopeSnapshot within 1e-9 (largest 8.9e-16) for 997 variants of 216 definitions; plane lists key-aligned within 1e-9 except accepted near-ties (below); unit tests ported (tests/model_core_*.rs), the ones that need an analysis listed below |
 | slices and solvers | model/slices, solvers, steps, mp-march, drawdown, surface-slide, result-warnings | done: per surface (1074 planes, 44,889 slices; every verification problem and branch-covering extras) slices within 1.8e-12, F within 1.3e-11; whole circular searches (381) minima within 2.5e-13 except 10 allowlisted near-ties (tests/allowlist.toml, ≤ 5e-5); native verification 382 checks pass, 32 wait for the optimisation (seams below); rare branches (tests/solvers_branches_diff.rs): a fuzz of 12,000 random slice sets through every solver (well-conditioned results within 1e-10), slice sets and surfaces chosen for each rare exit of Morgenstern-Price, the march solver, evaluatePlanes and rapid drawdown; unit tests and the deferred analyses ported (tests/*_unit.rs) |
 | optimisation | model/optimize, block-search | done: every batch of the optimisation and the block search of the 32 optimised verification analyses and 6 ACADS 3(a) block searches (tests/optimize_fixtures.rs): the same batches (but the circle batches of two circle-search near-ties, V009c and V053, causes C and A, listed in the test), 230,613 polyline surfaces with points within 3.5e-10 and F within 6.4e-10; minima within 8e-11; whole searches (410, the optimised ones included) as before plus one allowlisted first-pass near-tie (V009c); serial = rayon bit for bit; unit tests ported |
@@ -485,6 +485,11 @@ porters. Each names where it lives.
   arrays of `factor` are allocated per factorisation instead of cached on
   the shared symbolic object; the matching's augmenting path search is
   iterative, in the order of the TypeScript recursion.
+  Since 2026-12-25 a symmetric matrix is factorised and solved by
+  supernodes (dense panels of columns with the same rows below them) instead
+  of TypeScript's up-looking, entry by entry method, which only the LU of an
+  unsymmetric matrix keeps. The operations run in another order, so
+  solutions differ from the fixtures' in the last bits.
 
 - **WebAssembly boundary** (crates/cslope-wasm, packages/engine/src/engine.ts,
   src/facade): wasm-bindgen 0.2.130, js-sys 0.3.107, serde-wasm-bindgen
@@ -1008,6 +1013,9 @@ porters. Each names where it lives.
   invariant) are `EngineError::new` passed up through `Result`. Newton's
   failed tangent factorisation is caught as in TypeScript (the elastic
   stiffness takes the step).
+- **Newton's line search** forms the tangent at the full step only and,
+  after a shorter step, once more at the step taken; TypeScript formed it at
+  every trial step. The numbers are the same.
 - **Other choices**: `pile_forces` returns `Vec<(pile, PileForces)>` in the
   order first met (the `Map`); `build_piles` takes the model's data in
   `PileInput` (its two closures become `gauss_unit_weight` with the
