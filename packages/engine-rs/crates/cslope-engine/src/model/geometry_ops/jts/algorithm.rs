@@ -21,15 +21,6 @@ pub enum JtsError {
     Cancelled,
 }
 
-impl JtsError {
-    pub fn message(&self) -> &str {
-        match self {
-            JtsError::Runtime(m) | JtsError::Other(m) => m,
-            JtsError::Cancelled => "cancelled",
-        }
-    }
-}
-
 pub type JtsResult<T> = Result<T, JtsError>;
 
 /// `Assert.isTrue`: an `AssertionFailedException` (a runtime exception).
@@ -208,14 +199,6 @@ impl Envelope {
     /// `Envelope.contains(Coordinate)` (= covers).
     pub fn contains_point(&self, p: &Coord) -> bool {
         p.x >= self.minx && p.x <= self.maxx && p.y >= self.miny && p.y <= self.maxy
-    }
-
-    pub fn width(&self) -> f64 {
-        self.maxx - self.minx
-    }
-
-    pub fn height(&self) -> f64 {
-        self.maxy - self.miny
     }
 }
 
@@ -611,11 +594,6 @@ impl LineIntersector {
             }
         }
         false
-    }
-
-    /// `isIntersection(pt)`.
-    pub fn is_intersection(&self, pt: &Coord) -> bool {
-        (0..self.result).any(|i| self.int_pt[i] == *pt)
     }
 
     /// `getEdgeDistance(segmentIndex, intIndex)`.

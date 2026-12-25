@@ -14,4 +14,3 @@ pub mod interior_point;
 pub mod noding;
 pub mod overlay;
 pub mod polygonize;
-pub mod relate;

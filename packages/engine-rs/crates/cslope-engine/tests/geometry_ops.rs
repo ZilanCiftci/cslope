@@ -43,6 +43,17 @@ fn ys(r: &[Pt]) -> Vec<f64> {
     r.iter().map(|p| p[1]).collect()
 }
 
+/// The regions of the polygon cut by the lines, each as one ring (a hole cut
+/// in through a bridge), as `Slope::set_material_boundaries` keeps them.
+fn cut(px: &[f64], py: &[f64], lines: &[Vec<Pt>]) -> Vec<Vec<Pt>> {
+    let r = polygonize_regions_detailed(px, py, lines).unwrap();
+    assert!(!r.failed);
+    r.faces
+        .iter()
+        .map(|f| keyhole_ring(&f.outer, &f.holes))
+        .collect()
+}
+
 const BOX: [Pt; 5] = [[0., 0.], [10., 0.], [10., 10.], [0., 10.], [0., 0.]];
 
 // ── geometry-ops.test.ts ──────────────────────────────────────────
@@ -86,18 +97,13 @@ fn surface_line_cases() {
 
 #[test]
 fn split_rectangle_horizontally() {
-    let pieces = split_polygon_by_polyline(
+    let pieces = cut(
         &[0., 10., 10., 0., 0.],
         &[0., 0., -10., -10., 0.],
-        &[0., 10.],
-        &[-5., -5.],
-    )
-    .unwrap();
+        &[vec![[0., -5.], [10., -5.]]],
+    );
     assert_eq!(pieces.len(), 2);
-    let mut areas: Vec<f64> = pieces
-        .iter()
-        .map(|p| calculate_polygon_area(&p.px, &p.py))
-        .collect();
+    let mut areas: Vec<f64> = pieces.iter().map(|p| ring_area(p)).collect();
     areas.sort_by(|a, b| a.partial_cmp(b).unwrap());
     assert!(close(areas[0], 50., 1) && close(areas[1], 50., 1));
     assert!(close(areas[0] + areas[1], 100., 1));
@@ -107,13 +113,10 @@ fn split_rectangle_horizontally() {
 fn split_slope_horizontally() {
     let px = [0., 20., 40., 50., 50., 0., 0.];
     let py = [0., 0., -10., -10., -15., -15., 0.];
-    let pieces = split_polygon_by_polyline(&px, &py, &[0., 50.], &[-5., -5.]).unwrap();
+    let pieces = cut(&px, &py, &[vec![[0., -5.], [50., -5.]]]);
     assert_eq!(pieces.len(), 2);
     let orig = calculate_polygon_area(&px, &py);
-    let areas: Vec<f64> = pieces
-        .iter()
-        .map(|p| calculate_polygon_area(&p.px, &p.py))
-        .collect();
+    let areas: Vec<f64> = pieces.iter().map(|p| ring_area(p)).collect();
     assert!(close(areas[0] + areas[1], orig, 1));
     let upper = js::math::min(areas[0], areas[1]);
     let lower = js::math::max(areas[0], areas[1]);
@@ -123,33 +126,24 @@ fn split_slope_horizontally() {
 
 #[test]
 fn split_misses() {
-    let pieces = split_polygon_by_polyline(
+    let pieces = cut(
         &[0., 10., 10., 0., 0.],
         &[0., 0., -10., -10., 0.],
-        &[0., 10.],
-        &[5., 5.],
-    )
-    .unwrap();
+        &[vec![[0., 5.], [10., 5.]]],
+    );
     assert_eq!(pieces.len(), 1);
 }
 
 #[test]
-fn two_successive_splits() {
-    let pieces1 = split_polygon_by_polyline(
+fn two_boundaries_give_three_layers() {
+    let all = cut(
         &[0., 10., 10., 0., 0.],
         &[0., 0., -15., -15., 0.],
-        &[0., 10.],
-        &[-5., -5.],
-    )
-    .unwrap();
-    assert_eq!(pieces1.len(), 2);
-    let mut all = Vec::new();
-    for p in &pieces1 {
-        all.extend(split_polygon_by_polyline(&p.px, &p.py, &[0., 10.], &[-10., -10.]).unwrap());
-    }
+        &[vec![[0., -5.], [10., -5.]], vec![[0., -10.], [10., -10.]]],
+    );
     assert_eq!(all.len(), 3);
     for p in &all {
-        assert!(close(calculate_polygon_area(&p.px, &p.py), 50., 0));
+        assert!(close(ring_area(p), 50., 0));
     }
 }
 
@@ -325,65 +319,46 @@ fn water_table_clip_cases() {
 
 #[test]
 fn splits_that_leave_the_polygon_whole() {
+    let whole = |px: &[f64], py: &[f64], line: Vec<Pt>| cut(px, py, &[line]).len();
+    assert_eq!(whole(&xs(&BOX), &ys(&BOX), vec![[20., 0.], [30., 0.]]), 1);
+    assert_eq!(whole(&xs(&BOX), &ys(&BOX), vec![[5., 5.]]), 1);
+    // along an edge
     assert_eq!(
-        split_polygon_by_polyline(&xs(&BOX), &ys(&BOX), &[20., 30.], &[0., 0.])
-            .unwrap()
-            .len(),
+        whole(
+            &[0., 10., 10., 0.],
+            &[0., 0., 10., 10.],
+            vec![[0., 0.], [10., 0.]]
+        ),
         1
     );
-    assert_eq!(
-        split_polygon_by_polyline(&xs(&BOX), &ys(&BOX), &[5.], &[5.])
-            .unwrap()
-            .len(),
-        1
-    );
-    let along = split_polygon_by_polyline_detailed(
-        &[0., 10., 10., 0.],
-        &[0., 0., 10., 10.],
-        &[0., 10.],
-        &[0., 0.],
-    )
-    .unwrap();
-    assert_eq!(along.pieces.len(), 1);
-    assert!(!along.split_failed);
 }
 
 #[test]
-fn open_polygon_is_closed_and_pieces_ordered_top_first() {
-    let pieces = split_polygon_by_polyline(
+fn open_polygon_is_closed_and_the_pieces_add_up() {
+    let pieces = cut(
         &[0., 10., 10., 0.],
         &[0., 0., 10., 10.],
-        &[-1., 11.],
-        &[4., 6.],
-    )
-    .unwrap();
+        &[vec![[-1., 4.], [11., 6.]]],
+    );
     assert_eq!(pieces.len(), 2);
-    let avg = |p: &PolygonXY| p.py.iter().sum::<f64>() / p.py.len() as f64;
-    assert!(avg(&pieces[0]) > avg(&pieces[1]));
-    let total: f64 = pieces
-        .iter()
-        .map(|p| calculate_polygon_area(&p.px, &p.py))
-        .sum();
+    let total: f64 = pieces.iter().map(|p| ring_area(p)).sum();
     assert!(close(total, 100., 9));
 }
 
 #[test]
 fn a_lens_gives_a_lens_and_a_piece_with_a_hole() {
-    let lens: [Pt; 5] = [[3., 3.], [7., 3.], [7., 6.], [3., 6.], [3., 3.]];
-    let pieces = split_polygon_by_polyline(&xs(&BOX), &ys(&BOX), &xs(&lens), &ys(&lens)).unwrap();
+    let lens: Vec<Pt> = vec![[3., 3.], [7., 3.], [7., 6.], [3., 6.], [3., 3.]];
+    let pieces = cut(&xs(&BOX), &ys(&BOX), &[lens]);
     assert_eq!(pieces.len(), 2);
-    let mut areas: Vec<f64> = pieces
-        .iter()
-        .map(|p| calculate_polygon_area(&p.px, &p.py))
-        .collect();
+    let mut areas: Vec<f64> = pieces.iter().map(|p| ring_area(p)).collect();
     areas.sort_by(|a, b| a.partial_cmp(b).unwrap());
     assert!(close(areas[0], 12., 9) && close(areas[1], 88., 9));
     let outer = pieces
         .iter()
-        .find(|p| (calculate_polygon_area(&p.px, &p.py) - 88.).abs() < 1e-6)
+        .find(|p| (ring_area(p) - 88.).abs() < 1e-6)
         .unwrap();
-    assert!(!is_point_in_polygon(5., 4.5, &outer.px, &outer.py));
-    assert!(is_point_in_polygon(1., 1., &outer.px, &outer.py));
+    assert!(!is_point_in_polygon(5., 4.5, &xs(outer), &ys(outer)));
+    assert!(is_point_in_polygon(1., 1., &xs(outer), &ys(outer)));
 }
 
 #[test]
@@ -401,12 +376,12 @@ fn property_random_polylines_conserve_the_area() {
         let lx: Vec<f64> = (0..k)
             .map(|j| -30. + (60. * j as f64) / (k - 1) as f64)
             .collect();
-        let ly: Vec<f64> = lx.iter().map(|_| uniform(&mut r, -rad, rad)).collect();
-        let pieces = split_polygon_by_polyline(&px, &py, &lx, &ly).unwrap();
-        let total: f64 = pieces
+        let line: Vec<Pt> = lx
             .iter()
-            .map(|p| calculate_polygon_area(&p.px, &p.py))
-            .sum();
+            .map(|&x| [x, uniform(&mut r, -rad, rad)])
+            .collect();
+        let pieces = cut(&px, &py, &[line]);
+        let total: f64 = pieces.iter().map(|p| ring_area(p)).sum();
         assert!(
             close(total, calculate_polygon_area(&px, &py), 6),
             "case {i}"

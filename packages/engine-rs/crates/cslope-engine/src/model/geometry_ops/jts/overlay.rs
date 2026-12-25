@@ -1,9 +1,7 @@
-//! The union of linework as jsts computes it: `UnaryUnionOp` and
-//! `Geometry.union` of lines both run `SnapIfNeededOverlayOp`, i.e. the old
+//! The union of linework as jsts's `UnaryUnionOp` computes it: the old
 //! `OverlayOp` (geometry graph noding in floating point, split edges,
 //! duplicate edges merged, `EdgeNodingValidator`), and when that throws, the
-//! same overlay on copies with their common bits removed and snapped to
-//! each other (`SnapOverlayOp`).
+//! same overlay on a copy with its common bits removed.
 //!
 //! For linework the union result is every distinct split edge, in the order
 //! of the overlay's edge list and with the orientation of its first
@@ -11,137 +9,49 @@
 //! of a line-only overlay is covered by an area).
 
 use super::algorithm::{
-    env_intersects_seg, js_max, js_min, point_to_segment, Coord, Envelope, JtsError, JtsResult,
-    LineIntersector,
+    env_intersects_seg, js_max, js_min, Coord, Envelope, JtsError, JtsResult, LineIntersector,
 };
 use super::envelope_index::{has_nan, EnvelopeIndex};
 use super::geomgraph::{sweep_intersections, Edge, SegmentIntersector};
-use std::collections::HashMap;
-
-/// A linear geometry as the overlay sees it.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Linear {
-    /// A `LineString` or a `MultiLineString` (or an empty collection).
-    Lines(Vec<Vec<Coord>>),
-    /// A `LinearRing` (its graph does not self-node the ring).
-    Ring(Vec<Coord>),
-    /// The empty point `UnaryUnionOp` unions with.
-    Empty,
-}
-
-impl Linear {
-    fn components(&self) -> Vec<&Vec<Coord>> {
-        match self {
-            Linear::Lines(ls) => ls.iter().collect(),
-            Linear::Ring(r) => vec![r],
-            Linear::Empty => vec![],
-        }
-    }
-
-    fn coords(&self) -> Vec<Coord> {
-        self.components()
-            .into_iter()
-            .flat_map(|c| c.iter().copied())
-            .collect()
-    }
-
-    fn is_ring(&self) -> bool {
-        matches!(self, Linear::Ring(_))
-    }
-
-    fn translated(&self, dx: f64, dy: f64) -> Linear {
-        let t = |c: &Vec<Coord>| {
-            c.iter()
-                .map(|p| Coord::new(p.x + dx, p.y + dy))
-                .collect::<Vec<_>>()
-        };
-        match self {
-            Linear::Lines(ls) => Linear::Lines(ls.iter().map(t).collect()),
-            Linear::Ring(r) => Linear::Ring(t(r)),
-            Linear::Empty => Linear::Empty,
-        }
-    }
-}
+use std::collections::HashSet;
 
 /// `UnaryUnionOp.union` of line strings: their noded, merged linework.
 pub fn unary_union_lines(lines: &[Vec<Coord>]) -> JtsResult<Vec<Vec<Coord>>> {
     if lines.iter().all(|l| l.is_empty()) {
         return Ok(Vec::new());
     }
-    snap_if_needed_union(&Linear::Lines(lines.to_vec()), &Linear::Empty)
-}
-
-/// `ring.union(line)` (`UnionOp.union`) for a `LinearRing` and a line.
-pub fn union_ring_line(ring: &[Coord], line: &[Coord]) -> JtsResult<Vec<Vec<Coord>>> {
-    snap_if_needed_union(
-        &Linear::Ring(ring.to_vec()),
-        &Linear::Lines(vec![line.to_vec()]),
-    )
-}
-
-/// `SnapIfNeededOverlayOp.overlayOp(g0, g1, UNION)`.
-fn snap_if_needed_union(g0: &Linear, g1: &Linear) -> JtsResult<Vec<Vec<Coord>>> {
-    match overlay_union(g0, g1) {
-        Ok(r) => Ok(r),
-        Err(JtsError::Runtime(saved)) => match snap_overlay_union(g0, g1) {
-            Ok(r) => Ok(r),
+    match overlay_union(lines) {
+        Err(JtsError::Runtime(saved)) => match overlay_union_without_common_bits(lines) {
             Err(JtsError::Runtime(_)) => Err(JtsError::Runtime(saved)),
-            Err(other) => Err(other),
+            other => other,
         },
-        Err(other) => Err(other),
+        other => other,
     }
 }
 
-/// `OverlayOp.overlayOp(g0, g1, UNION)` for linear geometries.
-pub fn overlay_union(g0: &Linear, g1: &Linear) -> JtsResult<Vec<Vec<Coord>>> {
-    let mut edges: Vec<Edge> = Vec::new();
-    let mut graph_edges: [Vec<usize>; 2] = [Vec::new(), Vec::new()];
-    for (gi, g) in [g0, g1].into_iter().enumerate() {
-        // GeometryGraph.addLineString: repeated points removed, a line of
-        // fewer than two points left out.
-        for c in g.components() {
-            let pts = super::algorithm::remove_repeated_points(c);
-            if pts.len() < 2 {
-                continue;
-            }
-            graph_edges[gi].push(edges.len());
-            edges.push(Edge::new(pts));
-        }
-    }
-    // computeSelfNodes(li, false) of each argument: a ring's own segments
-    // are not tested against each other, other linework is.
-    for (gi, g) in [g0, g1].into_iter().enumerate() {
-        let compute_all = !g.is_ring();
-        let members: Vec<(usize, Option<usize>)> = graph_edges[gi]
-            .iter()
-            .map(|&e| (e, if compute_all { None } else { Some(e) }))
-            .collect();
-        let mut si = SegmentIntersector::new(LineIntersector::new(None), true);
-        sweep_intersections(&mut edges, &members, &mut si)?;
-    }
-    // computeEdgeIntersections(arg1, li, true)
-    {
-        let mut members: Vec<(usize, Option<usize>)> = Vec::new();
-        for (gi, ids) in graph_edges.iter().enumerate() {
-            members.extend(ids.iter().map(|&e| (e, Some(gi))));
-        }
-        let mut si = SegmentIntersector::new(LineIntersector::new(None), true);
-        sweep_intersections(&mut edges, &members, &mut si)?;
-    }
+/// `OverlayOp.overlayOp(lines, empty, UNION)`.
+fn overlay_union(lines: &[Vec<Coord>]) -> JtsResult<Vec<Vec<Coord>>> {
+    // GeometryGraph.addLineString: repeated points removed, a line of
+    // fewer than two points left out.
+    let mut edges: Vec<Edge> = lines
+        .iter()
+        .map(|c| super::algorithm::remove_repeated_points(c))
+        .filter(|pts| pts.len() >= 2)
+        .map(Edge::new)
+        .collect();
+    let members: Vec<(usize, Option<usize>)> = (0..edges.len()).map(|e| (e, None)).collect();
+    let mut si = SegmentIntersector::new(LineIntersector::new(None), true);
+    sweep_intersections(&mut edges, &members, &mut si)?;
     let mut split: Vec<Vec<Coord>> = Vec::new();
-    for ids in &graph_edges {
-        for &e in ids {
-            edges[e].split_edges(&mut split);
-        }
+    for e in &mut edges {
+        e.split_edges(&mut split);
     }
     // insertUniqueEdges: an edge equal to an earlier one (in either
     // direction) only merges its label.
     let mut unique: Vec<Vec<Coord>> = Vec::new();
-    let mut seen: HashMap<Vec<(u64, u64)>, usize> = HashMap::new();
+    let mut seen: HashSet<Vec<(u64, u64)>> = HashSet::new();
     for e in split {
-        let key = oriented_key(&e);
-        if let std::collections::hash_map::Entry::Vacant(v) = seen.entry(key) {
-            v.insert(unique.len());
+        if seen.insert(oriented_key(&e)) {
             unique.push(e);
         }
     }
@@ -289,49 +199,31 @@ fn check_noding_valid(edges: &[Vec<Coord>]) -> JtsResult<()> {
     Ok(())
 }
 
-// ── SnapOverlayOp ─────────────────────────────────────────────────
-
-/// `SnapOverlayOp.overlayOp(g0, g1, UNION)`: remove the common bits of
-/// all coordinates, snap each geometry to the other within the overlay
-/// snap tolerance, overlay, and add the common bits back.
-fn snap_overlay_union(g0: &Linear, g1: &Linear) -> JtsResult<Vec<Vec<Coord>>> {
-    let tol = js_min(overlay_snap_tolerance(g0), overlay_snap_tolerance(g1));
+/// `SnapOverlayOp.overlayOp(lines, empty, UNION)`: the overlay on the lines
+/// with the common bits of all coordinates removed, and added back after.
+/// (Its snapping is to the vertices of the other geometry, which is empty.)
+fn overlay_union_without_common_bits(lines: &[Vec<Coord>]) -> JtsResult<Vec<Vec<Coord>>> {
     let mut cx = CommonBits::default();
     let mut cy = CommonBits::default();
-    for c in g0.coords().iter().chain(g1.coords().iter()) {
+    for c in lines.iter().flatten() {
         cx.add(c.x);
         cy.add(c.y);
     }
     let common = Coord::new(cx.common(), cy.common());
-    let remove = |g: &Linear| {
-        if common.x == 0.0 && common.y == 0.0 {
-            g.clone()
-        } else {
-            g.translated(-common.x, -common.y)
-        }
+    let shift = |lines: &[Vec<Coord>], dx: f64, dy: f64| -> Vec<Vec<Coord>> {
+        let point = |p: &Coord| Coord::new(p.x + dx, p.y + dy);
+        lines
+            .iter()
+            .map(|l| l.iter().map(point).collect())
+            .collect()
     };
-    let rem0 = remove(g0);
-    let rem1 = remove(g1);
-    let snapped0 = snap_to(&rem0, &rem1, tol)?;
-    let snapped1 = snap_to(&rem1, &snapped0, tol)?;
-    let result = overlay_union(&snapped0, &snapped1)?;
-    Ok(result
-        .into_iter()
-        .map(|l| {
-            l.into_iter()
-                .map(|p| Coord::new(p.x + common.x, p.y + common.y))
-                .collect()
-        })
-        .collect())
-}
-
-/// `GeometrySnapper.computeOverlaySnapTolerance(g)` (floating precision):
-/// 1e-9 of the smaller side of the envelope, 0 for an empty geometry.
-fn overlay_snap_tolerance(g: &Linear) -> f64 {
-    match Envelope::of_coords(&g.coords()) {
-        None => 0.0,
-        Some(env) => js_min(env.height(), env.width()) * 1e-9,
-    }
+    let removed = if common.x == 0.0 && common.y == 0.0 {
+        lines.to_vec()
+    } else {
+        shift(lines, -common.x, -common.y)
+    };
+    let noded = overlay_union(&removed)?;
+    Ok(shift(&noded, common.x, common.y))
 }
 
 /// `CommonBits`: the leading bits shared by all numbers added.
@@ -387,123 +279,6 @@ fn num_common_most_sig_mantissa_bits(a: u64, b: u64) -> u32 {
         }
     }
     52
-}
-
-/// `GeometrySnapper(src).snapTo(target, tolerance)`: src's vertices and
-/// segments snapped to the distinct coordinates of target.
-fn snap_to(src: &Linear, target: &Linear, tol: f64) -> JtsResult<Linear> {
-    let mut snap_pts = target.coords();
-    crate::js::array::sort_by(&mut snap_pts, |a, b| {
-        super::algorithm::cmp_num(a.compare(b))
-    });
-    snap_pts.dedup_by(|a, b| a.compare(b) == std::cmp::Ordering::Equal);
-    match src {
-        Linear::Empty => Ok(Linear::Empty),
-        Linear::Ring(r) => {
-            let seq = snap_line(r, &snap_pts, tol);
-            if !seq.is_empty() && seq.len() < 4 {
-                return create_line_string(seq).map(|l| Linear::Lines(vec![l]));
-            }
-            if !seq.is_empty() && seq[0] != seq[seq.len() - 1] {
-                return Err(JtsError::Other(
-                    "Points of LinearRing do not form a closed linestring".into(),
-                ));
-            }
-            Ok(Linear::Ring(seq))
-        }
-        Linear::Lines(ls) => {
-            let mut out = Vec::new();
-            for l in ls {
-                let seq = create_line_string(snap_line(l, &snap_pts, tol))?;
-                if !seq.is_empty() {
-                    out.push(seq);
-                }
-            }
-            Ok(Linear::Lines(out))
-        }
-    }
-}
-
-fn create_line_string(seq: Vec<Coord>) -> JtsResult<Vec<Coord>> {
-    if seq.len() == 1 {
-        return Err(JtsError::Other(
-            "Invalid number of points in LineString (found 1 - must be 0 or >= 2)".into(),
-        ));
-    }
-    Ok(seq)
-}
-
-/// `LineStringSnapper.snapTo` (no snapping to the source's own vertices).
-fn snap_line(src: &[Coord], snap_pts: &[Coord], tol: f64) -> Vec<Coord> {
-    let is_closed = src.len() > 1 && src[0] == src[src.len() - 1];
-    let mut list: Vec<Coord> = src.to_vec();
-    // snapVertices
-    let end = if is_closed {
-        list.len() - 1
-    } else {
-        list.len()
-    };
-    for i in 0..end {
-        let src_pt = list[i];
-        if let Some(v) = find_snap_for_vertex(&src_pt, snap_pts, tol) {
-            list[i] = v;
-            if i == 0 && is_closed {
-                let n = list.len();
-                list[n - 1] = v;
-            }
-        }
-    }
-    // snapSegments
-    if snap_pts.is_empty() {
-        return list;
-    }
-    let mut distinct = snap_pts.len();
-    if snap_pts[0] == snap_pts[snap_pts.len() - 1] {
-        distinct = snap_pts.len() - 1;
-    }
-    for snap_pt in snap_pts.iter().take(distinct) {
-        if let Some(index) = find_segment_index_to_snap(snap_pt, &list, tol) {
-            // CoordinateList.add(index + 1, pt, false)
-            let i = index + 1;
-            let size = list.len();
-            if size > 0 && ((i > 0 && list[i - 1] == *snap_pt) || (i < size && list[i] == *snap_pt))
-            {
-                continue;
-            }
-            list.insert(i, *snap_pt);
-        }
-    }
-    list
-}
-
-fn find_snap_for_vertex(pt: &Coord, snap_pts: &[Coord], tol: f64) -> Option<Coord> {
-    for s in snap_pts {
-        if pt == s {
-            return None;
-        }
-        if pt.distance(s) < tol {
-            return Some(*s);
-        }
-    }
-    None
-}
-
-fn find_segment_index_to_snap(snap_pt: &Coord, list: &[Coord], tol: f64) -> Option<usize> {
-    let mut min_dist = f64::MAX;
-    let mut snap_index = None;
-    for i in 0..list.len().saturating_sub(1) {
-        let p0 = list[i];
-        let p1 = list[i + 1];
-        if p0 == *snap_pt || p1 == *snap_pt {
-            return None;
-        }
-        let dist = point_to_segment(snap_pt, &p0, &p1);
-        if dist < tol && dist < min_dist {
-            min_dist = dist;
-            snap_index = Some(i);
-        }
-    }
-    snap_index
 }
 
 #[cfg(test)]

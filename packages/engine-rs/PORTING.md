@@ -387,25 +387,20 @@ porters. Each names where it lives.
   the monotone-chain sweep line (`SimpleMCSweepLineIntersector`, first
   intersection per edge key kept, so visiting order is reproduced);
   `OverlayOp` union of linework with `EdgeNodingValidator` and the
-  `SnapIfNeededOverlayOp` fallback (`SnapOverlayOp`: common bits removed,
-  `GeometrySnapper`), which the region split of two regression tests
-  needs; `MCIndexSnapRounder` (hot pixels in scaled integer coordinates,
-  the chain recursion that decides which segments a hot pixel is tested
-  against; only intersection points are rounded, input vertices never
-  move); `Polygonizer` with `IsValidOp` for rings (including its quirks:
+  `SnapIfNeededOverlayOp` fallback (`SnapOverlayOp`: common bits removed;
+  it has nothing to snap to in a unary union), which the region split of
+  two regression tests needs; `MCIndexSnapRounder` (hot pixels in scaled
+  integer coordinates, the chain recursion that decides which segments a
+  hot pixel is tested against; only intersection points are rounded, input
+  vertices never move); `Polygonizer` with `IsValidOp` for rings (including its quirks:
   the closing-pair test against the last point index, the first
   intersection skipped); `InteriorPointArea`; point location by ray
-  crossing (`polygon.contains(point)` = location interior);
-  `polygon.intersects(line)` as `RelateOp.intersects` (`jts/relate.rs`:
-  `RectangleIntersects` for an axis-aligned rectangle, else the full
-  `RelateComputer` with edge-end stars and their labelling), because its
-  answer on degenerate input is jsts's own: a cutting line of one distinct
-  point meets a polygon only at its first vertex (a rectangle anywhere),
-  and a self-crossing or self-touching outline throws "side location
-  conflict [ (x, y, NaN) ]" outside the try, so
-  `splitPolygonByPolylineDetailed` throws (reachable through
-  `setMaterialBoundary` with an invalid outline). One simplification,
-  argued in the code: the noding validator tests every pair of segments
+  crossing (`polygon.contains(point)` = location interior). The split of a
+  polygon by one line (`splitPolygonByPolyline`, `setMaterialBoundary`) and
+  what only it used (`RelateOp.intersects`, the overlay of a ring with a
+  line, `GeometrySnapper`) were ported too, and removed on 2026-12-25
+  (DECISIONS.md): models are cut by all boundaries at once. One
+  simplification, argued in the code: the noding validator tests every pair of segments
   whose x ranges overlap (a sweep over the segments sorted by least x)
   instead of pairs from different monotone chains (pairs within a chain
   can never fail it); same verdict, cost of the overlapping pairs (40
@@ -424,9 +419,8 @@ porters. Each names where it lives.
   inconsistent comparators.
 - **Accepted divergences in the geometry on malformed input** (no panics,
   covered by fuzzing against TypeScript): (1) NaN coordinates in a polygon
-  or line given to `splitPolygonByPolylineDetailed` /
-  `polygonizeRegions`: jsts keeps nodes and edge ends in red-black tree
-  maps whose `compareTo` calls NaN equal to everything, so which entries
+  or line given to `polygonizeRegions`: jsts keeps nodes and edge ends in
+  red-black tree maps whose `compareTo` calls NaN equal to everything, so which entries
   merge depends on the tree's shape; the port's sorted lists can merge
   others (about 2 % of random NaN cases differ). Infinite coordinates
   agree. (2) x and y arrays of different lengths: TypeScript reads a

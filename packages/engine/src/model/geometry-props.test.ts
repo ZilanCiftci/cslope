@@ -2,11 +2,11 @@
  * Geometry operations through the facade: degenerate inputs and property
  * checks (area is conserved by every split, lenses become holes). The
  * internal functions (polylineYAtX, clipLineToSurface, keyholeRing,
- * materialLayerTopAt, the detailed splits) are tested in Rust:
+ * materialLayerTopAt, the detailed split) are tested in Rust:
  * packages/engine-rs/crates/cslope-engine/tests/geometry_ops.rs.
  */
 import { describe, it, expect } from "vitest";
-import { lineSegmentIntersection, getSurfaceLine, splitPolygonByPolyline, polygonizeRegions } from "./geometry-ops";
+import { lineSegmentIntersection, getSurfaceLine, polygonizeRegions } from "./geometry-ops";
 import { calculatePolygonArea, isPointInPolygon } from "../math/polygon";
 import { rng, uniform } from "./property-helpers";
 
@@ -33,30 +33,34 @@ describe("line and polyline helpers", () => {
 });
 
 describe("splitting polygons", () => {
+  const px = BOX.map((p) => p[0]);
+  const py = BOX.map((p) => p[1]);
+  const inRing = (x: number, y: number, r: [number, number][]) => isPointInPolygon(x, y, r.map((p) => p[0]), r.map((p) => p[1]));
+  /** Area of a region: outer − holes. */
+  const faceArea = (f: ReturnType<typeof polygonizeRegions>[number]) =>
+    ringArea(f.outer) - f.holes.reduce((a, h) => a + ringArea(h), 0);
+
   it("a line that misses and a single point leave the polygon whole", () => {
-    expect(splitPolygonByPolyline(BOX.map((p) => p[0]), BOX.map((p) => p[1]), [20, 30], [0, 0])).toHaveLength(1);
-    expect(splitPolygonByPolyline(BOX.map((p) => p[0]), BOX.map((p) => p[1]), [5], [5])).toHaveLength(1);
+    expect(polygonizeRegions(px, py, [[[20, 0], [30, 0]]])).toHaveLength(1);
+    expect(polygonizeRegions(px, py, [[[5, 5]]])).toHaveLength(1);
   });
 
-  it("an open polygon is closed; pieces are ordered top first and add up", () => {
-    const pieces = splitPolygonByPolyline([0, 10, 10, 0], [0, 0, 10, 10], [-1, 11], [4, 6]);
-    expect(pieces).toHaveLength(2);
-    const avg = (p: { py: number[] }) => p.py.reduce((a, b) => a + b, 0) / p.py.length;
-    expect(avg(pieces[0])).toBeGreaterThan(avg(pieces[1]));
-    const total = pieces.reduce((s, p) => s + calculatePolygonArea(p.px, p.py), 0);
-    expect(total).toBeCloseTo(100, 9);
+  it("an open polygon is closed; the pieces add up", () => {
+    const faces = polygonizeRegions([0, 10, 10, 0], [0, 0, 10, 10], [[[-1, 4], [11, 6]]]);
+    expect(faces).toHaveLength(2);
+    expect(faces.reduce((s, f) => s + faceArea(f), 0)).toBeCloseTo(100, 9);
   });
 
   it("a closed boundary inside (a lens) gives a lens and a piece with a hole", () => {
-    const lens: [number, number][] = [[3, 3], [7, 3], [7, 6], [3, 6], [3, 3]];
-    const pieces = splitPolygonByPolyline(BOX.map((p) => p[0]), BOX.map((p) => p[1]), lens.map((p) => p[0]), lens.map((p) => p[1]));
-    expect(pieces).toHaveLength(2);
-    const areas = pieces.map((p) => calculatePolygonArea(p.px, p.py)).sort((a, b) => a - b);
+    const faces = polygonizeRegions(px, py, [[[3, 3], [7, 3], [7, 6], [3, 6], [3, 3]]]);
+    expect(faces).toHaveLength(2);
+    const areas = faces.map(faceArea).sort((a, b) => a - b);
     expect(areas[0]).toBeCloseTo(12, 9);
     expect(areas[1]).toBeCloseTo(88, 9);
-    const outer = pieces.find((p) => Math.abs(calculatePolygonArea(p.px, p.py) - 88) < 1e-6)!;
-    expect(isPointInPolygon(5, 4.5, outer.px, outer.py)).toBe(false);
-    expect(isPointInPolygon(1, 1, outer.px, outer.py)).toBe(true);
+    const outer = faces.find((f) => Math.abs(faceArea(f) - 88) < 1e-6)!;
+    const inside = (x: number, y: number) => inRing(x, y, outer.outer) && !outer.holes.some((h) => inRing(x, y, h));
+    expect(inside(5, 4.5)).toBe(false);
+    expect(inside(1, 1)).toBe(true);
   });
 
   it("property: random polylines across random convex polygons conserve the area", () => {
@@ -69,9 +73,8 @@ describe("splitting polygons", () => {
       const py = ang.map((a) => rad * Math.sin(a));
       const k = 2 + Math.floor(r() * 3);
       const lx = Array.from({ length: k }, (_, j) => -30 + (60 * j) / (k - 1));
-      const ly = lx.map(() => uniform(r, -rad, rad));
-      const pieces = splitPolygonByPolyline(px, py, lx, ly);
-      const total = pieces.reduce((s, p) => s + calculatePolygonArea(p.px, p.py), 0);
+      const line = lx.map((x): [number, number] => [x, uniform(r, -rad, rad)]);
+      const total = polygonizeRegions(px, py, [line]).reduce((s, f) => s + faceArea(f), 0);
       expect(total, `case ${i}`).toBeCloseTo(calculatePolygonArea(px, py), 6);
     }
   });

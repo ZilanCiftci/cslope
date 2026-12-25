@@ -45,18 +45,17 @@ describe("Slope: geometry setup", () => {
     expect(t.materialGeometries[0].material).toBe(m);
   });
 
-  it("material boundaries need the external boundary and two points", () => {
+  it("material boundaries need the external boundary", () => {
     expect(() => new Slope().setMaterialBoundaries([[[0, 0], [1, 0]]])).toThrow(/External boundary must be set/);
-    expect(() => model().setMaterialBoundary([[0, 0]])).toThrow(/at least 2 coordinate points/);
-    expect(() => model().setMaterialBoundary(null as unknown as [number, number][])).toThrow(/at least 2/);
   });
 
-  it("setMaterialBoundary reports whether it split anything", () => {
+  it("a material boundary outside the model splits nothing", () => {
     const s = model();
-    expect(s.setMaterialBoundary([[0, 2], [40, -2]])).toBe(true);
+    s.setMaterialBoundaries([[[0, 2], [40, -2]]]);
     expect(s.materialGeometries).toHaveLength(2);
-    // Entirely outside the model.
-    expect(s.setMaterialBoundary([[0, 50], [40, 50]])).toBe(false);
+    // The second one entirely outside the model.
+    s.setMaterialBoundaries([[[0, 2], [40, -2]], [[0, 50], [40, 50]]]);
+    expect(s.materialGeometries).toHaveLength(2);
     expect(s.splitFailed).toBe(false);
   });
 
