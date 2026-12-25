@@ -673,9 +673,10 @@ porters. Each names where it lives.
   `getExternalYIntersection` and `getCircleExternalIntersection` throw
   without a surface line. `set_entry_exit_planes` is `entry_exit_planes(&Slope)`
   then `set_search_planes`. `generate_local_planes` takes the key set
-  explicitly (`plane_keys` builds TypeScript's default); budgets and
-  iteration counts are `f64` as in TypeScript. `pileForce`'s default
-  profile argument is `pile_force_with_profile`.
+  explicitly (`plane_keys` builds TypeScript's default; a `PlaneId`, the
+  bits of the rounded numbers, where TypeScript's Set has printed keys);
+  budgets and iteration counts are `f64` as in TypeScript. `pileForce`'s
+  default profile argument is `pile_force_with_profile`.
 - **build_slope**: a legacy top-region assignment on a first boundary
   without points reproduces TypeScript's TypeError message ("Cannot read
   properties of undefined (reading '0')").

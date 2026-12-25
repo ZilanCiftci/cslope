@@ -26,9 +26,10 @@ fn round_to(value: f64, decimals: f64) -> f64 {
     js::math::round(value * scale) / scale
 }
 
-/// The key that identifies a plane (rounded to 0.1 mm) for deduplication:
+/// The key that identifies a plane (rounded to 0.1 mm), as text:
 /// `cx|cy|radius`, or the points `x,y;x,y;…` of a non-circular surface.
-/// Numbers print as JavaScript prints them (`-0` as `0`).
+/// Numbers print as JavaScript prints them (`-0` as `0`). The search itself
+/// compares `plane_id`.
 pub fn plane_key(plane: &SearchPlane) -> String {
     let s = |v: f64| js::num::to_string(round_to(v, 4.0));
     if let Some(points) = &plane.points {
@@ -39,6 +40,34 @@ pub fn plane_key(plane: &SearchPlane) -> String {
             .join(";");
     }
     format!("{}|{}|{}", s(plane.cx), s(plane.cy), s(plane.radius))
+}
+
+/// What `plane_key` tells apart, as numbers: two planes have the same
+/// `PlaneId` exactly when they have the same key, and nothing is printed.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum PlaneId {
+    Circle([u64; 3]),
+    Points(Vec<[u64; 2]>),
+}
+
+/// The `PlaneId` of a plane, for the deduplication within a search.
+pub fn plane_id(plane: &SearchPlane) -> PlaneId {
+    // The bits of the rounded number. JavaScript prints two numbers alike
+    // only when they are equal, but `-0` as `0` and every NaN alike.
+    let id = |v: f64| {
+        let r = js::math::round(v * 10_000.0) / 10_000.0;
+        if r.is_nan() {
+            f64::NAN.to_bits()
+        } else if r == 0.0 {
+            0
+        } else {
+            r.to_bits()
+        }
+    };
+    match &plane.points {
+        Some(points) => PlaneId::Points(points.iter().map(|&[x, y]| [id(x), id(y)]).collect()),
+        None => PlaneId::Circle([id(plane.cx), id(plane.cy), id(plane.radius)]),
+    }
 }
 
 /// The sides of the search given as a point: the x of their points in the
@@ -974,9 +1003,9 @@ pub fn generate_refined_planes(
     }
 
     let window = SearchWindow::of(slope);
-    let existing_keys: HashSet<String> = valid_ranked.iter().map(|p| plane_key(p)).collect();
+    let existing_keys: HashSet<PlaneId> = valid_ranked.iter().map(|p| plane_id(p)).collect();
     let mut generated: Vec<SearchPlane> = Vec::new();
-    let mut generated_keys: HashSet<String> = HashSet::new();
+    let mut generated_keys: HashSet<PlaneId> = HashSet::new();
     let full = |generated: &Vec<SearchPlane>| generated.len() as f64 >= refined_iterations;
 
     let mut add_planes = |generated: &mut Vec<SearchPlane>, planes: Vec<SearchPlane>| {
@@ -985,7 +1014,7 @@ pub fn generate_refined_planes(
             if !(generated.len() as f64 >= refined_iterations)
                 && is_plane_within_search_limits(&window, &plane)
             {
-                let key = plane_key(&plane);
+                let key = plane_id(&plane);
                 if !existing_keys.contains(&key) && !generated_keys.contains(&key) {
                     generated_keys.insert(key);
                     generated.push(plane);
@@ -1185,7 +1214,7 @@ pub fn generate_local_planes(
     evaluated_planes: &[SearchPlane],
     budget: f64,
     level: f64,
-    existing_keys: &mut HashSet<String>,
+    existing_keys: &mut HashSet<PlaneId>,
     num_seeds: usize,
 ) -> Result<Vec<SearchPlane>> {
     if budget <= 0.0 {
@@ -1230,7 +1259,7 @@ pub fn generate_local_planes(
         rc: Pt,
         chord_to_edge: f64,
         tangent_to: Option<usize>,
-        existing_keys: &mut HashSet<String>,
+        existing_keys: &mut HashSet<PlaneId>,
         generated: &mut Vec<SearchPlane>,
         budget: f64,
     ) -> Result<bool> {
@@ -1253,7 +1282,7 @@ pub fn generate_local_planes(
         if !is_plane_within_search_limits(window, &plane) {
             return Ok(false);
         }
-        let key = plane_key(&plane);
+        let key = plane_id(&plane);
         if existing_keys.contains(&key) {
             return Ok(false);
         }
@@ -1387,9 +1416,9 @@ pub fn generate_local_planes(
     Ok(generated)
 }
 
-/// The keys of the planes (`new Set(planes.map(planeKey))`).
-pub fn plane_keys(planes: &[SearchPlane]) -> HashSet<String> {
-    planes.iter().map(plane_key).collect()
+/// The planes' identities (`new Set(planes.map(planeKey))`).
+pub fn plane_keys(planes: &[SearchPlane]) -> HashSet<PlaneId> {
+    planes.iter().map(plane_id).collect()
 }
 
 // ── setEntryExitPlanes ────────────────────────────────────────────

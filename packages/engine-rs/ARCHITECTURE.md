@@ -528,7 +528,7 @@ Further rules:
   - `Map`/`Set` use insertion order, so use `Vec` pairs. Never iterate a `HashMap` where order matters; `HashSet` is fine for membership only.
   - `Object.keys` puts integer-like keys first.
   - JS `Map` keys use SameValueZero (`-0` equals `0`).
-- String keys built from numbers (`planeKey`) go through `js::num::to_string`, or become `(f64 bits with -0 normalised)` tuples, so that equality is the same as in JS.
+- String keys built from numbers (`planeKey`) go through `js::num::to_string`, or become the bits of the rounded numbers (one zero, one NaN), so that equality is the same as in JS. The search deduplicates its surfaces by such bits (`plane_id`); `plane_key` prints the key for the facade, the result warnings and the tests.
 - Errors thrown inside `try` blocks that TS filters by message (`SURFACE_GEOMETRY_ERRORS`) become typed `EngineError`s compared by message, exactly as in TS.
 
 ### 5.4 Validation
