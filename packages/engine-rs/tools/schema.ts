@@ -5,7 +5,8 @@
 //   bun packages/engine-rs/tools/schema.ts --check   fail when either is stale (CI)
 //
 // - packages/engine/schema/<name>.json: one file per schema (SCHEMA_NAMES),
-//   from `cargo run --release -p cslope-engine --example schemas`.
+//   from the example `schemas` of cslope-engine, built as the Rust tests
+//   build it (their profile and features), so that CI does not build it twice.
 // - crates/cslope-py/python/cslope/__init__.pyi: the TypedDicts of the
 //   shapes in the schemas, between the GENERATED markers; the rest of the
 //   stub is written by hand.
@@ -26,7 +27,7 @@ type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 type Schema = { [k: string]: Json };
 
 function cargoSchemas(): Record<string, Schema> {
-  const r = spawnSync("cargo", ["run", "-q", "--release", "-p", "cslope-engine", "--example", "schemas"], {
+  const r = spawnSync("cargo", ["run", "-q", "--profile", "test-release", "--all-features", "--example", "schemas"], {
     cwd: ENGINE_RS,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,

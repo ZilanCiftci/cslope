@@ -21,7 +21,7 @@
 //!
 //! The analyses run once, shared by both tests, on all cores (one analysis
 //! per thread; each analysis itself serial, or with rayon under
-//! `--features rayon`). Run with `--release --nocapture` for the summary.
+//! `--features rayon`). Run with `--profile test-release` and `--nocapture` for the summary.
 #![allow(clippy::field_reassign_with_default)] // RunCtx is built per feature, then its retention set
 #![allow(clippy::disallowed_methods)]
 

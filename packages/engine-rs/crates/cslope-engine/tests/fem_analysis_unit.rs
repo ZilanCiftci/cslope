@@ -6,7 +6,7 @@
 //! TypeScript engine's results went with it at the cutover; the TypeScript
 //! FE tests run on this engine through the facade.)
 //!
-//! Release only (`cargo test --release --test fem_analysis_unit`); the slow
+//! Release only (`cargo test --profile test-release --test fem_analysis_unit`); the slow
 //! ones are #[ignore]d: `-- --ignored`.
 
 #![allow(clippy::disallowed_methods)]

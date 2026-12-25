@@ -1,0 +1,11 @@
+# The profile of the test runs (`cargo test --profile test-release`):
+# release without link-time optimisation. Every test file is a binary of its
+# own, and linking about 50 of them with it took most of the build; the
+# results and the run time are the same without it.
+#
+# Here and not in Cargo.toml, which is part of the source hash of the
+# committed WebAssembly builds (tools/wasm-source-hash.ts). The hash does not
+# cover this file: keep anything that can change a shipped build out of it.
+[profile.test-release]
+inherits = "release"
+lto = "off"

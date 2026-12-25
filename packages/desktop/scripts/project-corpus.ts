@@ -36,7 +36,7 @@
  *   bun scripts/project-corpus.ts            # the committed corpus
  *   bun scripts/project-corpus.ts --full out.json
  *       # every entry in full (no digests), for finding a difference:
- *       # CSLOPE_PROJECT_CORPUS=out.json cargo test -p cslope-project --release
+ *       # CSLOPE_PROJECT_CORPUS=out.json cargo test -p cslope-project --profile test-release
  *
  * The digest (`digest` below, `digest` in crates/cslope-project/src/digest.rs)
  * is FNV-1a 64 over the JSON value: objects with their keys in byte order,

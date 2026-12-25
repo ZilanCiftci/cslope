@@ -39,7 +39,7 @@
 //!
 //! The problems run on all cores; the whole set takes tens of minutes in
 //! release (40 on four busy cores, V012's bounds on 6600 elements alone 35),
-//! so that test is #[ignore]d (`cargo test --release --all-features --test
+//! so that test is #[ignore]d (`cargo test --profile test-release --all-features --test
 //! verification_bounds -- --ignored --nocapture`, which prints the table),
 //! as the slow tests of fem_analysis_unit.rs; `bounds_of_the_exact_and_
 //! bounded_references` runs three of the four problems with a rigid-plastic

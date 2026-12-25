@@ -358,10 +358,12 @@ jobs:
           cargo clippy -p cslope-wasm --target wasm32-unknown-unknown --all-features -- -D warnings
           cargo clippy -p cslope-project-wasm --target wasm32-unknown-unknown -- -D warnings
       # Unit tests, and the verification checks with the golden results
-      # (golden/verification.json, tests/verification_native.rs)
+      # (golden/verification.json, tests/verification_native.rs; golden/
+      # fem.json, tests/fem_golden.rs). The profile is release without
+      # link-time optimisation (packages/engine-rs/.cargo/config.toml).
       - name: Test
         working-directory: packages/engine-rs
-        run: cargo test --release --all-features
+        run: cargo test --profile test-release --all-features
       # The JSON schemas (packages/engine/schema) and the Python TypedDicts
       # generated from them (cslope-py's __init__.pyi) match the engine's
       # types, as the committed WebAssembly build matches its sources.

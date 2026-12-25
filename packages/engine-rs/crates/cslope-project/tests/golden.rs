@@ -10,7 +10,7 @@
 //! differs, write the corpus in full and point this test at it:
 //!
 //!   bun packages/desktop/scripts/project-corpus.ts --full /tmp/corpus.json
-//!   CSLOPE_PROJECT_CORPUS=/tmp/corpus.json cargo test -p cslope-project --release
+//!   CSLOPE_PROJECT_CORPUS=/tmp/corpus.json cargo test -p cslope-project --profile test-release
 
 use cslope_engine::types::SlopeDefinition;
 use cslope_project::convert::engine_boundary_order;

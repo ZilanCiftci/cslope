@@ -31,6 +31,11 @@ checked, and the rules for changing the engine now.
   cutover, `tools/fixtures/*.fixture.ts` exported fixtures from the
   TypeScript engine under Node (V8) for differential tests; they were
   removed with it (see "Cutover").
+- `golden/fem.json` (written by `tools/golden-fem.ts`, also from the engine
+  the app ships): the factors of safety of finite element analyses (strength
+  reduction and limit analysis) on coarse meshes; `tests/fem_golden.rs`
+  compares the native engine with them. Regenerated, as
+  `golden/verification.json`, only for a deliberate change of results.
 - `src/js/`: JavaScript semantics that change logic (not a port):
   `js::math::round/max/min/sign/pow` (JS rounding of halves, NaN and -0
   rules, `**` edge cases), `js::num` for every number formatted into a

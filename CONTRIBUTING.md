@@ -30,14 +30,14 @@ Run the checks of the packages you changed before opening a pull request:
 
 ```bash
 cd packages/desktop && bun run typecheck && bun run lint && CSLOPE_QUICK_TESTS=1 bunx vitest run
-cd packages/engine-rs && cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test --release
+cd packages/engine-rs && cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test --profile test-release --all-features
 ```
 
 ## Changes that can move results
 
 The solver, the search, slices, materials and the verification problems determine the published verification results. If your change can move them, also:
 
-1. run the Rust tests (`cargo test --release`, including the golden verification checks),
+1. run the Rust tests (`cargo test --profile test-release --all-features`, including the golden verification checks),
 2. rebuild the committed engine if its sources changed (`bun packages/engine-rs/tools/build-wasm.ts`),
 3. regenerate the verification data and record the effect in VERIFICATION-LOG.md, as described in CLAUDE.md.
 
