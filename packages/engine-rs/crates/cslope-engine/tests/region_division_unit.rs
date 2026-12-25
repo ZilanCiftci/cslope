@@ -3,7 +3,7 @@
 //! change made for speed cannot change them, and the time is measured by an
 //! ignored test.
 
-use cslope_engine::error::ErrorKind;
+use cslope_engine::error::{EngineError, ErrorKind};
 use cslope_engine::model::geometry_ops::{
     polygonize_regions, polygonize_regions_detailed, polygonize_regions_until, Pt,
     RegionFacesResult,
@@ -171,9 +171,9 @@ fn random_model(state: &mut u64, k: usize) -> (Vec<f64>, Vec<f64>, Vec<Vec<Pt>>)
 }
 
 /// The digest of the regions, or of the error's message.
-fn digest_of_model(px: &[f64], py: &[f64], lines: &[Vec<Pt>]) -> u64 {
-    match polygonize_regions_detailed(px, py, lines) {
-        Ok(r) => digest(&r),
+fn digest_of_division(division: &Result<RegionFacesResult, EngineError>) -> u64 {
+    match division {
+        Ok(r) => digest(r),
         Err(e) => e.message.bytes().fold(17, |h, b| h * 31 + b as u64),
     }
 }
@@ -232,24 +232,17 @@ fn mixed_boundaries_give_the_pinned_regions() {
     assert_eq!(digest(&r), 0xc84d_2dee_7981_6abb);
 }
 
-// (Without optimization js::math::hypot panics on some of these models:
-// "attempt to subtract with overflow" in its exact path, hypot.rs:182, for
-// example for hypot(-6.65680473372781, 15.976331360946745). Reported with
-// issue #269; the release build wraps there, as the algorithm means.)
 #[test]
-#[cfg_attr(
-    debug_assertions,
-    ignore = "js::math::hypot overflows with overflow checks on: run with --release"
-)]
 fn random_models_give_the_pinned_regions() {
     let mut state = 269u64;
     let mut all: u64 = 0;
     let (mut split, mut failed, mut dangling) = (0, 0, 0);
     for k in 0..60 {
         let (px, py, lines) = random_model(&mut state, k);
-        let d = digest_of_model(&px, &py, &lines);
-        all = all.rotate_left(7) ^ d;
-        if let Ok(r) = polygonize_regions_detailed(&px, &py, &lines) {
+        // (divided once: the test also runs without --release since #276)
+        let division = polygonize_regions_detailed(&px, &py, &lines);
+        all = all.rotate_left(7) ^ digest_of_division(&division);
+        if let Ok(r) = division {
             split += (r.faces.len() > 1) as usize;
             failed += r.failed as usize;
             dangling += !r.dangling_boundaries.is_empty() as usize;
@@ -314,7 +307,12 @@ fn a_stopped_division_ends_with_the_cancellation_error() {
 /// At 800 the plain division loses the faces smaller than 1e-9 of the
 /// slope (3647 of 320 401) and so does not cover it; snap rounding then
 /// runs too (most of the time: every crossing against every boundary) and
-/// gives the same faces, and the slope is left unsplit (`failed`).
+/// gives the same faces, and the slope is left unsplit (`failed`). Measured
+/// for issue #277: the faces lost are 0.0099 m² together, against the
+/// 0.005 m² the cover may lack (1e-6 of the slope); the slope is left
+/// unsplit from 679 boundaries on (0.00501 m² in 1768 faces; at 678,
+/// 0.00499 m²). Below that, faces are lost without notice: none at 320
+/// boundaries, 25 at 350, 100 of 80 201 at 400.
 #[test]
 #[ignore = "timing, about a minute"]
 fn time_of_the_division_for_many_crossing_boundaries() {

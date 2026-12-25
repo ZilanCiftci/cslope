@@ -426,3 +426,83 @@ fn natural_and_clamped_splines() {
     close_to(eval_spline(&sq, 1.5).value, 2.25, 12);
     close_to(eval_spline(&sq, 2.5).slope, 5.0, 12);
 }
+
+// ── js::math::hypot with overflow checks on (issue #276) ──
+
+/// The pairs of the test below: a linear congruential generator gives
+/// plain pairs, pairs whose hypotenuse is exact or nearly so (multiples of
+/// Pythagorean triples divided by a whole number, where the exact path
+/// runs), pairs of very different size and subnormal pairs.
+fn hypot_pairs() -> Vec<[f64; 2]> {
+    let mut state = 276u64;
+    let mut next = move || {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((state >> 11) as f64) / ((1u64 << 53) as f64)
+    };
+    let triples = [
+        [3.0, 4.0],
+        [5.0, 12.0],
+        [8.0, 15.0],
+        [7.0, 24.0],
+        [20.0, 21.0],
+        [9.0, 40.0],
+        [12.0, 35.0],
+        [28.0, 45.0],
+    ];
+    // 2^e, exactly (e from -1022 to 1023)
+    let two_to = |e: i32| f64::from_bits(((1023 + e) as u64) << 52);
+    let mut pairs = Vec::new();
+    for k in 0..2000 {
+        let sign = |v: f64, r: f64| if r < 0.5 { -v } else { v };
+        let pair = match k % 5 {
+            0 => [200.0 * next() - 100.0, 100.0 * next() - 50.0],
+            1 => {
+                let t = triples[(next() * 8.0) as usize];
+                let m = 1.0 + (next() * 400.0).floor();
+                let d = 1.0 + (next() * 400.0).floor();
+                [sign(t[0] * m / d, next()), sign(t[1] * m / d, next())]
+            }
+            2 => {
+                // exact: a whole multiple of a triple times a power of two
+                let t = triples[(next() * 8.0) as usize];
+                let m = 1.0 + (next() * 1e9).floor();
+                let s = two_to((next() * 80.0).floor() as i32 - 60);
+                [sign(t[0] * m * s, next()), sign(t[1] * m * s, next())]
+            }
+            3 => {
+                let e = (next() * 600.0).floor() as i32 - 300;
+                let f = (next() * 60.0).floor() as i32 - 30;
+                [(1.0 + next()) * two_to(e), (1.0 + next()) * two_to(e + f)]
+            }
+            _ => [
+                f64::from_bits((next() * 4e15) as u64),
+                f64::from_bits((next() * 4e15) as u64),
+            ],
+        };
+        pairs.push(pair);
+    }
+    pairs
+}
+
+#[test]
+fn hypot_gives_the_pinned_bits_with_and_without_overflow_checks() {
+    use cslope_engine::js::math::hypot;
+    let pairs = hypot_pairs();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for p in &pairs {
+        for b in hypot(p).to_bits().to_le_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    // computed with --release before the change of issue #276 (there the
+    // subtraction wrapped; with overflow checks 11 of the pairs panicked)
+    assert_eq!(h, 0x2521_bf3f_41b7_dffb);
+    // the pair of the issue: 225 / 169 times (5, 12), so 225 / 169 times 13
+    assert_eq!(
+        hypot(&[-6.65680473372781, 15.976331360946745]).to_bits(),
+        0x4031_4ec4_ec4e_c4ec
+    );
+}

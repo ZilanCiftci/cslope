@@ -10,7 +10,11 @@ from __future__ import annotations
 import _thread
 import array
 import math
+import signal
+import subprocess
+import sys
 import threading
+import time
 
 import pytest
 
@@ -312,3 +316,60 @@ def test_slope_fem():
     assert r["factorOfSafety"] > 1
     assert isinstance(r["mesh"]["x"], array.array)
     assert len(r["mesh"]["triangles"]) == 3 * len(r["plasticShearStrain"])
+
+
+# ── Ctrl-C during the division into regions (issue #277) ──
+
+# A model whose division into regions takes about a minute: the simple
+# slope with 800 boundaries from its left side to its right side, the left
+# ends rising and the right ends falling, so that every two cross. Then one
+# of `cslope.validate`, `cslope.analyse` and `cslope.Slope` on it, and the
+# same on the simple slope afterwards.
+CROSSING = """
+import sys, time
+import cslope
+from cslope import examples
+
+n = 800
+d = examples.simple_slope()
+d["materialBoundaries"] = [
+    {"coordinates": [[0.0, 15.0 * t], [50.0, 5.0 * (1.0 - t * t)]]} for t in ((i + 1) / (n + 1) for i in range(n))
+]
+call = {"validate": cslope.validate, "analyse": cslope.analyse, "slope": cslope.Slope}[sys.argv[1]]
+print("dividing", flush=True)
+start = time.monotonic()
+try:
+    call(d)
+    print("divided")
+except KeyboardInterrupt:
+    print("interrupted after {:.1f} s".format(time.monotonic() - start))
+except Exception as e:
+    print("failed after {:.1f} s: {!r}".format(time.monotonic() - start, e))
+again = call(examples.simple_slope())
+print("whole" if again == [] or sys.argv[1] == "slope" or again["minFOS"] > 1 else "not whole")
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no SIGINT can be sent to another process on Windows")
+@pytest.mark.parametrize("call", ["validate", "analyse", "slope"])
+def test_ctrl_c_stops_the_division_into_regions(call):
+    """SIGINT while a model of 800 mutually crossing boundaries is divided
+    into regions (about a minute) raises KeyboardInterrupt promptly, from the
+    validation, from the analysis (which divides with the GIL released) and
+    from building a Slope; the next call on the thread is whole."""
+    child = subprocess.Popen([sys.executable, "-c", CROSSING, call], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert child.stdout is not None
+        assert child.stdout.readline().strip() == "dividing"
+        time.sleep(1)
+        sent = time.monotonic()
+        child.send_signal(signal.SIGINT)
+        out, err = child.communicate(timeout=60)
+    finally:
+        child.kill()
+    assert time.monotonic() - sent < 10
+    assert child.returncode == 0, err
+    lines = out.split("\n")
+    assert lines[0].startswith("interrupted after "), (out, err)
+    assert float(lines[0].split()[2]) < 10
+    assert lines[1] == "whole"
