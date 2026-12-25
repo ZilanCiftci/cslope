@@ -92,7 +92,7 @@ impl Dissection<'_> {
     fn try_split(&mut self, nodes: &[usize], c: &[f64]) -> Split {
         let mut sorted = nodes.to_vec();
         // (c[a] − c[b] || a − b: equal coordinates in the order of the index)
-        sorted.sort_by(|&a, &b| js::array::compare(c[a], c[b]).then(a.cmp(&b)));
+        js::array::sort_by_number_then(&mut sorted, |&i| c[i], |&i| i);
         let mid = sorted.len() >> 1;
         let left = sorted[..mid].to_vec();
         let right = sorted[mid..].to_vec();

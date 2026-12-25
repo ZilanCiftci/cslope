@@ -324,10 +324,11 @@ pub fn sweep_intersections(
     // prepareEvents: a stable sort by x, inserts before deletes. The insert
     // event of a delete is tracked through the permutation.
     let mut order: Vec<usize> = (0..events.len()).collect();
-    order.sort_by(|&a, &b| {
-        let (ea, eb) = (&events[a], &events[b]);
-        crate::js::array::compare(ea.x, eb.x).then(ea.kind.cmp(&eb.kind))
-    });
+    crate::js::array::sort_by_number_then(
+        &mut order,
+        |&i| events[i].x,
+        |&i| usize::from(events[i].kind),
+    );
     for (pos, &ev) in order.iter().enumerate() {
         if events[ev].kind == 2 {
             let ins = events[ev].insert_event;

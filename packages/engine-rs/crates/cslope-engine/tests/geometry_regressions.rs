@@ -90,6 +90,44 @@ fn unequal_x_and_y_lengths_do_not_panic() {
 }
 
 #[test]
+fn a_nan_vertex_beside_a_full_boundary_divides_as_in_javascript() {
+    // The x ranges of the chains are sorted with a NaN among them, where
+    // the order is that of JavaScript's sort: the line with the NaN end is
+    // left out and the other divides the rectangle. With the NaN last the
+    // division fails.
+    let r = polygonize_regions_detailed(
+        &[0.0, 100.0, 100.0, 0.0],
+        &[0.0, 0.0, 50.0, 50.0],
+        &[
+            vec![[-10.0, 10.0], [110.0, 10.0]],
+            vec![[0.0, 10.0], [f64::NAN, 10.0]],
+        ],
+    )
+    .unwrap();
+    assert!(!r.failed);
+    let outer: Vec<_> = r.faces.iter().map(|f| f.outer.clone()).collect();
+    assert_eq!(
+        outer,
+        [
+            [
+                [100.0, 10.0],
+                [100.0, 0.0],
+                [0.0, 0.0],
+                [0.0, 10.0],
+                [100.0, 10.0]
+            ],
+            [
+                [0.0, 10.0],
+                [0.0, 50.0],
+                [100.0, 50.0],
+                [100.0, 10.0],
+                [0.0, 10.0]
+            ],
+        ]
+    );
+}
+
+#[test]
 fn nan_coordinates_in_layer_tops_do_not_panic() {
     // The review's reproduction: zigzag outlines with a NaN vertex made the
     // sort of the extents panic (std's sort on an inconsistent comparator).

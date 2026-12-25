@@ -409,17 +409,33 @@ porters. Each names where it lives.
   snap-rounded noding, polygonizer) bit for bit.
 - **Sorts are std's stable sort** (js/array.rs; until 2026-12-25 a port of
   V8's TimSort). A stable sort gives one order only when the comparator is
-  consistent, so std's gives JavaScript's. std's sort may panic on an
-  inconsistent one (since Rust 1.81), and `a - b` is that with a NaN, so
-  `js::array::sort_by_number` compares by `js::array::compare`: the order
-  of `a - b` for every number, NaN last. With NaN keys the order therefore
-  differs from JavaScript's (no analysis of the verification or the tests
-  has one). Three lists have a comparator that can be inconsistent, and
-  keep V8's order also then, by its path for fewer than 64 items
-  (`js::array::insertion_sort_by`, which never panics): the λ pairs of
-  Morgenstern-Price by their gap (`smallest_gap`, `extrapolate_lambda`; the
-  gap of two factors that overflowed is NaN) and the edges at a node of the
-  region split by orientation (rounded for nearly collinear edges).
+  consistent, so std's gives JavaScript's: with keys that are numbers or
+  infinities the order is exactly as before. std's sort may panic on an
+  inconsistent comparator (since Rust 1.81), and `a - b` is that with a NaN.
+  For NaN keys `js::array::sort_by_number` (and `sort_by_number_then`, with
+  a second key) therefore has two ways: fewer than 64 items go through
+  `js::array::insertion_sort_by`, which never panics and makes V8's
+  comparisons up to that length, so the order is as before; 64 or more are
+  sorted by std with the NaN last, which can be another order than
+  JavaScript's. Four lists have a comparator that can be inconsistent:
+  - the λ pairs of Morgenstern-Price by their gap, in `smallest_gap` and in
+    `extrapolate_lambda` (`insertion_sort_by`; the gap of two factors that
+    overflowed is NaN);
+  - the edges at a node of the region split by orientation
+    (`insertion_sort_by`; rounded for nearly collinear edges);
+  - the sweep events of the region split by x (jts/geomgraph.rs,
+    `sort_by_number_then`), for a NaN vertex.
+
+  No analysis of the verification or of the golden files has a NaN key.
+  What does: `nan_coordinates_in_layer_tops_do_not_panic` (the sorts of
+  `vertical_extents_at` and `material_layer_top_at` in geometry_ops.rs) and
+  `a_nan_vertex_beside_a_full_boundary_divides_as_in_javascript` (the sweep),
+  finite coordinates so large (about 1e200) that an intersection overflows
+  (the sweep), and a NaN in a definition that is not validated: a dict given
+  to Python's `analyse` or `Slope`, a DXF or DWG drawing with an unreadable
+  coordinate. The order can decide the result there: the factor of safety
+  of a waternet with a NaN x, or whether a NaN in a boundary makes the
+  division fail.
 - **Accepted divergences in the geometry on malformed input** (no panics,
   covered by fuzzing against TypeScript): (1) NaN coordinates in a polygon
   or line given to `polygonizeRegions`: jsts keeps nodes and edge ends in

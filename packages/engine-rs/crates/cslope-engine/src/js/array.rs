@@ -7,16 +7,68 @@ use std::cmp::Ordering;
 /// numbers. So it is consistent (a total preorder) for every f64, which
 /// std's sort needs: it may panic on an inconsistent comparator, and
 /// `a - b` is one with a NaN, equal to everything.
-pub fn compare(a: f64, b: f64) -> Ordering {
+fn compare(a: f64, b: f64) -> Ordering {
     a.partial_cmp(&b)
         .unwrap_or_else(|| a.is_nan().cmp(&b.is_nan()))
 }
 
+/// Below this length `insertion_sort_by` makes V8's comparisons.
+const SHORT: usize = 64;
+
 /// `array.sort((a, b) => key(a) - key(b))`: std's stable sort. For a
 /// consistent comparator the stable order is unique, so it is the order
-/// JavaScript gives; it differs only with NaN keys (last here).
+/// JavaScript gives. NaN keys make `a - b` inconsistent (NaN can come from a
+/// Python dict or an imported drawing, which are not validated): fewer than
+/// 64 items then get JavaScript's order all the same, more have the NaN last.
 pub fn sort_by_number<T>(items: &mut [T], key: impl Fn(&T) -> f64) {
-    items.sort_by(|a, b| compare(key(a), key(b)));
+    if items.len() < SHORT && items.iter().any(|x| key(x).is_nan()) {
+        let keys: Vec<(f64, usize)> = items.iter().map(|x| (key(x), 0)).collect();
+        reorder(items, &order_with_nan(&keys));
+    } else {
+        items.sort_by(|a, b| compare(key(a), key(b)));
+    }
+}
+
+/// `array.sort((a, b) => key(a) - key(b) || tie(a) - tie(b))`, as
+/// `sort_by_number`.
+pub fn sort_by_number_then<T>(items: &mut [T], key: impl Fn(&T) -> f64, tie: impl Fn(&T) -> usize) {
+    if items.len() < SHORT && items.iter().any(|x| key(x).is_nan()) {
+        let keys: Vec<(f64, usize)> = items.iter().map(|x| (key(x), tie(x))).collect();
+        reorder(items, &order_with_nan(&keys));
+    } else {
+        items.sort_by(|a, b| compare(key(a), key(b)).then_with(|| tie(a).cmp(&tie(b))));
+    }
+}
+
+/// Moves `items[order[i]]` to `i` for each i.
+#[cold]
+#[inline(never)]
+fn reorder<T>(items: &mut [T], order: &[usize]) {
+    for i in 0..order.len() {
+        // an item before i was swapped to where the order leads from there
+        let mut from = order[i];
+        while from < i {
+            from = order[from];
+        }
+        items.swap(i, from);
+    }
+}
+
+/// The indices of fewer than `SHORT` keys with a NaN in JavaScript's order.
+/// Not generic, so that it is in the WebAssembly once.
+#[cold]
+#[inline(never)]
+fn order_with_nan(keys: &[(f64, usize)]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..keys.len()).collect();
+    insertion_sort_by(&mut order, |&a, &b| {
+        let d = keys[a].0 - keys[b].0;
+        if d.is_nan() || d == 0.0 {
+            keys[a].1 as f64 - keys[b].1 as f64
+        } else {
+            d
+        }
+    });
+    order
 }
 
 /// `array.sort(compare)` for a comparator that may be inconsistent (< 0: a
@@ -135,6 +187,27 @@ mod tests {
             insertion_sort_by(&mut b, |x, y| x.0 - y.0);
             let order = |v: &[(f64, usize)]| v.iter().map(|x| x.1).collect::<Vec<_>>();
             assert_eq!(order(&a), order(&b), "n = {n}");
+        }
+    }
+
+    /// The order V8's sort gives for `a - b` (the engine's port of it, up to
+    /// 2026-12-25), as indices into the keys.
+    #[test]
+    fn inconsistent_comparators_keep_javascripts_order() {
+        const NAN: f64 = f64::NAN;
+        const INF: f64 = f64::INFINITY;
+        let cases: [(&[f64], &[usize]); 3] = [
+            (&[NAN, 1.0, 0.0], &[0, 2, 1]),
+            (&[INF, 1.0, INF, 0.0], &[3, 1, 0, 2]),
+            (&[3.0, NAN, 1.0, 2.0], &[0, 1, 2, 3]),
+        ];
+        for (keys, expected) in cases {
+            let mut order: Vec<usize> = (0..keys.len()).collect();
+            insertion_sort_by(&mut order, |&a, &b| keys[a] - keys[b]);
+            assert_eq!(order, expected, "{keys:?}");
+            let mut order: Vec<usize> = (0..keys.len()).collect();
+            sort_by_number(&mut order, |&i| keys[i]);
+            assert_eq!(order, expected, "{keys:?}");
         }
     }
 
