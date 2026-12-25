@@ -12,20 +12,22 @@
 use crate::error::{EngineError, Result};
 use crate::model::slope::{SearchPlane, Slope};
 use crate::model::solvers::{evaluate_planes_ctx, EvalScratch, MpSolver};
+use std::cell::RefCell;
 use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Which slices an analysis keeps on its planes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SliceRetention {
-    /// Every evaluated plane keeps its slices (TypeScript's `analyseSlope`;
-    /// the facade and the tests read them).
+    /// Every evaluated plane keeps its slices, as in the TypeScript engine:
+    /// the default, for the Rust tests and direct callers that read them.
     #[default]
     All,
     /// Only the critical plane keeps its slices: each plane's are dropped as
     /// soon as it is evaluated, and the critical plane's restored at the end
-    /// by evaluating it again, which gives the same slices. The product path,
-    /// which needs far less memory. The results are the same.
+    /// by evaluating it again, which gives the same slices. The product path
+    /// and the facade (`runAnalysis`, `analyseSlope`, `analyseReliability`)
+    /// and Python, as it needs far less memory. The results are the same.
     Critical,
 }
 
@@ -182,8 +184,15 @@ pub struct Serial;
 
 impl Evaluator for Serial {
     fn evaluate(&self, slope: &Slope, planes: &mut [SearchPlane], ctx: &EvalCtx) -> Result<()> {
-        let mut scratch = EvalScratch::new();
-        evaluate_planes_ctx(slope, planes, ctx, &mut scratch)
+        // The thread's scratch is kept between batches: a Monte Carlo sample
+        // is a batch of one surface. What it held never reaches a result.
+        thread_local! {
+            static SCRATCH: RefCell<EvalScratch> = RefCell::new(EvalScratch::new());
+        }
+        SCRATCH.with(|kept| match kept.try_borrow_mut() {
+            Ok(mut scratch) => evaluate_planes_ctx(slope, planes, ctx, &mut scratch),
+            Err(_) => evaluate_planes_ctx(slope, planes, ctx, &mut EvalScratch::new()),
+        })
     }
 }
 
@@ -253,7 +262,7 @@ pub struct RunCtx<'a> {
 
 impl Default for RunCtx<'_> {
     /// Serial evaluation, every slice kept, a clock that stands still, no
-    /// progress and no cancellation: TypeScript's `analyseSlope`.
+    /// progress and no cancellation.
     fn default() -> Self {
         RunCtx {
             progress: None,

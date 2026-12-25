@@ -20,8 +20,8 @@ use crate::model::drawdown::apply_rapid_drawdown;
 use crate::model::mp_march::{analyse_morgenstern_price_march, LAMBDA_MAX, LAMBDA_MIN};
 use crate::model::optimize::{optimise_non_circular_steps, optimise_polylines_steps};
 use crate::model::search::{
-    generate_local_planes, generate_refined_planes, is_plane_within_external_boundary, plane_key,
-    plane_keys, set_entry_exit_planes,
+    generate_local_planes, generate_refined_planes, is_plane_within_external_boundary, plane_id,
+    plane_keys, set_entry_exit_planes, PlaneId,
 };
 use crate::model::slices::{get_slices, SliceScratch, WATER_LINE_GAP};
 use crate::model::slope::{Pt, SearchPlane, Slope};
@@ -1556,7 +1556,7 @@ pub struct AnalyseSlopeSteps {
     batch: Vec<SearchPlane>,
     budget: f64,
     level: f64,
-    keys: HashSet<String>,
+    keys: HashSet<PlaneId>,
     sub: Option<BoxedSteps<Vec<SearchPlane>>>,
 }
 
@@ -1632,11 +1632,11 @@ impl PlaneSteps for AnalyseSlopeSteps {
                         slope.search_method() == SearchMethod::Block && !slope.custom_planes_only();
                     // Combine search + individual planes
                     let search: &[SearchPlane] = if self.block { &[] } else { slope.search() };
-                    let mut seen: HashMap<String, usize> = HashMap::new();
+                    let mut seen: HashMap<PlaneId, usize> = HashMap::new();
                     let mut all: Vec<SearchPlane> = Vec::new();
                     for p in search.iter().chain(slope.individual_planes()) {
                         let plane = for_evaluation(p);
-                        let key = plane_key(&plane);
+                        let key = plane_id(&plane);
                         if let Some(&i) = seen.get(&key) {
                             // A custom plane the search also generated, or a
                             // custom plane given twice: the one kept stands

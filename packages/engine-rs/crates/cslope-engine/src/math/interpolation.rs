@@ -4,16 +4,43 @@
 
 use crate::error::{EngineError, Result};
 use crate::js;
+use std::ops::Range;
+
+/// Vertices of a polyline from which a bisection beats a scan.
+const MIN_SORTED: usize = 16;
+
+/// Whether a polyline's segments at an x are worth finding by bisection
+/// (`segments_at`): many vertices, whose x never decrease.
+pub fn is_sorted(poly_x: &[f64]) -> bool {
+    poly_x.len() >= MIN_SORTED && poly_x.windows(2).all(|w| w[0] <= w[1])
+}
+
+/// The segments of a polyline that can contain x: all, or with `sorted` (the
+/// x never decrease) those from the last vertex left of x to the last at x.
+pub fn segments_at(poly_x: &[f64], x: f64, sorted: bool) -> Range<usize> {
+    let count = poly_x.len().saturating_sub(1);
+    if !sorted {
+        return 0..count;
+    }
+    let first = poly_x.partition_point(|&p| p < x).saturating_sub(1);
+    let starts = poly_x[first..].iter().take_while(|&&p| p <= x).count();
+    first..(first + starts).min(count)
+}
 
 /// Get the y-coordinate on a polyline at a specific x-coordinate.
 /// If multiple segments contain x, returns the average y.
 ///
 /// Returns the interpolated y-coordinate, or NaN if out of bounds.
 pub fn get_y_at_x(poly_x: &[f64], poly_y: &[f64], x: f64) -> f64 {
+    get_y_at_x_in(poly_x, poly_y, x, false)
+}
+
+/// `get_y_at_x`; `sorted` as `is_sorted` gives it (the value is the same).
+pub fn get_y_at_x_in(poly_x: &[f64], poly_y: &[f64], x: f64, sorted: bool) -> f64 {
     let mut y_sum = 0.0;
     let mut count = 0;
 
-    for i in 0..poly_x.len().saturating_sub(1) {
+    for i in segments_at(poly_x, x, sorted) {
         let (x1, x2) = (poly_x[i], poly_x[i + 1]);
         let (y1, y2) = (poly_y[i], poly_y[i + 1]);
 
@@ -38,9 +65,10 @@ pub fn get_y_at_x(poly_x: &[f64], poly_y: &[f64], x: f64) -> f64 {
 /// Get y-coordinates on a polyline for multiple x-coordinates (NaN where
 /// out of bounds).
 pub fn get_y_at_x_many(poly_x: &[f64], poly_y: &[f64], x_values: &[f64]) -> Vec<f64> {
+    let sorted = is_sorted(poly_x);
     x_values
         .iter()
-        .map(|&x| get_y_at_x(poly_x, poly_y, x))
+        .map(|&x| get_y_at_x_in(poly_x, poly_y, x, sorted))
         .collect()
 }
 

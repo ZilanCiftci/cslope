@@ -15,7 +15,7 @@ use cslope_engine::model::geometry_ops::Side;
 use cslope_engine::model::search::{
     add_single_circular_plane, add_single_entry_exit_plane, entry_exit_planes,
     generate_local_planes, generate_planes, generate_refined_planes,
-    is_plane_within_external_boundary, plane_key, plane_keys, set_entry_exit_planes,
+    is_plane_within_external_boundary, plane_id, plane_key, plane_keys, set_entry_exit_planes,
 };
 use cslope_engine::model::slope::{AnalysisLimitsPatch, AnalysisOptionsPatch, SearchPlane, Slope};
 use cslope_engine::model::surface::{
@@ -618,10 +618,76 @@ fn refined_planes_have_unique_keys_and_respect_the_budget() {
     let keys = plane_keys(&ranked);
     let mut seen = HashSet::new();
     for p in &refined {
-        let k = plane_key(p);
+        let k = plane_id(p);
         assert!(!keys.contains(&k));
         assert!(seen.insert(k));
     }
+}
+
+/// The search compares planes by `plane_id`, the facade and the warnings by
+/// the printed `plane_key`: the two tell the same planes apart, also at the
+/// numbers JavaScript prints in its own way and on both sides of a rounding.
+#[test]
+fn plane_id_is_the_same_for_the_planes_with_the_same_key() {
+    let special = [
+        0.0,
+        -0.0,
+        4e-5,
+        -4e-5, // prints 0
+        5e-5,
+        -5e-5,
+        1e-4,
+        0.3,
+        0.1 + 0.2,
+        1e21,
+        1e300, // overflows in the rounding
+        f64::MAX,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+        -f64::NAN,
+    ];
+    let circle = |cx: f64, cy: f64, radius: f64| SearchPlane {
+        cx,
+        cy,
+        radius,
+        ..Default::default()
+    };
+    let polyline = |points: Vec<Pt>| SearchPlane {
+        points: Some(points),
+        ..Default::default()
+    };
+    let mut planes = vec![polyline(vec![]), polyline(vec![[0.0, 0.0]; 2])];
+    for v in special {
+        planes.push(circle(v, 1.0, 2.0));
+        planes.push(circle(1.0, 2.0, v));
+        planes.push(polyline(vec![[v, 1.0]]));
+        planes.push(polyline(vec![[1.0, v]]));
+    }
+    // eastings a fraction of the rounding apart
+    let mut r = rng(5);
+    for _ in 0..300 {
+        let x = 6_581_000.0 + (uniform(&mut r, 0.0, 8.0).floor()) * 2.5e-5;
+        let y = uniform(&mut r, 0.0, 3e-4);
+        planes.push(circle(x, y, 1.0));
+        planes.push(polyline(vec![[x, y], [x + 1.0, 0.0]]));
+    }
+    let keys: Vec<String> = planes.iter().map(plane_key).collect();
+    let ids: Vec<_> = planes.iter().map(plane_id).collect();
+    let mut equal = 0;
+    for i in 0..planes.len() {
+        for j in 0..i {
+            assert_eq!(
+                keys[i] == keys[j],
+                ids[i] == ids[j],
+                "{} and {}",
+                keys[i],
+                keys[j]
+            );
+            equal += usize::from(keys[i] == keys[j]);
+        }
+    }
+    assert!(equal > 1000, "{equal} pairs with the same key");
 }
 
 // ── A side of the search given as a point (issue #157) ────────────

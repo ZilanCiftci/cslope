@@ -31,7 +31,7 @@
 //! TypeScript, which reads and writes them on the model object: the model
 //! is read and written as its JSON (`MaterialModel::from_json`).
 
-use crate::api::ctx::{ProgressEvent, RunCtx, SampleJob};
+use crate::api::ctx::{ProgressEvent, RunCtx, SampleJob, SliceRetention};
 use crate::error::{EngineError, Result};
 use crate::js;
 use crate::model::build_slope::build_slope;
@@ -487,7 +487,8 @@ impl MonteCarloSampler {
     /// F of the sampler's slope with the variables at `values` (None when
     /// there is none), on `slope`: the sampler's own or a copy of it. Each
     /// sample sets the models from their base values, so the result does
-    /// not depend on the samples before it.
+    /// not depend on the samples before it. The surface is evaluated once,
+    /// whatever the context's retention.
     pub fn sample_on(
         &self,
         slope: &mut Slope,
@@ -496,8 +497,13 @@ impl MonteCarloSampler {
     ) -> Result<Option<f64>> {
         self.apply_values(slope, values);
         slope.materials_changed();
-        let fos = analyse_slope(slope, ctx)?;
-        Ok(fos.filter(|f| f.is_finite()))
+        // The slope has this one surface, and the next sample replaces its
+        // slices: with `Critical` they would be dropped and the surface
+        // evaluated again to restore them.
+        let retention = std::mem::replace(&mut ctx.retention, SliceRetention::All);
+        let fos = analyse_slope(slope, ctx);
+        ctx.retention = retention;
+        Ok(fos?.filter(|f| f.is_finite()))
     }
 
     /// F with the variables at `values`, on the sampler's own slope.

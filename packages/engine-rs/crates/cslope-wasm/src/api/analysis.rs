@@ -475,6 +475,7 @@ pub fn analyse_reliability(
         ControlFlow::Continue(())
     };
     let mut ctx = RunCtx {
+        retention: SliceRetention::Critical,
         progress: if on_progress.is_some() {
             Some(&mut progress)
         } else {
@@ -624,6 +625,14 @@ fn rel_resume(e: &mut RelEntry, factors: Option<Vec<Option<f64>>>) -> JsResult<R
     Ok(out)
 }
 
+/// The context of one sample: no slices are read from it.
+fn sample_ctx() -> RunCtx<'static> {
+    RunCtx {
+        retention: SliceRetention::Critical,
+        ..RunCtx::default()
+    }
+}
+
 /// F of one set of values of the samples step out (the step's sampler).
 #[wasm_bindgen]
 pub fn reliability_steps_sample(handle: u32, values: &[f64]) -> JsResult<Option<f64>> {
@@ -637,7 +646,7 @@ pub fn reliability_steps_sample(handle: u32, values: &[f64]) -> JsResult<Option<
         let slope = e
             .sample_slope
             .get_or_insert_with(|| sampler.slope().clone());
-        sampler.sample_on(slope, values, &mut RunCtx::default())
+        sampler.sample_on(slope, values, &mut sample_ctx())
     };
     RELIABILITY.with(|r| r.borrow_mut().put_back(handle, e));
     r.js()
@@ -675,7 +684,7 @@ pub fn monte_carlo_sample(handle: u32, values: &[f64]) -> JsResult<Option<f64>> 
     SAMPLERS.with(|r| {
         let mut r = r.borrow_mut();
         let s = r.get_mut(handle).map_err(|e| js_error(&e.to_string()))?;
-        s.sample(values, &mut RunCtx::default()).js()
+        s.sample(values, &mut sample_ctx()).js()
     })
 }
 
