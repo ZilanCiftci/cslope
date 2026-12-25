@@ -292,7 +292,7 @@ fn a_stopped_division_ends_with_the_cancellation_error() {
 /// The time of one division for 100 to 800 crossing boundaries with the
 /// digest of each result, and the time a division of 800 takes to end once
 /// it is told to stop. Run with
-/// `cargo test --release -p cslope-engine --test region_division_unit -- --ignored --nocapture`.
+/// `cargo test --profile test-release -p cslope-engine --test region_division_unit -- --ignored --nocapture`.
 ///
 /// Measured on a 4-core cloud machine (release, one thread), before and
 /// after the changes of issue #269, with the same digests:

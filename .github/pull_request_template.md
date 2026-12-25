@@ -18,4 +18,4 @@
 ## Results
 
 - [ ] This change cannot move analysis results
-- [ ] This change can move results: I ran the Rust tests (`cd packages/engine-rs && cargo test --release`), regenerated the verification data and recorded the effect in VERIFICATION-LOG.md (see CLAUDE.md)
+- [ ] This change can move results: I ran the Rust tests (`cd packages/engine-rs && cargo test --profile test-release --all-features`), regenerated the verification data and recorded the effect in VERIFICATION-LOG.md (see CLAUDE.md)

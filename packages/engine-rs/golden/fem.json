@@ -1,0 +1,277 @@
+{
+  "$comment": "Reference factors of safety of finite element analyses on coarse meshes, from the engine the app ships (WebAssembly; tools/golden-fem.ts), of the problems defined in verification.json. tests/fem_golden.rs compares the native engine with them. Not verification results: they hold the engine to itself.",
+  "cases": [
+    {
+      "id": "V055",
+      "analysis": "strength-reduction",
+      "covers": "non-associated",
+      "options": {
+        "elementSize": 2.8575,
+        "fTolerance": 0.002,
+        "materialParameters": {
+          "*": {
+            "youngsModulus": 100000,
+            "poissonsRatio": 0.3,
+            "dilationAngle": 0
+          }
+        },
+        "flowRule": "non-associated"
+      },
+      "fos": 1.3860909218750004
+    },
+    {
+      "id": "V003",
+      "analysis": "strength-reduction",
+      "covers": "non-associated, water table",
+      "options": {
+        "elementSize": 4.375,
+        "fTolerance": 0.002,
+        "flowRule": "non-associated"
+      },
+      "fos": 1.1303187500000003
+    },
+    {
+      "id": "V099",
+      "analysis": "strength-reduction",
+      "covers": "non-associated, seepage",
+      "options": {
+        "elementSize": 1.875,
+        "fTolerance": 0.002,
+        "flowRule": "non-associated",
+        "porePressure": "seepage"
+      },
+      "fos": 1.5712938527343756
+    },
+    {
+      "id": "V093",
+      "analysis": "strength-reduction",
+      "covers": "Davis B",
+      "options": {
+        "elementSize": 1.25,
+        "fTolerance": 0.002,
+        "flowRule": "davis-b"
+      },
+      "fos": 1.357421875
+    },
+    {
+      "id": "V050b",
+      "analysis": "strength-reduction",
+      "covers": "Davis B, weak layer, water table",
+      "options": {
+        "elementSize": 2.5,
+        "fTolerance": 0.002,
+        "flowRule": "davis-b"
+      },
+      "fos": 1.24609375
+    },
+    {
+      "id": "V020",
+      "analysis": "strength-reduction",
+      "covers": "Davis B, one mesh refinement",
+      "options": {
+        "elementSize": 3.375,
+        "fTolerance": 0.002,
+        "materialParameters": {
+          "*": {
+            "youngsModulus": 14000,
+            "poissonsRatio": 0.3
+          }
+        },
+        "flowRule": "davis-b",
+        "adaptive": {
+          "levels": 1,
+          "tolerance": 0.0001
+        }
+      },
+      "fos": 1.267622333984375
+    },
+    {
+      "id": "V049",
+      "analysis": "strength-reduction",
+      "covers": "Davis B, two construction stages",
+      "options": {
+        "elementSize": 1.875,
+        "fTolerance": 0.002,
+        "flowRule": "davis-b",
+        "materialStages": {
+          "Soil #1": 1
+        }
+      },
+      "fos": 1.2890625
+    },
+    {
+      "id": "V093",
+      "analysis": "strength-reduction",
+      "covers": "Davis B, K0 initial stresses",
+      "options": {
+        "elementSize": 1.25,
+        "fTolerance": 0.002,
+        "flowRule": "davis-b",
+        "initialStress": "k0"
+      },
+      "fos": 1.357421875
+    },
+    {
+      "id": "V106a",
+      "analysis": "strength-reduction",
+      "covers": "Davis B, reinforcement",
+      "options": {
+        "elementSize": 1.143,
+        "fTolerance": 0.002,
+        "flowRule": "davis-b"
+      },
+      "fos": 1.66473388671875
+    },
+    {
+      "id": "V019",
+      "analysis": "strength-reduction",
+      "covers": "associated",
+      "options": {
+        "elementSize": 2.625,
+        "fTolerance": 0.002,
+        "materialParameters": {
+          "*": {
+            "youngsModulus": 14000,
+            "poissonsRatio": 0.3
+          }
+        },
+        "flowRule": "associated"
+      },
+      "fos": 1.49658203125
+    },
+    {
+      "id": "V068",
+      "analysis": "strength-reduction",
+      "covers": "associated, layers",
+      "options": {
+        "elementSize": 2,
+        "fTolerance": 0.002,
+        "flowRule": "associated"
+      },
+      "fos": 1.21484375
+    },
+    {
+      "id": "V013b",
+      "analysis": "strength-reduction",
+      "covers": "associated, pile row",
+      "options": {
+        "elementSize": 2.5,
+        "fTolerance": 0.002,
+        "flowRule": "associated"
+      },
+      "fos": 1.564453125
+    },
+    {
+      "id": "V077",
+      "analysis": "lower-bound",
+      "covers": "undrained",
+      "options": {
+        "elementSize": 1.25,
+        "fTolerance": 0.002
+      },
+      "fos": 0.9549842417722336
+    },
+    {
+      "id": "V077",
+      "analysis": "upper-bound",
+      "covers": "undrained",
+      "options": {
+        "elementSize": 1.25,
+        "fTolerance": 0.002
+      },
+      "fos": 1.0297273430241862
+    },
+    {
+      "id": "V055",
+      "analysis": "lower-bound",
+      "covers": "friction and cohesion",
+      "options": {
+        "elementSize": 2.8575,
+        "fTolerance": 0.002,
+        "materialParameters": {
+          "*": {
+            "youngsModulus": 100000,
+            "poissonsRatio": 0.3,
+            "dilationAngle": 0
+          }
+        }
+      },
+      "fos": 1.346882107042756
+    },
+    {
+      "id": "V055",
+      "analysis": "upper-bound",
+      "covers": "friction and cohesion",
+      "options": {
+        "elementSize": 2.8575,
+        "fTolerance": 0.002,
+        "materialParameters": {
+          "*": {
+            "youngsModulus": 100000,
+            "poissonsRatio": 0.3,
+            "dilationAngle": 0
+          }
+        }
+      },
+      "fos": 1.4779011450889379
+    },
+    {
+      "id": "V055",
+      "analysis": "lower-bound",
+      "covers": "Davis B strength",
+      "options": {
+        "elementSize": 2.8575,
+        "fTolerance": 0.002,
+        "materialParameters": {
+          "*": {
+            "youngsModulus": 100000,
+            "poissonsRatio": 0.3,
+            "dilationAngle": 0
+          }
+        },
+        "strengthRule": "davis-b"
+      },
+      "fos": 1.2968500996163028
+    },
+    {
+      "id": "V003",
+      "analysis": "lower-bound",
+      "covers": "water table",
+      "options": {
+        "elementSize": 4.375,
+        "fTolerance": 0.002
+      },
+      "fos": 1.0963818753444536
+    },
+    {
+      "id": "V003",
+      "analysis": "upper-bound",
+      "covers": "water table",
+      "options": {
+        "elementSize": 4.375,
+        "fTolerance": 0.002
+      },
+      "fos": 1.2196213938108507
+    },
+    {
+      "id": "V068",
+      "analysis": "upper-bound",
+      "covers": "layers",
+      "options": {
+        "elementSize": 2,
+        "fTolerance": 0.002
+      },
+      "fos": 1.1997795990458917
+    },
+    {
+      "id": "V052a",
+      "analysis": "upper-bound",
+      "covers": "no cohesion",
+      "options": {
+        "elementSize": 20.25,
+        "fTolerance": 0.002
+      },
+      "fos": 2.0694732666015625
+    }
+  ]
+}

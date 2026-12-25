@@ -9,11 +9,12 @@
  * --golden is for a change that moved nothing: instead of the full
  * verification run it runs the engine's tests that hold every search of the
  * verification checks to the golden results (packages/engine-rs, the
- * tests verification_native and verification_bounds; about a minute), and
- * adds the entry only if they pass. The table must be the committed one.
+ * tests verification_native, verification_bounds and fem_golden; one to
+ * two minutes), and adds the entry only if they pass. The table must be
+ * the committed one.
  * Not for a change to the finite element code or to the verification
- * problems: those tests do not hold the finite element results, and the
- * table itself changes with the problems (CLAUDE.md).
+ * problems: those tests hold only a sample of finite element analyses on
+ * coarse meshes, and the table itself changes with the problems (CLAUDE.md).
  *
  * Run it after `bun scripts/generate-data.ts`, before committing: it compares
  * the regenerated src/content/generated/verification.json with the one in
@@ -153,7 +154,7 @@ function section(title: string, before: Point[], after: Point[]): string {
 /** The engine's tests against the golden results (--golden): the seconds they took; throws when they fail. */
 function goldenChecks(): number {
   const start = Date.now();
-  execFileSync("cargo", ["test", "--release", "--all-features", "--test", "verification_native", "--test", "verification_bounds"], {
+  execFileSync("cargo", ["test", "--profile", "test-release", "--all-features", "--test", "verification_native", "--test", "verification_bounds", "--test", "fem_golden"], {
     cwd: join(ROOT, "packages/engine-rs"),
     stdio: "inherit",
   });

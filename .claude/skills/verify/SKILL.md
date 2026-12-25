@@ -37,7 +37,7 @@ Run the tests of what changed before the whole suite:
 | `desktop/src/components/ui/**` | `src/components` and the features that import the component |
 | `desktop/electron/**` | `electron` |
 | `desktop/src/features/canvas/draw.ts`, `features/pdf/**`, `features/rendering/**` | `src/features/canvas`, `src/features/pdf`, `src/features/results` |
-| `engine-rs/src/**` | `cargo test --release` (the verification checks are in it), then `bun run --filter @cslope/engine test` |
+| `engine-rs/src/**` | `cargo test --profile test-release --all-features` (the verification checks are in it), then `bun run --filter @cslope/engine test` |
 | `website/src/**` | `bun run test` and `bun run build` in packages/website |
 
 ## 2. Desktop app (`packages/desktop`)
@@ -68,7 +68,7 @@ bun run build      # includes the name check and the CSP check of the built page
 Follow "After major changes to the engine" in CLAUDE.md:
 
 ```
-cd packages/engine-rs && cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test --release --all-features
+cd packages/engine-rs && cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test --profile test-release --all-features
 bun packages/engine-rs/tools/build-wasm.ts product  # when the Rust sources changed: the committed engine
 bun packages/engine-rs/tools/check-wasm-fresh.ts    # the committed WASM matches the sources
 bun run --filter @cslope/engine test
