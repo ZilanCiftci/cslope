@@ -69,7 +69,7 @@ Sources:
 - **Lazy caches are `OnceLock<T>` fields,** replaced by fresh ones in every setter (setters have `&mut self`). `OnceLock` is `Sync`, so `&Slope` can be shared across rayon threads. `prepare()` forces all of them before a parallel section.
 - **Pure memoisation caches are removed:** `_externalYCache` and `_waterYCache` cache a deterministic function, so dropping them cannot change any bits.
 - **Module-level mutable state becomes explicit:**
-  - clip buffers live in a `SliceScratch` passed by `&mut`, one per thread;
+  - clip buffers live in a `SliceScratch` passed by `&mut`, one per thread (`Serial` keeps its thread's between batches: a Monte Carlo sample is a batch of one surface);
   - the solver choice globals become `static AtomicU8`, process-wide like the TS module globals and used only by tests and scripts.
 
 ### 1.2 Type sketches (`crates/cslope-engine/src/model/slope.rs` and friends)
@@ -172,7 +172,7 @@ pub struct Slope {
 | `slope.setWaterTable(...)` etc. | `&mut self` methods with the same validation and messages, calling `reset_results()` where TS calls `_resetResults()` |
 | lazy getters `??=` | `self.pile_profiles.get_or_init(\|\| …)` on `&self` |
 | `setEarlierStage(s)` / `setDrawdownBefore(b)` (shared reference) | Takes ownership: `Option<Box<Slope>>`. The facade passes a *clone*, so later changes to the JS object are not seen, which differs from TS reference sharing; no test relies on it. `update_analysis_options` passes options on to `drawdown_before` as in TS |
-| Monte Carlo `material.model = …; materialsChanged()` | `slope.set_material_model(id, Arc<MaterialModel>)`, which calls `reset_results()` |
+| Monte Carlo `material.model = …; materialsChanged()` | `slope.set_material_model(id, Arc<MaterialModel>)`, which drops what depends on the models (the results, the composite floor, the reinforcement envelopes, the pile profiles) and keeps the caches of the geometry alone |
 | `slope.search` returns a live array | `fn search(&self) -> &[SearchPlane]`. Across FFI it is a snapshot |
 | `getExternalYIntersection` with a Map cache | Computes directly |
 
@@ -189,7 +189,8 @@ Child slopes refer only to their own material table. Ids must never cross slopes
 - **Object spreads in `analyseSlope`** (`{...p, fos: null, slices: null, crack: undefined, converged: true}`) become `p.clone_for_evaluation()`. It clones geometry only. The `points` `Vec` clone is the only allocation.
 - **Slice retention.** TS keeps `slices` on every evaluated plane: about 12k planes × about 50 slices in a non-circular run, a few hundred MB in JS. Rust uses `enum SliceRetention { All, Critical }` on `RunCtx`.
   - `All` is the default, for the Rust tests and direct callers that read the slices of every plane.
-  - `Critical` is used by `run_analysis` (the app and Python). The evaluator drops each plane's slices once the plane is evaluated, and the critical plane is evaluated again at the end, which gives the same slices.
+  - `Critical` is used by the app, the browser version and Python: `run_analysis`, the facade's `analyseSlope` and the reliability analysis. The evaluator drops each plane's slices once the plane is evaluated, and the critical plane is evaluated again at the end, which gives the same slices.
+  - A Monte Carlo sample (`MonteCarloSampler::sample_on`) is one surface, evaluated once under either: it keeps the slices until the next sample instead of dropping and restoring them.
   - Results are identical. Only the memory differs.
 - **Rule for optimisations:** an optimisation may never change which branch is taken or the order of float operations. Example: `getYAtX` must keep its linear first-segment-wins scan at vertical steps. Every optimisation lands with a differential test.
 

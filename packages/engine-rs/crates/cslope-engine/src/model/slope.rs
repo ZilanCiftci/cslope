@@ -854,7 +854,7 @@ impl Slope {
     /// (TypeScript writes `material.model` and calls `materialsChanged`).
     pub fn set_material_model(&mut self, id: MaterialId, model: Arc<MaterialModel>) {
         self.materials[id.0 as usize].model = model;
-        self.reset_results();
+        self.materials_changed();
     }
 
     /// Gives a table entry the facade's key of the JavaScript object that
@@ -2448,9 +2448,14 @@ impl Slope {
     // ────────────────────────────────────────────────────────────────
 
     /// Material models were changed in place (e.g. Monte Carlo samples): drop
-    /// what depends on them. (See also `set_material_model`.)
+    /// what depends on them. (See also `set_material_model`.) What depends
+    /// only on the geometry and on which material lies where is kept.
     pub fn materials_changed(&mut self) {
+        let below_ground = std::mem::take(&mut self.below_ground);
+        let material_interfaces = std::mem::take(&mut self.material_interfaces);
         self.reset_results();
+        self.below_ground = below_ground;
+        self.material_interfaces = material_interfaces;
     }
 
     fn reset_results(&mut self) {
@@ -2463,7 +2468,7 @@ impl Slope {
         self.pile_profiles = OnceLock::new();
         // The geometry caches of surface.rs and search.rs (WeakMaps keyed on
         // the geometry there): every change of the geometry or its materials
-        // comes through here.
+        // comes through here (`materials_changed` puts them back).
         self.below_ground = OnceLock::new();
         self.material_interfaces = OnceLock::new();
         self.version += 1;
@@ -2473,5 +2478,63 @@ impl Slope {
 impl std::fmt::Display for Slope {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Slope")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::ctx::RunCtx;
+    use crate::model::build_slope::build_slope;
+    use crate::model::solvers::analyse_slope;
+    use serde_json::json;
+
+    /// Which of the caches are filled: of the geometry alone, and of the
+    /// material models too.
+    fn cached(s: &Slope) -> ([bool; 2], [bool; 2]) {
+        (
+            [
+                s.below_ground.get().is_some(),
+                s.material_interfaces.get().is_some(),
+            ],
+            [
+                s.composite_floor.get().is_some(),
+                s.reinforcement_envelopes.get().is_some(),
+            ],
+        )
+    }
+
+    /// A Monte Carlo sample changes the models of the materials only: the
+    /// caches of the geometry stay, the others go. A region with another
+    /// material drops them all.
+    #[test]
+    fn new_material_models_keep_the_caches_of_the_geometry() {
+        let model = |c: f64| json!({ "kind": "mohr-coulomb", "unitWeight": 19, "cohesion": c, "frictionAngle": 25 });
+        let def = serde_json::from_value(json!({
+            "coordinates": [[0, -10], [0, 10], [10, 10], [25, 0], [40, 0], [40, -10]],
+            "materials": [{ "name": "A", "model": model(5.0) }, { "name": "B", "model": model(9.0) }],
+            "materialBoundaries": [{ "materialName": "B", "coordinates": [[0, -4], [40, -4]] }],
+            "reinforcements": [{ "x1": 17, "y1": 5.3, "x2": 5, "y2": 3, "tensileCapacity": 80 }],
+        }))
+        .unwrap();
+        let mut s = build_slope(&def).unwrap();
+        s.update_analysis_options(
+            &serde_json::from_value(json!({ "iterations": 100, "compositeSurfaces": true }))
+                .unwrap(),
+        )
+        .unwrap();
+        analyse_slope(&mut s, &mut RunCtx::default()).unwrap();
+        assert_eq!(cached(&s), ([true; 2], [true; 2]));
+
+        let id = s.material_geometries()[0].material;
+        let stronger = Arc::new(MaterialModel::from_json(model(6.0)));
+        let version = s.version;
+        s.set_material_model(id, stronger);
+        assert_eq!(cached(&s), ([true; 2], [false; 2]));
+        assert!(s.version > version && s.search().is_empty());
+
+        let other = s.material_geometries()[1].material;
+        s.assign_material([20.0, -2.0], other).unwrap();
+        assert_eq!(cached(&s), ([false; 2], [false; 2]));
     }
 }

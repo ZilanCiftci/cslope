@@ -552,8 +552,8 @@ porters. Each names where it lives.
   flag as false), as TypeScript's `undefined` in arithmetic (tests pass
   partial slices: `shallowCohesionlessMessage`, `analysisWarnings`).
 - **The critical slices only, the others on request**: `analyseSlope`,
-  `analyseSlopeSteps` and `runAnalysis` run with
-  `SliceRetention::Critical`; a plane of `slope.search` (or
+  `analyseSlopeSteps`, `runAnalysis`, `analyseReliability` and the samplers
+  of the reliability steps run with `SliceRetention::Critical`; a plane of `slope.search` (or
   `individualPlanes`) whose slices were dropped gets a `slices` getter that
   evaluates the plane again (`slope_plane_slices`; the same surface gives
   the same slices) while the slope is the one analysed, and throws once it
@@ -645,7 +645,7 @@ porters. Each names where it lives.
   class". `setExternalBoundary` without a registered material puts the
   default `new Material()` into the table (not registered, as in
   TypeScript). Monte Carlo writes a model with `set_material_model(id, Arc)`
-  (resets the results). Equal materials under two ids are two materials,
+  (resets the results and what depends on the models). Equal materials under two ids are two materials,
   as two JavaScript objects are (material interfaces, water tables).
 - **Options**: `AnalysisOptionsPatch` (`Partial<AnalysisOptions>`, serde)
   and `AnalysisLimitsPatch` (`Partial<AnalysisLimits>`) live in slope.rs;
@@ -663,8 +663,9 @@ porters. Each names where it lives.
   floor, reinforcement envelopes, pile profiles (`Result`, an error is not
   cached as in TypeScript's `??=`), and the per-slope WeakMap caches of
   surface.ts (`belowGroundBoundary`) and search.ts (`materialInterfaces`),
-  which depend only on the geometry and its materials, all changed through
-  `reset_results`. `basinOf`'s per-plane cache and the y-intersection
+  which depend only on the geometry and which material lies where, all
+  changed through `reset_results`; `materials_changed` (new models of the
+  same materials) keeps these two. `basinOf`'s per-plane cache and the y-intersection
   caches are dropped (pure functions).
 - **Children**: `set_earlier_stage` / `set_drawdown_before` take ownership
   (`Option<Box<Slope>>`); `set_drawdown_before` returns the error of the
@@ -875,7 +876,8 @@ porters. Each names where it lives.
   first, aggregated in order: ARCHITECTURE.md §7.1). Each sample sets the
   models from their base values, so a sample does not depend on the ones
   before it on the same slope (the copies give the serial result bit for
-  bit). `onProgress` is `ProgressEvent::Reliability(p)` (a new variant):
+  bit), and is evaluated once under either `SliceRetention`
+  (tests/reliability_evaluations_unit.rs). `onProgress` is `ProgressEvent::Reliability(p)` (a new variant):
   after each Taylor variable and every 50th sample, as the synchronous
   TypeScript reports; with progress or a cancel token the samples are
   evaluated in chunks of 50. The inner analyses report no progress.
