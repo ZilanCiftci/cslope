@@ -14,7 +14,7 @@
 //! - `InParallel` runs independent searches in lockstep and evaluates their
 //!   batches together (the seeds of the non-circular optimisation).
 
-use crate::api::ctx::{EvalCtx, ProgressEvent, RunCtx, SearchPhase, SliceRetention};
+use crate::api::ctx::{EvalCtx, ProgressEvent, RunCtx, SearchPhase};
 use crate::error::Result;
 use crate::model::slope::{SearchPlane, Slope};
 use crate::model::solvers::get_morgenstern_price_solver;
@@ -80,10 +80,9 @@ pub const PROGRESS_EVERY: usize = 256;
 /// place (in chunks of `PROGRESS_EVERY` when progress is reported or the
 /// run can be cancelled, which does not change any result), progress is
 /// reported and cancellation checked between chunks, and with
-/// `SliceRetention::Critical` the slices of the evaluated planes are
-/// dropped (the critical surface's are restored by the caller,
-/// `restore_critical_slices`). `total_hint`: the expected number of
-/// surfaces, for progress.
+/// `SliceRetention::Critical` the evaluator drops each plane's slices (the
+/// critical surface's are restored by the caller, `restore_critical_slices`).
+/// `total_hint`: the expected number of surfaces, for progress.
 pub fn run_steps<S: PlaneSteps + ?Sized>(
     steps: &mut S,
     slope: &Slope,
@@ -102,6 +101,7 @@ pub fn run_steps_with_hint<S: PlaneSteps + ?Sized>(
     // (TypeScript's parallel evaluators are sent the solver of the coordinator)
     let eval_ctx = EvalCtx {
         mp_solver: get_morgenstern_price_solver(),
+        retention: ctx.retention,
     };
     let mut done = 0;
     loop {
@@ -127,11 +127,6 @@ pub fn run_steps_with_hint<S: PlaneSteps + ?Sized>(
                         total_hint,
                         phase,
                     })?;
-                }
-                if ctx.retention == SliceRetention::Critical {
-                    for p in batch.iter_mut() {
-                        p.slices = None;
-                    }
                 }
             }
         }

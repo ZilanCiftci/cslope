@@ -71,7 +71,7 @@ phi'             Bishop  Morgenstern-Price
 | `default_options()` | `public_default_options` (D-23) |
 | `schema(name)`, `SCHEMA_NAMES`, `SCHEMA_VERSION` | `types::schema`: the JSON schemas (also in packages/engine/schema) |
 | `validate_material_model(model)` | `try_validate_material_model`: list of messages |
-| `Slope(definition)` | `build_slope` of the canonical definition: `update_analysis_options`, `analysis_options`, `analyse(...)` (`analyse_slope`, every slice kept), `min_fos`, `search` (every trial surface, canonical coordinates), `result()` (the `AnalysisResult`), `fem(options, ...)` (`analyze_fem`), `orientation`, `definition` |
+| `Slope(definition)` | `build_slope` of the canonical definition: `update_analysis_options`, `analysis_options`, `analyse(...)` (`analyse_slope`, the slices of the critical surface kept), `min_fos`, `search` (every trial surface, canonical coordinates), `result()` (the `AnalysisResult`), `fem(options, ...)` (`analyze_fem`), `orientation`, `definition` |
 | `CancelToken()` | `.cancel()` from another thread stops the analyses it was passed to |
 | `__version__`, `ENGINE_BUILD` | crate version; version + git commit |
 | `project.open(path)`, `Project.save(path)` | a `.cslp` project file: its models as dicts, changed and saved as the app saves them (below); `project.read` is a deprecated alias of `open` |

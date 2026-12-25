@@ -3,7 +3,6 @@
 
 use crate::errors::IntoPyResult;
 use crate::run::{from_py, interruptible, run, to_py, PyCancelToken, RunArgs};
-use cslope_engine::api::ctx::SliceRetention;
 use cslope_engine::api::run_analysis::{analysis_result, display_points};
 use cslope_engine::fem::analysis::{analyze_fem, FemAnalysisOptions};
 use cslope_engine::model::build_slope::build_slope;
@@ -119,8 +118,7 @@ impl PySlope {
         threads: Option<usize>,
         cancel: Option<&Bound<'_, PyCancelToken>>,
     ) -> PyResult<Option<f64>> {
-        let mut args = RunArgs::new(progress, cancel, threads)?;
-        args.retention = SliceRetention::All;
+        let args = RunArgs::new(progress, cancel, threads)?;
         self.analysed = false;
         let slope = &mut self.slope;
         let fos = run(py, args, |ctx| analyse_slope(slope, ctx))?;

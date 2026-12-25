@@ -11,7 +11,7 @@
 //! solvers write `undrained_governs` into the slices they are given, as
 //! TypeScript's do.
 
-use crate::api::ctx::{EvalCtx, RunCtx, SearchPhase};
+use crate::api::ctx::{EvalCtx, RunCtx, SearchPhase, SliceRetention};
 use crate::error::{EngineError, Result};
 use crate::js;
 use crate::math::helpers::{extrapolate_lambda, get_interslice_function_value};
@@ -1506,7 +1506,7 @@ pub fn analyse_slope(slope: &mut Slope, ctx: &mut RunCtx) -> Result<Option<f64>>
     let all_planes = run_steps_with_hint(&mut steps, slope, ctx, hint)?;
     let best = all_planes.iter().find_map(|p| p.fos);
     slope.set_search_results(all_planes);
-    if ctx.retention == crate::api::ctx::SliceRetention::Critical {
+    if ctx.retention == SliceRetention::Critical {
         restore_critical_slices(slope)?;
     }
     Ok(best)
@@ -1873,7 +1873,10 @@ pub fn evaluate_planes(slope: &Slope, all_planes: &mut [SearchPlane]) -> Result<
     Ok(())
 }
 
-/// `evaluate_planes` with an evaluation context (the evaluators of api/ctx.rs).
+/// `evaluate_planes` with an evaluation context (the evaluators of
+/// api/ctx.rs). With `SliceRetention::Critical` each plane's slices are
+/// dropped before the next plane is evaluated: a batch can be thousands of
+/// surfaces, and WebAssembly memory never shrinks.
 pub fn evaluate_planes_ctx(
     slope: &Slope,
     planes: &mut [SearchPlane],
@@ -1882,6 +1885,9 @@ pub fn evaluate_planes_ctx(
 ) -> Result<()> {
     for plane in planes.iter_mut() {
         evaluate_plane(slope, plane, ctx.mp_solver, scratch)?;
+        if ctx.retention == SliceRetention::Critical {
+            plane.slices = None;
+        }
     }
     Ok(())
 }
