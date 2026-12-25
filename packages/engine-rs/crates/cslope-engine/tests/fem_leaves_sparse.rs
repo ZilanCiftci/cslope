@@ -283,7 +283,11 @@ fn grid(nx: usize, ny: usize, dofs: usize, fixed: bool) -> (usize, Vec<i64>) {
 }
 
 fn structures(random: &mut Random) -> Vec<Structure> {
-    let mut out: Vec<Structure> = vec![("diagonal".into(), 7, Vec::new(), 1)];
+    let mut out: Vec<Structure> = vec![
+        // (no equations at all)
+        ("empty".into(), 0, Vec::new(), 1),
+        ("diagonal".into(), 7, Vec::new(), 1),
+    ];
     for n in 1..=14 {
         // (one supernode of n columns)
         out.push((format!("dense {n}"), n, (0..n as i64).collect(), n));
