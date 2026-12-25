@@ -189,7 +189,7 @@ Child slopes refer only to their own material table. Ids must never cross slopes
 - **Object spreads in `analyseSlope`** (`{...p, fos: null, slices: null, crack: undefined, converged: true}`) become `p.clone_for_evaluation()`. It clones geometry only. The `points` `Vec` clone is the only allocation.
 - **Slice retention.** TS keeps `slices` on every evaluated plane: about 12k planes × about 50 slices in a non-circular run, a few hundred MB in JS. Rust uses `enum SliceRetention { All, Critical }` on `RunCtx`.
   - `All` is used by the facade's `analyseSlope` and the tests, which read `slope.search[i].slices`. It is faithful.
-  - `Critical` is used by `run_analysis` (the app and Python). It keeps the slices of the running best plane only: strict `<` in `allPlanes` order, which picks the same plane as the final stable sort.
+  - `Critical` is used by `run_analysis` (the app and Python). The evaluator drops each plane's slices once the plane is evaluated, and the critical plane is evaluated again at the end, which gives the same slices.
   - Results are identical. Only the memory differs.
 - **Rule for optimisations:** an optimisation may never change which branch is taken or the order of float operations. Example: `getYAtX` must keep its linear first-segment-wins scan at vertical steps. Every optimisation lands with a differential test.
 
@@ -460,7 +460,7 @@ cslope.validate_material_model(model) -> list[str]
 
 s = cslope.Slope(definition)                     # build_slope
 s.update_analysis_options({"method": "Bishop", "slices": 50})
-fos = s.analyse(threads=None)                    # analyse_slope, SliceRetention.ALL
+fos = s.analyse(threads=None)                    # analyse_slope, SliceRetention::Critical
 s.search -> list[dict]; s.min_fos; s.slices(entry_x, exit_x, cx, cy, r, points=None) -> list[dict]
 s.analyse_circle(cx, cy, r, method=None) -> dict # convenience: one surface, its slices and FOS
 s.fem(options) -> FemResult                      # .factor_of_safety, .mesh (x, y, triangles), .displacement ...

@@ -763,7 +763,8 @@ porters. Each names where it lives.
   (`ControlFlow::Break` cancels), `CancelToken`, clock, evaluator (`Serial`
   default; `Rayon` behind the `rayon` feature, batches under 32 run
   serially) and `SliceRetention` (`All` as TypeScript; `Critical` drops the
-  slices per batch and re-evaluates the critical surface at the end).
+  slices of each surface once it is evaluated and re-evaluates the critical
+  surface at the end).
   Serial and Rayon give bit-identical plane lists.
 - **Morgenstern-Price solver choice** is process-wide as in TypeScript
   (an `AtomicU8`; the march options in a `RwLock`, `MARCH_COUNTER` an
@@ -1279,8 +1280,9 @@ porters. Each names where it lives.
 - **Threads**: `None` is rayon's global pool, `1` `Serial`, `n` a pool of n
   threads cached per n (an `Evaluator` that `install`s `Rayon` in it, so
   progress, signals and the callback stay on the calling thread). FE trials
-  serial. Product runs keep only the critical slices
-  (`SliceRetention::Critical`), `Slope.analyse` every slice.
+  serial. Every run keeps only the critical slices
+  (`SliceRetention::Critical`), `Slope.analyse` too: no part of the Python
+  API gives the slices of another surface.
 - **Progress and Ctrl+C**: a hook is always installed; on every event it
   takes the GIL, runs `check_signals` (a `KeyboardInterrupt` cancels the
   run's `CancelToken` and is raised again) and calls the callback, if any;

@@ -275,6 +275,27 @@ def test_slope_class():
         s.update_analysis_options({"method": 3})
 
 
+@pytest.mark.parametrize("threads", [1, 2])
+@pytest.mark.parametrize("model, method", list(EXPECTED))
+def test_slope_result_is_that_of_analyse(model, method, threads):
+    """A slope keeps the slices of its critical surface only: its result is
+    that of ``analyse``, slices included, each time it is asked for, and
+    ``search`` has every surface."""
+    definition = getattr(examples, model)()
+    options = {"method": method, **ENGINE_DEFAULTS}
+    expected = cslope.analyse(definition, options)
+    del expected["elapsedMs"]
+    s = cslope.Slope(definition)
+    s.update_analysis_options(options)
+    assert s.analyse(threads=threads) == s.min_fos == expected["minFOS"]
+    for _ in range(2):
+        r = s.result()
+        del r["elapsedMs"]
+        assert r == expected
+    assert len(r["criticalSlices"]) > 1
+    assert [p["fos"] for p in s.search if p["fos"] is not None] == [p["fos"] for p in expected["allSurfaces"]]
+
+
 def test_fem_summary_arrays():
     settings = {
         "enabled": True,

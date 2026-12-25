@@ -22,8 +22,9 @@ pub enum SliceRetention {
     /// the facade and the tests read them).
     #[default]
     All,
-    /// Only the critical plane keeps its slices (restored at the end by
-    /// evaluating it again, which gives the same slices): the product path,
+    /// Only the critical plane keeps its slices: each plane's are dropped as
+    /// soon as it is evaluated, and the critical plane's restored at the end
+    /// by evaluating it again, which gives the same slices. The product path,
     /// which needs far less memory. The results are the same.
     Critical,
 }
@@ -146,11 +147,14 @@ impl Clock for NativeClock {
     }
 }
 
-/// What every evaluator of one run shares: the Morgenstern-Price solver of
-/// the run (a process-wide setting, read once at its start).
+/// What every evaluator of one run shares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct EvalCtx {
+    /// The Morgenstern-Price solver of the run (a process-wide setting, read
+    /// once at its start).
     pub mp_solver: MpSolver,
+    /// Which slices the run keeps (`RunCtx::retention`).
+    pub retention: SliceRetention,
 }
 
 /// A job of `Evaluator::map_samples`: the result of item `index`, with the
@@ -158,7 +162,8 @@ pub struct EvalCtx {
 /// of a slope there).
 pub type SampleJob<'a> = dyn Fn(&mut Option<Slope>, usize) -> Result<Option<f64>> + Sync + 'a;
 
-/// Evaluates a batch of planes in place, as `solvers::evaluate_planes` does.
+/// Evaluates a batch of planes in place, as `solvers::evaluate_planes_ctx`
+/// does: with `SliceRetention::Critical` the planes come back without slices.
 pub trait Evaluator: Sync {
     fn evaluate(&self, slope: &Slope, planes: &mut [SearchPlane], ctx: &EvalCtx) -> Result<()>;
 
@@ -208,7 +213,7 @@ impl Evaluator for Rayon {
             .par_iter_mut()
             .with_min_len(8)
             .map_init(EvalScratch::new, |scratch, plane| {
-                crate::model::solvers::evaluate_plane(slope, plane, ctx.mp_solver, scratch)
+                evaluate_planes_ctx(slope, std::slice::from_mut(plane), ctx, scratch)
             })
             .collect();
         // the error of the lowest-index failing plane

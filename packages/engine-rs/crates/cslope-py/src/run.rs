@@ -196,7 +196,6 @@ pub struct RunArgs {
     pub progress: Option<Py<PyAny>>,
     pub cancel: Option<Arc<CancelToken>>,
     pub threads: Threads,
-    pub retention: SliceRetention,
 }
 
 impl RunArgs {
@@ -209,7 +208,6 @@ impl RunArgs {
             progress,
             cancel: cancel.map(|c| c.get().0.clone()),
             threads: Threads::from_arg(threads)?,
-            retention: SliceRetention::Critical,
         })
     }
 }
@@ -280,7 +278,6 @@ where
         progress,
         cancel,
         threads,
-        retention,
     } = args;
     let (outcome, pending, interrupt) = py.detach(move || {
         let token = cancel.unwrap_or_default();
@@ -333,7 +330,8 @@ where
                 cancel: Some(&*token),
                 clock: &clock,
                 evaluator,
-                retention,
+                // (Python is given the slices of the critical surface only)
+                retention: SliceRetention::Critical,
             };
             with_check(check, || f(&mut ctx))
         };

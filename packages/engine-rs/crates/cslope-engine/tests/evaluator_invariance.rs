@@ -5,7 +5,8 @@
 //! - serial and rayon evaluation (`--features rayon`) give identical plane
 //!   lists, bit for bit;
 //! - `SliceRetention::Critical` gives the same planes, and the critical
-//!   surface's slices are restored identical;
+//!   surface's slices are restored identical; the evaluators give back every
+//!   plane without slices;
 //! - progress reports the surfaces evaluated; a cancelled run stops with
 //!   "The analysis was canceled.";
 //! - evaluate_planes with one scratch for all planes equals one plane at a
@@ -16,8 +17,10 @@
 mod common;
 mod solvers_support;
 
-use cslope_engine::api::ctx::{CancelToken, ProgressEvent, RunCtx, SliceRetention};
-use cslope_engine::error::ErrorKind;
+use cslope_engine::api::ctx::{
+    CancelToken, EvalCtx, Evaluator, ProgressEvent, RunCtx, Serial, SliceRetention,
+};
+use cslope_engine::error::{ErrorKind, Result};
 use cslope_engine::model::build_slope::build_slope;
 use cslope_engine::model::canonical::to_canonical_slope_definition;
 use cslope_engine::model::slope::{AnalysisOptionsPatch, SearchPlane, Slope};
@@ -25,6 +28,7 @@ use cslope_engine::model::solvers::{analyse_slope, evaluate_planes};
 use cslope_engine::types::SlopeDefinition;
 use serde_json::Value;
 use std::ops::ControlFlow;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A few verification analyses of different kinds (water, layers, cracks,
 /// composite circles, Morgenstern-Price), short searches.
@@ -100,6 +104,55 @@ fn critical_retention_gives_the_same_planes_and_restores_the_critical_slices() {
             1,
             "{id}"
         );
+    }
+}
+
+/// An evaluator that counts the planes another one evaluates, and those it
+/// gives back with their slices.
+struct Counting<'a> {
+    inner: &'a dyn Evaluator,
+    planes: AtomicUsize,
+    with_slices: AtomicUsize,
+}
+
+impl Evaluator for Counting<'_> {
+    fn evaluate(&self, slope: &Slope, planes: &mut [SearchPlane], ctx: &EvalCtx) -> Result<()> {
+        self.inner.evaluate(slope, planes, ctx)?;
+        let kept = planes.iter().filter(|p| p.slices.is_some()).count();
+        self.planes.fetch_add(planes.len(), Ordering::Relaxed);
+        self.with_slices.fetch_add(kept, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+#[test]
+fn with_critical_retention_the_evaluators_give_back_no_slices() {
+    #[cfg(feature = "rayon")]
+    let rayon = cslope_engine::api::ctx::Rayon::default();
+    let evaluators: &[(&str, &dyn Evaluator)] = &[
+        ("serial", &Serial),
+        #[cfg(feature = "rayon")]
+        ("rayon", &rayon),
+    ];
+    for &(name, inner) in evaluators {
+        for id in CASES {
+            let kept = |retention| {
+                let counting = Counting {
+                    inner,
+                    planes: AtomicUsize::new(0),
+                    with_slices: AtomicUsize::new(0),
+                };
+                let mut ctx = RunCtx {
+                    retention,
+                    ..RunCtx::with_evaluator(&counting)
+                };
+                run(id, &mut ctx);
+                assert!(counting.planes.into_inner() > 0, "{id} {name}");
+                counting.with_slices.into_inner()
+            };
+            assert!(kept(SliceRetention::All) > 0, "{id} {name}");
+            assert_eq!(kept(SliceRetention::Critical), 0, "{id} {name}");
+        }
     }
 }
 
