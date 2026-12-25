@@ -573,15 +573,24 @@ porters. Each names where it lives.
 - **Steps and callbacks**: `analyseSlopeSteps`, `blockSearchSteps`,
   `optimiseNonCircularSteps` and `optimisePolylinesSteps` are generators
   over a steps handle (api/analysis.rs `steps_resume`): each batch is
-  yielded as planes, evaluated by the driver (in JavaScript, or on an
-  `EvaluatorPool`) and handed back on the next resume, so the parallel
-  evaluator path and `analyseSlopeAsync` run the engine's search
+  yielded as planes, evaluated by the driver in JavaScript and handed back
+  on the next resume, so `analyseSlopeAsync` runs the engine's search
   unchanged; `analyseSlopeSteps` generates the planes and sets the results
   as the TypeScript generator does. `optimiseNonCircular`, `blockSearch`
   and `optimisePolylines` call the caller's `evaluate` from Rust (a bridge
   that maps the materials, which are bound to objects before the call
   because the slope is borrowed meanwhile). `findAngleCrackX`,
   `findCrackX` and `boundaryCornerInMass` call their JavaScript functions.
+- **An analysis on a pool of workers** (`EvaluatorPool.analyse`) runs the
+  same steps with the batch kept in the engine (`steps_advance`,
+  `steps_evaluate`); its chunks cross to the evaluators and back as lists
+  of numbers without slices (`steps_pack_chunk`, `evaluate_packed`,
+  `steps_take_chunk`; the layout is api/packed.rs's alone, TypeScript does
+  not read it). As JavaScript objects with their slices the surfaces cost
+  more to pass on than to evaluate: several threads were slower than one
+  in small and non-circular searches. `planeWithoutSlices`,
+  `applyEvaluatedPlane` and an evaluator's "planes" message stay for
+  callers that send surfaces as objects; the pool does not use them.
 - **Reliability**: `analyseReliability` is the engine's (progress through
   `onProgress`); `analyseReliabilityAsync` runs `ReliabilitySteps` over a
   handle: an analysis step's slope moves into the slope registry while the
@@ -593,7 +602,10 @@ porters. Each names where it lives.
 - **runAnalysis** is api/run_analysis.rs with `onProgress(surfacesEvaluated)`
   (every 256 surfaces: the engine reports by chunk, not by batch);
   `runAnalysisAsync` keeps TypeScript's orchestration over the shims and
-  assembles each result in the engine (`analysis_result`).
+  assembles each result in the engine, in model coordinates
+  (`analysis_result` with the definition). Mapped through
+  `mapAnalysisResultToModelSpace` instead, the result crossed three times
+  and a −0 (the `fy` of a level reinforcement's force) became 0.
 - **Not through the facade**: `createSlice` and `shansepStrengthAt`
   (internals of getSlices whose context is closures over material
   objects) throw; no test or caller uses them. `isBlockSurface` knows the

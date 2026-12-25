@@ -37,9 +37,10 @@ export function analyse_steps_new(handle: number): number;
 
 /**
  * `analysisResult(slope, minFOS, options, start)`: `elapsed_ms` is the
- * time since `start`.
+ * time since `start`. With `def` (the canonical definition) the result is
+ * in model coordinates (`mapAnalysisResultToModelSpace`).
  */
-export function analysis_result(handle: number, min_fos: number | null | undefined, options: any, elapsed_ms: number): any;
+export function analysis_result(handle: number, min_fos: number | null | undefined, options: any, elapsed_ms: number, def: any): any;
 
 export function analysis_warnings(handle: number, effective_normals: any): any;
 
@@ -128,6 +129,12 @@ export function engine_constants(): any;
 export function entry_inclination(plane: any): number;
 
 export function envelope_at(env: any, s: number): number;
+
+/**
+ * Evaluates the `count` surfaces of `steps_pack_chunk` on this thread's
+ * slope, for `steps_take_chunk`.
+ */
+export function evaluate_packed(handle: number, count: number, data: Float64Array | number[]): Float64Array;
 
 /**
  * `evaluatePlanes(slope, planes)`: the planes as evaluated (the facade
@@ -559,7 +566,24 @@ export function steep_entry_message(handle: number, planes: any): string | undef
 
 export function steep_entry_tension_message(handle: number, plane: any, n: number): string | undefined;
 
+/**
+ * Resumes an analysis whose last batch was evaluated with `steps_evaluate`
+ * and `steps_take_chunk`, to its next batch or its end.
+ */
+export function steps_advance(handle: number): any;
+
+/**
+ * Evaluates surfaces `[start, end)` of the batch here.
+ */
+export function steps_evaluate(handle: number, start: number, end: number): void;
+
 export function steps_free(handle: number): boolean;
+
+/**
+ * Surfaces `[start, end)` of the batch, for `evaluate_packed` of another
+ * thread's engine.
+ */
+export function steps_pack_chunk(handle: number, start: number, end: number): Float64Array;
 
 /**
  * Resumes the steps: `evaluated` is the last batch as the driver
@@ -568,6 +592,11 @@ export function steps_free(handle: number): boolean;
  * the slope) / `{ done: true, planes }`.
  */
 export function steps_resume(handle: number, evaluated: any): any;
+
+/**
+ * The answer of `evaluate_packed` for surfaces `[start, end)`.
+ */
+export function steps_take_chunk(handle: number, start: number, end: number, data: Float64Array | number[]): void;
 
 export function suction_angle(model_js: any): number;
 
@@ -654,7 +683,7 @@ export interface InitOutput {
     readonly analyse_reliability: (a: any, b: any, c: any, d: any, e: number) => [number, number, number];
     readonly analyse_slope: (a: number) => [number, number, number, number];
     readonly analyse_steps_new: (a: number) => [number, number, number];
-    readonly analysis_result: (a: number, b: number, c: number, d: any, e: number) => [number, number, number];
+    readonly analysis_result: (a: number, b: number, c: number, d: any, e: number, f: any) => [number, number, number];
     readonly analysis_warnings: (a: number, b: any) => [number, number, number];
     readonly analyze_fem: (a: any, b: any, c: number, d: any) => [number, number, number];
     readonly apply_rapid_drawdown_to: (a: number, b: any, c: any) => [number, number, number];
@@ -692,6 +721,7 @@ export interface InitOutput {
     readonly engine_constants: () => [number, number, number];
     readonly entry_inclination: (a: any) => [number, number, number];
     readonly envelope_at: (a: any, b: number) => [number, number, number];
+    readonly evaluate_packed: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly evaluate_planes: (a: number, b: any) => [number, number, number];
     readonly extrapolate_lambda: (a: any) => [number, number, number, number];
     readonly fem_constants: () => [number, number, number];
@@ -843,8 +873,12 @@ export interface InitOutput {
     readonly start: () => void;
     readonly steep_entry_message: (a: number, b: any) => [number, number, number, number];
     readonly steep_entry_tension_message: (a: number, b: any, c: number) => [number, number, number, number];
+    readonly steps_advance: (a: number) => [number, number, number];
+    readonly steps_evaluate: (a: number, b: number, c: number) => [number, number];
     readonly steps_free: (a: number) => number;
+    readonly steps_pack_chunk: (a: number, b: number, c: number) => [number, number, number, number];
     readonly steps_resume: (a: number, b: any) => [number, number, number];
+    readonly steps_take_chunk: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly suction_angle: (a: any) => [number, number, number];
     readonly suction_strength: (a: any, b: number) => [number, number, number];
     readonly summarize_result: (a: any, b: any, c: number, d: number) => [number, number, number];

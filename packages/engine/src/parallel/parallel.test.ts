@@ -8,14 +8,16 @@
  */
 import { describe, expect, it } from "vitest";
 import type { AnalysisOptions } from "../types/analysis";
-import type { FromEvaluator, CoordinatorEndpoint } from "./protocol";
+import type { CoordinatorEndpoint, FromEvaluator, ToEvaluator } from "./protocol";
 import { toCanonicalSlopeDefinition } from "../model/canonical";
 import { analyseReliability, analyseReliabilityAsync } from "../model/reliability";
 import { verificationOptions } from "../verification/cases";
 import { RELIABILITY_CASES } from "../verification/reliability-cases";
-import { buildAnalysisSlope } from "./evaluator";
+import { wasm } from "../facade/internal";
+import { h } from "../facade/wire";
+import { buildAnalysisSlope, serveEvaluator } from "./evaluator";
 import { EvaluatorPool } from "./pool";
-import { applyEvaluatedPlane } from "./protocol";
+import { applyEvaluatedPlane, planeWithoutSlices } from "./protocol";
 import { expectSame, fakePool, parallel, problem, sameBits, sequential, SHORT } from "./test-pool";
 
 describe("parallel evaluation gives the sequential result bit for bit", () => {
@@ -72,7 +74,7 @@ describe("parallel evaluation gives the sequential result bit for bit", () => {
     let handler: (m: FromEvaluator) => void = () => {};
     const broken: CoordinatorEndpoint = {
       send: (m) => {
-        if (m.type === "planes") setTimeout(() => handler({ type: "job-error", job: m.job, error: "boom" }), 0);
+        if (m.type === "surfaces") setTimeout(() => handler({ type: "job-error", job: m.job, error: "boom" }), 0);
       },
       listen: (h) => (handler = h),
     };
@@ -85,4 +87,93 @@ describe("parallel evaluation gives the sequential result bit for bit", () => {
     setTimeout(() => stuck.close(), 5);
     await expect(run).rejects.toThrow("closed");
   });
+});
+
+describe("a pool that fails", () => {
+  const def = problem("V001");
+  const o = { ...verificationOptions("Bishop"), ...SHORT };
+  type Done = Extract<FromEvaluator, { type: "surfaces-done" }>;
+  const resized = (m: Done, by: number): Done => {
+    const data = new Float64Array(m.data.length + by);
+    data.set(m.data.subarray(0, data.length));
+    return { ...m, data };
+  };
+  const replies: [string, (m: Done) => FromEvaluator, string][] = [
+    ["one number short", (m) => resized(m, -1), "incomplete or malformed"],
+    ["one number too long", (m) => resized(m, 1), "incomplete or malformed"],
+    ["empty", (m) => resized(m, -m.data.length), "incomplete or malformed"],
+    ["of another job type", (m) => ({ type: "samples-done", job: m.job, fos: [] }), "unexpected reply"],
+    ["an error", (m) => ({ type: "job-error", job: m.job, error: "boom" }), "boom"],
+  ];
+  /** The engine's place for the next search: another one when a search before it was not freed. */
+  const nextPlace = (): number => {
+    const handle = wasm().analyse_steps_new(h(buildAnalysisSlope(def, o)));
+    wasm().steps_free(handle);
+    return handle & 0xfffff;
+  };
+  for (const [label, change, message] of replies) {
+    it(`a reply ${label} fails the analysis, and the pool works again`, async () => {
+      const seq = sequential(def, o);
+      const { pool } = fakePool(2, 19, {}, (m, i) => (i === 3 && m.type === "surfaces-done" ? change(m) : m));
+      const slope = buildAnalysisSlope(def, o);
+      const place = nextPlace();
+      await expect(pool.analyse(slope, def, o)).rejects.toThrow(message);
+      expect(nextPlace()).toBe(place);
+      const evaluated = pool.evaluated;
+      // the same slope and the same evaluators, the late replies of the failed search among the new ones
+      const fos = await pool.analyse(slope, def, o);
+      expectSame(seq, { fos, slope, evaluated: pool.evaluated - evaluated });
+      pool.close();
+    });
+  }
+
+  it("a chunk with a surface missing fails in the evaluator", async () => {
+    const { pool } = fakePool(1, 23, { local: false });
+    const endpoint = (pool as unknown as { endpoints: CoordinatorEndpoint[] }).endpoints[0];
+    const send = endpoint.send.bind(endpoint);
+    endpoint.send = (m, transfer) => send(m.type === "surfaces" ? { ...m, count: m.count + 1 } : m, transfer);
+    await expect(pool.analyse(buildAnalysisSlope(def, o), def, o)).rejects.toThrow("incomplete or malformed");
+    pool.close();
+  });
+
+  it("closed midway, with the coordinator evaluating too, the analysis stops; later ones do not start", async () => {
+    const { pool } = fakePool(2, 29);
+    const place = nextPlace();
+    const run = pool.analyse(buildAnalysisSlope(def, o), def, o);
+    setTimeout(() => pool.close(), 2);
+    await expect(run).rejects.toThrow("closed");
+    expect(nextPlace()).toBe(place);
+    await expect(pool.analyse(buildAnalysisSlope(def, o), def, o)).rejects.toThrow("closed");
+  });
+
+  it("two analyses at once on one pool do not mix", async () => {
+    const other = problem("V005");
+    const { pool } = fakePool(3, 31);
+    const [a, b] = [buildAnalysisSlope(def, o), buildAnalysisSlope(other, o)];
+    const [fosA, fosB] = await Promise.all([pool.analyse(a, def, o), pool.analyse(b, other, o)]);
+    pool.close();
+    for (const [seq, slope, fos] of [[sequential(def, o), a, fosA], [sequential(other, o), b, fosB]] as const) {
+      expectSame(seq, { slope, fos, evaluated: seq.evaluated });
+    }
+  });
+
+  it("without evaluators the coordinator does it all", async () => {
+    expectSame(sequential(def, o), await parallel(def, o, 0, 37));
+  });
+});
+
+it("an evaluator takes surfaces as objects too", async () => {
+  const def = problem("V001");
+  const o = { ...verificationOptions("Bishop"), ...SHORT };
+  const seq = sequential(def, o);
+  let ask: (m: ToEvaluator) => void = () => {};
+  const answers: FromEvaluator[] = [];
+  serveEvaluator({ send: (m) => answers.push(m), listen: (h) => (ask = h) });
+  ask({ type: "context", key: 1, def, options: o, mpSolver: "iterative" });
+  const evaluated = seq.slope.search.slice(0, 5);
+  const planes = evaluated.map((p) => ({ ...planeWithoutSlices(p), fos: null }));
+  ask({ type: "planes", job: 1, key: 1, planes });
+  const [answer] = answers;
+  if (answer.type !== "planes-done") throw new Error(answer.type);
+  expect(sameBits(answer.planes, evaluated)).toBeNull();
 });

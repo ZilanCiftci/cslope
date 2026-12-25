@@ -143,15 +143,17 @@ export function analyse_steps_new(handle) {
 
 /**
  * `analysisResult(slope, minFOS, options, start)`: `elapsed_ms` is the
- * time since `start`.
+ * time since `start`. With `def` (the canonical definition) the result is
+ * in model coordinates (`mapAnalysisResultToModelSpace`).
  * @param {number} handle
  * @param {number | null | undefined} min_fos
  * @param {any} options
  * @param {number} elapsed_ms
+ * @param {any} def
  * @returns {any}
  */
-export function analysis_result(handle, min_fos, options, elapsed_ms) {
-    const ret = wasm.analysis_result(handle, !isLikeNone(min_fos), isLikeNone(min_fos) ? 0 : min_fos, options, elapsed_ms);
+export function analysis_result(handle, min_fos, options, elapsed_ms, def) {
+    const ret = wasm.analysis_result(handle, !isLikeNone(min_fos), isLikeNone(min_fos) ? 0 : min_fos, options, elapsed_ms, def);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -715,6 +717,28 @@ export function envelope_at(env, s) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return ret[0];
+}
+
+/**
+ * Evaluates the `count` surfaces of `steps_pack_chunk` on this thread's
+ * slope, for `steps_take_chunk`.
+ * @param {number} handle
+ * @param {number} count
+ * @param {Float64Array | number[]} data
+ * @returns {Float64Array}
+ */
+export function evaluate_packed(handle, count, data) {
+    const val2 = +handle;
+    const val3 = +count;
+    const ptr0 = passArrayF64ToWasm0(data, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.evaluate_packed(val2, val3, ptr0, len0);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v4 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v4;
 }
 
 /**
@@ -2870,12 +2894,57 @@ export function steep_entry_tension_message(handle, plane, n) {
 }
 
 /**
+ * Resumes an analysis whose last batch was evaluated with `steps_evaluate`
+ * and `steps_take_chunk`, to its next batch or its end.
+ * @param {number} handle
+ * @returns {any}
+ */
+export function steps_advance(handle) {
+    const ret = wasm.steps_advance(handle);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Evaluates surfaces `[start, end)` of the batch here.
+ * @param {number} handle
+ * @param {number} start
+ * @param {number} end
+ */
+export function steps_evaluate(handle, start, end) {
+    const ret = wasm.steps_evaluate(handle, start, end);
+    if (ret[1]) {
+        throw takeFromExternrefTable0(ret[0]);
+    }
+}
+
+/**
  * @param {number} handle
  * @returns {boolean}
  */
 export function steps_free(handle) {
     const ret = wasm.steps_free(handle);
     return ret !== 0;
+}
+
+/**
+ * Surfaces `[start, end)` of the batch, for `evaluate_packed` of another
+ * thread's engine.
+ * @param {number} handle
+ * @param {number} start
+ * @param {number} end
+ * @returns {Float64Array}
+ */
+export function steps_pack_chunk(handle, start, end) {
+    const ret = wasm.steps_pack_chunk(handle, start, end);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v1;
 }
 
 /**
@@ -2893,6 +2962,25 @@ export function steps_resume(handle, evaluated) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * The answer of `evaluate_packed` for surfaces `[start, end)`.
+ * @param {number} handle
+ * @param {number} start
+ * @param {number} end
+ * @param {Float64Array | number[]} data
+ */
+export function steps_take_chunk(handle, start, end, data) {
+    const val2 = +handle;
+    const val3 = +start;
+    const val4 = +end;
+    const ptr0 = passArrayF64ToWasm0(data, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.steps_take_chunk(val2, val3, val4, ptr0, len0);
+    if (ret[1]) {
+        throw takeFromExternrefTable0(ret[0]);
+    }
 }
 
 /**

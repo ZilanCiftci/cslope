@@ -1,9 +1,11 @@
 /**
  * The coordinator side of a parallel search: the search runs here as
- * steps (model/steps.ts) and each batch of surfaces is split into chunks,
- * evaluated by the evaluators and, between their replies, by the
- * coordinator itself. The results are put back in the original order, so
- * the minimum, its ties and every count are those of the sequential run.
+ * steps (analyseSlopeSteps) and each batch of surfaces is split into
+ * chunks, evaluated by the evaluators and, between their replies, by the
+ * coordinator itself. The batch stays in the engine; a chunk crosses to an
+ * evaluator and back as numbers, without its slices. The results are put
+ * back in the original order, so the minimum, its ties and every count are
+ * those of the sequential run.
  *
  * Nothing is shared but data: an evaluator builds the slope from the same
  * definition and options, and evaluates each surface on its own.
@@ -11,18 +13,26 @@
 
 import type { AnalysisOptions } from "../types/analysis";
 import type { SlopeDefinition } from "../types/slope-definition";
-import type { SearchPlane, Slope } from "../model/slope";
-import { analyseSlopeAsync, evaluatePlanes, getMorgensternPriceSolver } from "../model/solvers";
+import type { Slope } from "../model/slope";
+import { getMorgensternPriceSolver } from "../model/solvers";
+import { wasm } from "../facade/internal";
+import { h } from "../facade/wire";
 import type { RandomVariable, ReliabilityRunner, ReliabilityStep } from "../model/reliability";
-import { applyEvaluatedPlane, planeWithoutSlices, type CoordinatorEndpoint, type FromEvaluator, type ToEvaluator } from "./protocol";
+import { type CoordinatorEndpoint, type FromEvaluator, type ToEvaluator } from "./protocol";
 
 export interface EvaluatorPoolOptions {
   /** The coordinator evaluates chunks as well (default true). */
   local?: boolean;
   /** Chunks per thread and batch (default 6; 1 is clearly slower, 3 and 6 about equal, 6 better on a busy machine): smaller chunks balance better, larger cost fewer messages. */
   chunksPerThread?: number;
-  /** Batches smaller than this are evaluated by the coordinator alone (default 2). */
+  /**
+   * Batches smaller than this are evaluated by the coordinator alone
+   * (default 16). Much larger would leave most of a non-circular search,
+   * whose batches are small, on one thread.
+   */
   minBatch?: number;
+  /** Surfaces per chunk at least, except the last (default 4): a chunk must be worth its message. */
+  minChunk?: number;
 }
 
 /** Chunks each evaluator holds at once: the next is ready when one comes back. */
@@ -52,6 +62,7 @@ export class EvaluatorPool {
   private readonly local: boolean;
   private readonly chunksPerThread: number;
   private readonly minBatch: number;
+  private readonly minChunk: number;
   private readonly jobs = new Map<number, Job>();
   /** The contexts each evaluator has been sent. */
   private readonly known: Set<number>[];
@@ -66,7 +77,8 @@ export class EvaluatorPool {
     this.endpoints = endpoints;
     this.local = options.local ?? true;
     this.chunksPerThread = Math.max(1, options.chunksPerThread ?? 6);
-    this.minBatch = Math.max(1, options.minBatch ?? 2);
+    this.minBatch = Math.max(1, options.minBatch ?? 16);
+    this.minChunk = Math.max(1, options.minChunk ?? 4);
     this.known = endpoints.map(() => new Set<number>());
     endpoints.forEach((endpoint) =>
       endpoint.listen((message) => {
@@ -91,7 +103,7 @@ export class EvaluatorPool {
   async analyse(slope: Slope, def: SlopeDefinition, options: Partial<AnalysisOptions>): Promise<number | null> {
     const key = this.addContext(def, options);
     try {
-      return await analyseSlopeAsync(slope, (planes) => this.evaluatePlanes(key, slope, planes));
+      return await this.search(key, slope);
     } finally {
       this.dropContext(key);
     }
@@ -155,23 +167,32 @@ export class EvaluatorPool {
     });
   }
 
-  private evaluatePlanes(key: number, slope: Slope, planes: SearchPlane[]): Promise<void> {
-    this.evaluated += planes.length;
-    return this.distribute(
-      planes.length,
-      key,
-      (job, start, end) => ({ type: "planes", job, key, planes: planes.slice(start, end).map(planeWithoutSlices) }),
-      (start, end) => {
-        const chunk = planes.slice(start, end);
-        evaluatePlanes(slope, chunk);
-        // as an evaluator returns them: the result does not depend on who evaluated what
-        for (const plane of chunk) plane.slices = null;
-      },
-      (start, _end, reply) => {
-        if (reply.type !== "planes-done") throw new Error("Evaluator: unexpected reply.");
-        reply.planes.forEach((plane, i) => applyEvaluatedPlane(planes[start + i], plane));
-      },
-    );
+  /** analyseSlope with each batch spread over the pool: the slope gets its results as from analyseSlope. */
+  private async search(key: number, slope: Slope): Promise<number | null> {
+    const steps = wasm().analyse_steps_new(h(slope));
+    try {
+      for (;;) {
+        const r = wasm().steps_advance(steps) as { done: boolean; count: number; fos: number | null | undefined };
+        if (r.done) return r.fos ?? null;
+        if (r.count === 0) continue;
+        this.evaluated += r.count;
+        await this.distribute(
+          r.count,
+          key,
+          (job, start, end) => {
+            const data = wasm().steps_pack_chunk(steps, start, end) as Float64Array<ArrayBuffer>;
+            return { type: "surfaces", job, key, count: end - start, data };
+          },
+          (start, end) => wasm().steps_evaluate(steps, start, end),
+          (start, end, reply) => {
+            if (reply.type !== "surfaces-done") throw new Error("Evaluator: unexpected reply.");
+            wasm().steps_take_chunk(steps, start, end, reply.data);
+          },
+        );
+      }
+    } finally {
+      wasm().steps_free(steps);
+    }
   }
 
   /**
@@ -194,7 +215,7 @@ export class EvaluatorPool {
       progress?.(count);
       return Promise.resolve();
     }
-    const size = Math.max(1, Math.ceil(count / (this.threads * this.chunksPerThread)));
+    const size = Math.max(this.minChunk, Math.ceil(count / (this.threads * this.chunksPerThread)));
     const chunks: [number, number][] = [];
     for (let start = 0; start < count; start += size) chunks.push([start, Math.min(count, start + size)]);
 
@@ -220,6 +241,13 @@ export class EvaluatorPool {
           while (!failed && !this.closed && inFlight[e] < IN_FLIGHT && next < chunks.length) {
             const chunk = chunks[next++];
             const job = this.nextJob++;
+            let m: ToEvaluator;
+            try {
+              m = message(job, chunk[0], chunk[1]);
+            } catch (error) {
+              fail(error);
+              return;
+            }
             inFlight[e]++;
             this.jobs.set(job, {
               resolve: (reply) => {
@@ -237,7 +265,7 @@ export class EvaluatorPool {
               reject: fail,
             });
             this.ensureContext(e, key);
-            this.endpoints[e].send(message(job, chunk[0], chunk[1]));
+            this.endpoints[e].send(m, m.type === "surfaces" ? [m.data.buffer] : undefined);
           }
         }
       };

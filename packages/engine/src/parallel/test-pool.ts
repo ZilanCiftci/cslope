@@ -27,13 +27,13 @@ function random(seed: number): () => number {
   };
 }
 
-/** One direction of a channel: in order, each message after a random delay, cloned. */
+/** One direction of a channel: in order, each message after a random delay, cloned (its transferred buffers moved). */
 function lane<T>(rand: () => number) {
   let handler: (message: T) => void = () => {};
   let chain = Promise.resolve();
   return {
-    send: (message: T) => {
-      const copy = structuredClone(message);
+    send: (message: T, transfer?: Transferable[]) => {
+      const copy = structuredClone(message, { transfer });
       const ms = Math.floor(rand() * 3);
       chain = chain.then(() => new Promise<void>((resolve) => setTimeout(() => (handler(copy), resolve()), ms)));
     },
@@ -43,21 +43,36 @@ function lane<T>(rand: () => number) {
   };
 }
 
-/** A pool of `n` in-process evaluators; counts the planes and samples sent to them. */
-export function fakePool(n: number, seed: number, options: EvaluatorPoolOptions = {}) {
+/**
+ * A pool of `n` in-process evaluators; counts the planes and samples sent
+ * to them. `tamper` changes an evaluator's reply (`index` counts them all).
+ */
+export function fakePool(
+  n: number,
+  seed: number,
+  options: EvaluatorPoolOptions = {},
+  tamper: (reply: FromEvaluator, index: number) => FromEvaluator = (reply) => reply,
+) {
+  let replies = 0;
   const rand = random(seed);
   const sent = { planes: 0, samples: 0 };
   const endpoints: CoordinatorEndpoint[] = [];
   for (let i = 0; i < n; i++) {
     const down = lane<ToEvaluator>(rand);
     const up = lane<FromEvaluator>(rand);
-    const evaluator: EvaluatorEndpoint = { send: up.send, listen: down.listen };
+    const evaluator: EvaluatorEndpoint = {
+      send: (m, transfer) => {
+        const reply = tamper(m, replies++);
+        up.send(reply, reply === m ? transfer : undefined);
+      },
+      listen: down.listen,
+    };
     serveEvaluator(evaluator);
     endpoints.push({
-      send: (m) => {
-        if (m.type === "planes") sent.planes += m.planes.length;
+      send: (m, transfer) => {
+        if (m.type === "surfaces") sent.planes += m.count;
         if (m.type === "samples") sent.samples += m.values.length;
-        down.send(m);
+        down.send(m, transfer);
       },
       listen: up.listen,
     });
