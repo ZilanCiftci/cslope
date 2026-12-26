@@ -52,6 +52,14 @@ Asked for by the maintainer: several providers with a key each, their model list
 
 ## Engine
 
+### 2026-12-26: Imported geotextiles of .stix files are passive (issue #295)
+
+The .stix import read a geotextile without an application, so as active: its force in full on the driving side. The format's user manual (2024.01, §7.3.2.3 eq. 7.18, §7.4 eq. 7.23 and §10.1 eq. 10.1) adds the moment R·S·cos α to the resisting moment in the numerator of F, with S along the geotextile: a force along the element divided by F, which is cSlope's passive element. The import now sets it, and says so in its message; F of an imported model with geotextiles changes (V011a after a round trip: 1.234 before, 1.224 as in the original now). The export names an active element, which the format cannot hold. Turned down: only a note, leaving a factor of safety known to be computed another way than in the file's program. Implemented in `packages/desktop/src/features/project/stix/`.
+
+### 2026-12-26: A .gsz file that states no direction of sliding slides to the right (issue #294)
+
+The format leaves the direction out when it is to the right: in 13 published example files all 27 analyses without it moved to the right in their stored results, and all 6 that slide to the left state it. The import follows the stored results when there are any, then takes the right instead of choosing from the outline. Turned down: writing the direction to the right in the export, which the format's own files never do. Implemented in `packages/desktop/src/features/project/gsz/gsz-to-definition.ts`.
+
 ### 2026-12-25: A coordinate that is not a finite number is refused by the engine; the importers leave the vertex out (issue #285)
 
 The engine refuses a definition with NaN or an infinite number in its geometry before anything is computed, where the engine it was ported from computed on. One check where the definition enters covers the app, Python and WebAssembly. Turned down: a check in Python's `analyse` only. An infinite number that happened to work (a load from −∞ to ∞) is refused too, as `validate` already did. A line load's `angle` and `y` that are not finite still read as left out.

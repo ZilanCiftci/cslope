@@ -227,7 +227,15 @@ function stagePart(file: StixFile, st: StixStage, notes: string[], inherited?: M
   });
   // A layer lying inside another (a lens, a dike core) is a hole in it:
   // the outer layers make the outline, the inner ones closed boundaries.
-  const inside = (a: Pt[], b: Pt[]) => a.every((p) => pointInRing(p, b, true));
+  // A layer beside another can have all its corners on the other's edge (a
+  // core on the model's base under a shell), so a point well inside it counts too.
+  const innerPoint = new Map<Pt[], Pt>();
+  const innerOf = (ring: Pt[]) => {
+    let p = innerPoint.get(ring);
+    if (!p) innerPoint.set(ring, (p = regionInteriorPoint(ring.map((q) => q[0]), ring.map((q) => q[1]))));
+    return p;
+  };
+  const inside = (a: Pt[], b: Pt[]) => a.every((p) => pointInRing(p, b, true)) && pointInRing(innerOf(a), b, true);
   const contained = new Set(allPolys.filter((p) => allPolys.some((q) => q !== p && inside(p.ring, q.ring) && !inside(q.ring, p.ring))).map((p) => p.id));
   const polys = allPolys.filter((p) => !contained.has(p.id));
   const geo = regionsToGeometry(polys, points, notes);
@@ -440,13 +448,17 @@ function stagePart(file: StixFile, st: StixStage, notes: string[], inherited?: M
     if (num(eq.FreeWaterFactor)) notes.push("The earthquake's free water factor is not imported.");
   }
 
-  // reinforcement: geotextiles (tensile strength developed over the reduction length at each end)
+  // reinforcement: geotextiles (tensile strength developed over the reduction
+  // length at each end). The format's user manual (2024.01, §7.3.2.3 and
+  // §10.1) adds R·S·cos α to the resisting moment, S along the geotextile:
+  // a force along the element, divided by F, which is a passive element here.
   const re = st.reinforcements ?? {};
   const reinforcements = ((re.Geotextiles as Json[] | undefined) ?? []).flatMap((g) => {
     const [a] = pts([g.Start]), [b] = pts([g.End]);
     const t = num(g.TensileStrength), red = num(g.ReductionArea) ?? 0;
-    return a && b && t !== undefined ? [{ x1: a[0], y1: a[1], x2: b[0], y2: b[1], tensileCapacity: t, pullout: { kind: "development" as const, length1: red, length2: red } }] : [];
+    return a && b && t !== undefined ? [{ x1: a[0], y1: a[1], x2: b[0], y2: b[1], tensileCapacity: t, application: "passive" as const, pullout: { kind: "development" as const, length1: red, length2: red } }] : [];
   });
+  if (reinforcements.length > 0) notes.push(`${reinforcements.length} geotextile(s) imported as passive reinforcement: the force is divided by F, as the format adds it to the resisting moment.`);
   if (((re.Nails as Json[] | undefined) ?? []).length > 0) notes.push(`${(re.Nails as Json[]).length} nail(s) not imported.`);
   if (((re.ForbiddenLines as Json[] | undefined) ?? []).length > 0) notes.push(`${(re.ForbiddenLines as Json[]).length} forbidden line(s) not imported (cSlope searches all surfaces).`);
 
@@ -465,6 +477,29 @@ function stagePart(file: StixFile, st: StixStage, notes: string[], inherited?: M
     options,
     popByLabel,
   };
+}
+
+/**
+ * The direction a circle's mass turns in: that of the moment about the
+ * centre of the ground's mass above the arc (of one unit weight, without the
+ * loads). Undefined
+ * when the circle holds no ground or the mass balances.
+ */
+function circleOrientation(outline: Pt[], cx: number, cy: number, r: number): SlopeDefinition["orientation"] {
+  const n = 400, dx = (2 * r) / n;
+  let moment = 0, size = 0;
+  for (let i = 0; i < n; i++) {
+    const d = -r + (i + 0.5) * dx;
+    const ground = surfaceYAtX(outline, cx + d);
+    if (ground === null) continue;
+    const half = Math.sqrt(r * r - d * d);
+    const height = Math.min(ground, cy + half) - (cy - half);
+    if (!(height > 0)) continue;
+    moment += height * d;
+    size += height * Math.abs(d);
+  }
+  // the heavier side sinks, and the base moves towards the other
+  return Math.abs(moment) > 1e-6 * size ? (moment < 0 ? "ltr" : "rtl") : undefined;
 }
 
 /** One calculation of a .stix file as a slope definition. */
@@ -530,12 +565,17 @@ export function stixToDefinition(file: StixFile, index: number, fileName = "stix
   }
 
   // the direction of sliding: from the high end of the file's slip plane
-  // (a dike has two slopes; cSlope otherwise picks one itself)
+  // (a dike has two slopes; cSlope otherwise picks one itself), or the way
+  // the mass in its given circle turns
   const surface = customSurfaces?.[0]?.points ?? reference?.points;
   let orientation: SlopeDefinition["orientation"];
   if (surface && surface.length >= 2) {
     const l = surface[0], r = surface[surface.length - 1];
     if (Math.abs(l[1] - r[1]) > 1e-6) orientation = l[1] > r[1] ? "ltr" : "rtl";
+  }
+  if (!orientation && customSearchPlanes) {
+    const c = customSearchPlanes[0];
+    orientation = circleOrientation(part.definition.coordinates, c.cx, c.cy, c.radius);
   }
 
   const usesEarlier = part.definition.materials.some((m) => (m.model as { yieldFromEarlierStage?: boolean }).yieldFromEarlierStage || ((m.model as { aboveWater?: { yieldFromEarlierStage?: boolean } }).aboveWater?.yieldFromEarlierStage ?? false));

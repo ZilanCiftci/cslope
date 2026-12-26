@@ -345,18 +345,31 @@ ${u.direction === "normal" ? "            <Direction>Normal</Direction>\n" : ""}
   }
   if (!given && !lim?.enabled) notes.push("No search limits in the model: the entry and exit ranges written are the two halves of the ground; check them.");
   const arc = (c: { cx: number; cy: number; radius: number }): Pt[] => {
-    // from the bottom of the circle up each side, in 2° steps, to the first point above the ground
-    const at = (t: number): Pt => [c.cx + c.radius * Math.sin(t), c.cy - c.radius * Math.cos(t)];
+    // from a point of the arc in the ground up each side, in 2° steps, to the first point at
+    // or above the ground (one step past a point at the ground can turn back over the centre)
+    const at = (k: number): Pt => [c.cx + c.radius * Math.sin((k * Math.PI) / 90), c.cy - c.radius * Math.cos((k * Math.PI) / 90)];
+    const inGround = ([x, y]: Pt) => y < groundAt(outline, x) - 1e-9;
+    // the bottom of the circle, or where that lies outside the slope (in the
+    // air before the toe) the middle of the longest part of the arc in the ground
+    let start = 0;
+    if (!inGround(at(0))) {
+      let longest = 0;
+      for (let k = -45, from = -45; k <= 46; k++) {
+        if (k <= 45 && inGround(at(k))) continue;
+        if (k - from > longest) [longest, start] = [k - from, Math.floor((from + k - 1) / 2)];
+        from = k + 1;
+      }
+    }
     const side = (dir: 1 | -1) => {
       const out: Pt[] = [];
       for (let k = 1; k <= 90; k++) {
-        const p = at((dir * k * Math.PI) / 90);
+        const p = at(start + dir * k);
         out.push(p);
-        if (!(p[1] <= groundAt(outline, p[0]))) break;
+        if (!inGround(p)) break;
       }
       return out;
     };
-    return [...side(-1).reverse(), at(0), ...side(1)];
+    return [...side(-1).reverse(), at(start), ...side(1)];
   };
   const slipLines: Pt[][] = given ? [...circles.map(arc), ...polylines.map((p) => p.points!.map(([x, y]) => [x, y] as Pt))] : [];
   const slipIds = slipLines.map((l) => l.map((p) => lid(p)));
