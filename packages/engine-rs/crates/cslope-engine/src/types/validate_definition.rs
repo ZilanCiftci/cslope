@@ -27,10 +27,11 @@ use crate::math::polygon::{point_in_ring, point_on_ring};
 use crate::model::build_slope::build_slope;
 use crate::model::canonical::to_canonical_slope_definition;
 use crate::model::geometry_ops::{keyhole_ring, polygonize_regions_detailed};
-use crate::model::input_limits::option_notes;
+use crate::model::input_limits::{check_tolerance, option_notes, TOLERANCE_RANGE};
 use crate::model::result_warnings::outline_crossing_message;
 use crate::model::slope::AnalysisOptionsPatch;
 use crate::model::waternet::Waternet;
+use crate::types::analysis::default_analysis_options;
 use crate::types::material_models::MaterialModel;
 use crate::types::slope_definition::{
     material_model_of, SlopeDefinition, WaterTableMode, WaterTableValue,
@@ -292,6 +293,20 @@ fn content_checks(
             "unusual-value",
             n.message,
         ));
+    }
+    if let Some(m) = opts.as_ref().and_then(|o| o.max_iterations) {
+        // (a tolerance outside its range is the schema's)
+        let defaults = default_analysis_options();
+        let tolerance = opts.as_ref().and_then(|o| o.tolerance);
+        let [lo, hi] = TOLERANCE_RANGE;
+        let tolerance = tolerance.unwrap_or(defaults.tolerance).clamp(lo, hi);
+        if let Err(e) = check_tolerance(tolerance, m) {
+            issues.push(Issue::error(
+                format!("{opt_prefix}/maxIterations"),
+                "range",
+                e.message,
+            ));
+        }
     }
     // The interslice function by data points: points that make no function.
     if let Some(o) = opts.as_ref() {

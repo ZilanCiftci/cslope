@@ -164,3 +164,48 @@ fn partial_factors_and_iterations_that_are_hardly_meant_are_named() {
         assert!(said(&r, AnalysisWarningCode::UnusualInput).is_empty());
     }
 }
+
+/// The value is an error in `validate` (at the path) and stops the run.
+fn refused(def: Value, options: Value, path: &str, text: &str) {
+    let e = issues(&def, &options, Severity::Error);
+    assert!(e.iter().any(|(p, _)| p == path), "{path}: {e:?}");
+    let e = run(&def, options).unwrap_err();
+    assert!(e.contains(text), "{text}: {e}");
+}
+
+#[test]
+fn a_tolerance_outside_its_range_is_refused() {
+    for (t, text) in [
+        (
+            1e-300,
+            "tolerance must be between 1e-12 and 0.5, not 1e-300.",
+        ),
+        (1e-17, "not 1e-17."),
+        (1.0, "not 1."),
+    ] {
+        refused(
+            simple(),
+            with(quick(), json!({"tolerance": t})),
+            "/options/tolerance",
+            text,
+        );
+    }
+    refused(
+        simple(),
+        with(
+            quick(),
+            json!({"tolerance": 1e-9, "maxIterations": 100_000}),
+        ),
+        "/options/maxIterations",
+        "maxIterations must be at most 1000 with a tolerance below 0.001, not 100000.",
+    );
+    // what a convergence study or a project file may hold runs
+    for o in [
+        json!({"tolerance": 1e-12, "maxIterations": 1000}),
+        json!({"tolerance": 0.5}),
+        json!({"tolerance": 0.001, "maxIterations": 1e300}),
+    ] {
+        let r = run(&simple(), with(quick(), o)).unwrap();
+        assert!((r.min_fos - 1.703).abs() < 0.01, "{}", r.min_fos);
+    }
+}

@@ -6,6 +6,7 @@
 //! can hold is refused, by the check that reads it. Every limit lies well
 //! outside any realistic model.
 
+use crate::error::{EngineError, Result};
 use crate::js::num::to_string as num;
 use crate::model::slope::{AnalysisOptionsPatch, Slope};
 
@@ -20,6 +21,39 @@ pub struct InputNote {
 /// `maxIterations` above this is worth a note (the default is 15; with 1000
 /// a surface that never converges takes milliseconds).
 pub const MAX_ITERATIONS_NOTED: f64 = 1000.0;
+
+/// The tolerance of the factor of safety. Below the lower end rounding
+/// decides and an iteration need not end; from 0.05 to 0.5 the first
+/// accepted iterate is the answer already. Project files hold 0.001 to 0.1.
+pub const TOLERANCE_RANGE: [f64; 2] = [1e-12, 0.5];
+
+/// The smallest tolerance a project file can hold: with a smaller one more
+/// than `MAX_ITERATIONS_NOTED` iterations are refused (Morgenstern-Price
+/// with 1e-300 and 100 000 iterations did not end in 2 minutes).
+const FILE_TOLERANCE: f64 = 0.001;
+
+/// Refuses a tolerance outside its range, and a large `maxIterations` with a
+/// tolerance no project file holds.
+pub fn check_tolerance(tolerance: f64, max_iterations: f64) -> Result<()> {
+    let [lo, hi] = TOLERANCE_RANGE;
+    if !(lo..=hi).contains(&tolerance) {
+        return Err(EngineError::new(format!(
+            "Analysis option tolerance must be between {} and {}, not {}.",
+            num(lo),
+            num(hi),
+            num(tolerance)
+        )));
+    }
+    if tolerance < FILE_TOLERANCE && max_iterations > MAX_ITERATIONS_NOTED {
+        return Err(EngineError::new(format!(
+            "Analysis option maxIterations must be at most {} with a tolerance below {}, not {}.",
+            num(MAX_ITERATIONS_NOTED),
+            num(FILE_TOLERANCE),
+            num(max_iterations)
+        )));
+    }
+    Ok(())
+}
 
 /// Partial factors outside this are worth a note (a mistyped decimal point:
 /// design codes use 1.0 to about 2). The factor on variable loads has no

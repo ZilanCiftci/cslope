@@ -23,6 +23,7 @@ use crate::model::geometry_ops::{
     clip_line_to_surface, create_geometry_with_material, get_surface_line, keyhole_ring,
     polygonize_regions_detailed, polyline_y_at_side, Polyline, Side,
 };
+use crate::model::input_limits::{check_tolerance, TOLERANCE_RANGE};
 use crate::model::reinforcement::{
     build_envelope, build_pile_profile, PileProfile, ReinforcementEnvelope,
 };
@@ -166,6 +167,7 @@ pub struct AnalysisOptionsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "crate::types::json::present_num"
     )]
+    #[schemars(range(min = TOLERANCE_RANGE[0], max = TOLERANCE_RANGE[1]))]
     pub tolerance: Option<f64>,
     #[serde(
         default,
@@ -2094,6 +2096,11 @@ impl Slope {
                 "Analysis option tolerance must be positive.",
             ));
         }
+        let effective = |given: Option<f64>, own: f64| given.unwrap_or(own);
+        check_tolerance(
+            effective(opts.tolerance, self.tolerance),
+            effective(opts.max_iterations, self.max_iterations),
+        )?;
         if let Some(m) = &opts.method {
             let OrOther::Known(m) = m else {
                 return Err(EngineError::new(
