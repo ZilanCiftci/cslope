@@ -14,6 +14,7 @@ use cslope_engine::api::{
     ctx::{Rayon, SliceRetention},
     run_analysis::run_analysis,
 };
+use cslope_engine::fem::analysis::analyze_fem;
 use cslope_engine::fem::bound_adapt::{
     adaptive_bounds, AdaptiveBoundsOptions, AdaptiveBoundsResult,
 };
@@ -993,6 +994,39 @@ fn the_bounds_with_davis_bs_strength_are_compared_with_the_slide_of_that_strengt
     if let Some(w) = warning(&r) {
         assert!(w.contains("F = tan φ′/tan β = 0.857"), "{w}");
     }
+}
+
+#[test]
+fn the_strength_reduction_with_davis_b_is_compared_with_the_slide_of_that_strength() {
+    // c′ = 0 below a face at 26.6°: F of the slide is 1.155, with Davis B's
+    // strength and no dilation 1.000
+    let slope = slide_slope(0.0, 30.0, json!({}));
+    let run = |rule: &str, psi: f64| {
+        let o = serde_json::from_value(json!({
+            "flowRule": rule, "elementSize": 2.5,
+            "materialParameters": { "*": { "dilationAngle": psi } },
+        }));
+        let r = analyze_fem(&slope, &o.unwrap(), &mut RunCtx::default()).unwrap();
+        let w = r.warnings.iter().find(|w| w.contains("a shallow slide"));
+        (r.factor_of_safety, w.cloned())
+    };
+    let (f, w) = run("davis-b", 0.0);
+    assert!(
+        f > 1.0 && f < 1.155,
+        "{f}: the case the comparison without the reduction misses"
+    );
+    let w = w.expect("a warning");
+    assert!(
+        w.contains("F = 1.000 with Davis B's reduced strength (dilation angle 0°)"),
+        "{w}"
+    );
+    let (f, w) = run("davis-b", 10.0);
+    let w = w.unwrap_or_else(|| panic!("a warning at F = {f}"));
+    assert!(w.contains("(dilation angle 10°)"), "{w}");
+    // associated flow: the face's own factor
+    let (f, w) = run("associated", 0.0);
+    let w = w.unwrap_or_else(|| panic!("a warning at F = {f}"));
+    assert!(w.contains("F = tan φ′/tan β = 1.155"), "{w}");
 }
 
 #[test]

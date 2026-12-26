@@ -37,7 +37,8 @@
 //! Implementation choices (not from the literature): convergence at a
 //! residual of 10⁻⁶ of the load, at most 200 iterations, and failure when
 //! no step lowers the residual or it has not fallen by 10 % over 30
-//! iterations (beyond the limit load it stagnates). A trial that Newton
+//! iterations (beyond the limit load it stagnates), unless the residual is
+//! then within ten times the tolerance (REST_FACTOR). A trial that Newton
 //! does not converge fails (srm.rs). At a return to the apex of the
 //! pyramid (all three principal stresses on the yield surface) the
 //! tangent is 10⁻³ of the elastic one instead of zero (APEX_STIFFNESS): the
@@ -920,8 +921,15 @@ pub fn evaluate(
 /// window must be longer than that.
 const STALL_WINDOW: usize = 30;
 const STALL_FALL: f64 = 0.9;
-/// Line search: at most LS_STEPS trial steps α = 1, ½, …, 2⁻⁹; sufficient decrease constant c (Nocedal & Wright's 10⁻⁴).
-const LS_STEPS: usize = 10;
+/// Line search: at most LS_STEPS trial steps α = 1, ½, …, 2⁻¹⁹; sufficient decrease constant c (Nocedal & Wright's 10⁻⁴).
+/// Soil on the tension cut-off at a slope face has almost no stiffness, and it (or a bar at its capacity) stiffens again
+/// after a small part of the step: with ten steps, down to 2⁻⁹, trials of a nailed slope failed far below the limit load
+/// (F 0 against 0.72), 500 to 200 000 times above the tolerance.
+const LS_STEPS: usize = 20;
+/// An iteration about to be given up (no step lowers the residual, or it stagnates) has come to rest: within this many
+/// times the tolerance it counts as equilibrium. Near collapse rounding decides whether it rests just below or just
+/// above the tolerance, and with it the trial and F (V049 with Davis B: 1.215 or 1.245, issue #287).
+const REST_FACTOR: f64 = 10.0;
 const ARMIJO_C: f64 = 1e-4;
 
 pub fn norm2(a: &[f64]) -> f64 {
@@ -1031,6 +1039,7 @@ pub fn newton_at_f(
     )?;
     let mut history: Vec<f64> = Vec::new();
     let mut converged_at: Option<usize> = None;
+    let at_rest = |rn: f64| rn <= REST_FACTOR * tol * fnorm;
     for it in 1..=limit {
         if rn <= tol * fnorm {
             converged_at = Some(it - 1);
@@ -1039,6 +1048,10 @@ pub fn newton_at_f(
         // Stagnation: beyond the limit load the residual stops falling.
         history.push(rn);
         if it > STALL_WINDOW && rn > STALL_FALL * history[it - 1 - STALL_WINDOW] {
+            if at_rest(rn) {
+                converged_at = Some(it - 1);
+                break;
+            }
             return Ok(SolveOutcome {
                 converged: false,
                 iterations: it,
@@ -1064,7 +1077,7 @@ pub fn newton_at_f(
         // and 11.2). The elastic stiffness gives no guaranteed descent
         // direction of the merit (its slope is −rᵀK_t K_e⁻¹ r), so plain
         // decrease is required then. A step that does not lower the residual
-        // is never taken: if none is found the trial fails.
+        // is never taken: if none is found the trial fails, or is at rest.
         let rn0 = rn;
         let mut alpha = 1.0;
         let mut accepted = false;
@@ -1105,6 +1118,21 @@ pub fn newton_at_f(
             alpha /= 2.0;
         }
         if best_alpha == 0.0 {
+            if at_rest(rn) {
+                // The state at u is evaluated again (the trial points overwrote it).
+                residual(
+                    &u,
+                    false,
+                    &mut kt,
+                    &mut fint,
+                    &mut stress,
+                    &mut ep,
+                    &mut bar_ep,
+                    &mut r,
+                )?;
+                converged_at = Some(it);
+                break;
+            }
             return Ok(SolveOutcome {
                 converged: false,
                 iterations: it,

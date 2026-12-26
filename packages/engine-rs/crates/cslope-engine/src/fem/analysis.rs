@@ -33,7 +33,7 @@ use crate::api::ctx::{Clock, FemStage, ProgressEvent, RunCtx};
 use crate::error::{EngineError, Result};
 use crate::fem::adapt::{dissipation_indicator, dorfler_mark, refined_size_field, zz_indicator};
 use crate::fem::initial_stress::{prepare_fe_model, InitialStressOptions};
-use crate::fem::model::{gauss_strains, FeModel, FeModelOptions, SizeField};
+use crate::fem::model::{dilation_angle_of, gauss_strains, FeModel, FeModelOptions, SizeField};
 use crate::fem::piles::pile_forces;
 use crate::fem::srm::{
     run_trial, trial_solver, SrmOptions, SrmResult, SrmResume, SrmSearch, SrmStep, SrmTrial,
@@ -43,7 +43,9 @@ use crate::fem::transfer::transfer_state;
 use crate::js;
 use crate::model::input_limits::MAX_REFINEMENTS;
 use crate::model::slope::Slope;
-use crate::model::surface_slide::{frictional_surface_slide, surface_slide_message};
+use crate::model::surface_slide::{
+    frictional_surface_slide, frictional_surface_slide_davis_b, surface_slide_message,
+};
 use crate::types::FlowRule;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
@@ -677,6 +679,12 @@ impl<'a> FemSearch<'a> {
         // A face in frictional soil with a lower infinite-slope factor (not with seepage pore pressures, which it does not take).
         let slide = if model.seepage.is_some() {
             None
+        } else if self.trial_options.flow_rule.unwrap_or(FlowRule::DavisB) == FlowRule::DavisB {
+            // with the strength of the analysis
+            let parameters = self.options.model.material_parameters.as_ref();
+            frictional_surface_slide_davis_b(slope, false, &|name| {
+                dilation_angle_of(parameters, name)
+            })?
         } else {
             frictional_surface_slide(slope, false)?
         };

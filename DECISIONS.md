@@ -318,3 +318,9 @@ The warning compares the infinite-slope factor of a cohesionless face with the u
 ### 2026-12-26: A search on a planar cohesionless face is reproducible to about 0.001 (issue #297)
 
 Similar circles have the same factor on such a face, so rounding ranks them and decides which are refined. The search stays as it is; the documentation states the precision, and a test holds the minimum of V005 and V052a to 0.002 when x moves by a few 1e-9 m. Turned down for now: a rule for ties in `choose_seeds` (it moves golden results).
+
+### 2026-12-26: Newton's line search halves the step 20 times, and an iteration at rest counts as equilibrium (issue #287)
+
+A trial of the strength reduction failed when none of ten steps, down to 2⁻⁹, lowered the residual. On a slope face on the tension cut-off, or with a bar at its capacity, the step needed is shorter: a nailed slope gave F = 0 with Davis B and 0.31 with associated flow after two refinements, against 0.72 and 0.89. In V049 the iteration came to rest 1 to 10 times above the tolerance, and rounding decided F (1.215 or 1.245). Now the line search goes to 2⁻¹⁹, and an iteration about to be given up within ten times the tolerance (10⁻⁵ of the load) counts as equilibrium. Neither is enough alone. 737 accepted states were checked by a separate calculation: residual at most 8.2·10⁻⁶ of the load, no point outside yield by more than 5·10⁻¹⁰ kPa. Turned down: an elastic step instead (19 % more time), a line search on the energy (moves more results), BFGS on the failed trial (three times the time), a looser tolerance (does not help).
+
+The warning for a shallow slide after the strength reduction takes Davis B's strength too when the analysis does, as decided for the bounds (issue #296).
