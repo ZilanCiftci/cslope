@@ -147,5 +147,5 @@ def test_the_command_refuses(tmp_path, capsys):
 
 
 def test_the_excluded_materials_of_the_end_faces_are_a_list():
-    with pytest.raises((cslope.InvalidDefinition, TypeError, ValueError), match="excludeMaterials"):
-        cslope.analyse(examples.simple_slope(), {**QUICK, "sgi3d": {"length": 10, "excludeMaterials": "Clay"}})
+    with pytest.raises(cslope.InvalidDefinition, match="excludeMaterials: Expected a list"):
+        cslope.analyse(examples.simple_slope(), {**QUICK, "sgi3d": {"enabled": True, "length": 10, "excludeMaterials": "Clay"}})
