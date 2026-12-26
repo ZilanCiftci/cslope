@@ -216,6 +216,21 @@ describe(tool("edit_material"), () => {
   });
 });
 
+describe("a name", () => {
+  it("is trimmed, and refused when blank or with control characters", () => {
+    for (const [name, input] of [
+      ["edit_material", { action: "add" }],
+      ["edit_piezometric_lines", { action: "add", points: [[0, 5], [50, 5]] }],
+      ["duplicate_model", {}],
+    ] as const) {
+      const before = JSON.stringify([store().materials, store().piezometricLine, store().models.length]);
+      for (const bad of [" ", "\t", "Clay\nSand", "Clay\u0000"]) expect(call(name, { ...input, name: bad }), `${name} ${JSON.stringify(bad)}`).toMatchObject({ ok: false, inputIssues: [{ path: "/name" }] });
+      expect(JSON.stringify([store().materials, store().piezometricLine, store().models.length])).toBe(before);
+      expect(call(name, { ...input, name: "  Stiff clay " }).changes?.join()).toContain('"Stiff clay"');
+    }
+  });
+});
+
 describe("the parameter expressions of a material", () => {
   const first = () => store().materials[0];
   const model = () => first().model as unknown as { cohesion: number; frictionAngle: number };

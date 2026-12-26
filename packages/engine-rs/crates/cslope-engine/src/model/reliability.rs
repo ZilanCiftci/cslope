@@ -813,6 +813,15 @@ impl ReliabilitySteps {
                     v.field
                 )));
             }
+            // (the samples skip the material checks; no project file holds a maximum)
+            if v.field == "frictionAngle" && max >= 90.0 {
+                return Err(EngineError::new(format!(
+                    "Random variable {} ({}): the maximum must be less than 90°, not {}.",
+                    i + 1,
+                    v.field,
+                    js::num::to_string(max)
+                )));
+            }
             if min > max {
                 return Err(EngineError::new(format!(
                     "Random variable {} ({}): the minimum {} is above the maximum {}.",

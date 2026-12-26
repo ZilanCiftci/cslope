@@ -66,7 +66,7 @@ export interface FieldProblem {
   general?: string;
 }
 
-type BoundOptions = Pick<ParameterDescription, "minExclusive" | "maxExclusive" | "typical">;
+type BoundOptions = Pick<ParameterDescription, "minExclusive" | "maxExclusive" | "typical" | "mistypedAbove">;
 
 export const p = (name: string, label: string, unit: string | null, min: number, max: number, step: number, description: string, options: BoundOptions = {}): ParameterDescription => ({
   name,
@@ -90,6 +90,11 @@ export function boundsText(d: ParameterDescription): string {
   return `${low} and ${d.maxExclusive ? "less than" : "at most"} ${withUnit(d.max, d.unit)}`;
 }
 
+/** The largest strength (kPa), increase of strength (kPa/m) and load (kPa) the form takes: far above any soil or traffic, so that only a mistyped value is refused. */
+const MAX_STRENGTH = 10_000;
+const MAX_RATE = 1_000;
+export const MAX_LOAD = 1_000;
+
 export const GROUND_LEVEL = p("groundLevel", "Ground level (m)", "m", -100, 1000, 0.1, "The elevation of the ground surface; the levels of the layers and the water are elevations too.");
 export const SLOPE = p("slope", "Slope 1:n", null, 0.5, 5, 0.1, "n horizontal per 1 vertical: 1:2 is flatter than 1:1.");
 export const WATER_LEVEL = p("waterLevel", "Ground-water level (m)", "m", -100, 1000, 0.1, "The elevation of the ground water, cut at the ground; leave out for a dry slope.");
@@ -99,16 +104,16 @@ export const LAYER_PARAMETERS = {
   bottomLevel: p("bottomLevel", "Bottom level (m)", "m", -100, 1000, 0.1, "The elevation of the layer's bottom. A layer is at least 0.05 m thick."),
   // The bounds of the strengths and unit weights are the engine's (the app's Materials window takes the same).
   gamma: p("gamma", "γ (kN/m³)", "kN/m³", 0, 500, 0.1, "One unit weight, used above and below the water. Below the water level, enter the saturated unit weight.", { minExclusive: true, typical: [10, 25] }),
-  su: p("su", "Su (kPa)", "kPa", 0, Infinity, 0.5, "The undrained shear strength, more than 0; when it increases with depth, its value at the top of the layer.", { minExclusive: true, typical: [1, 500] }),
-  suRate: p("suRate", "Su increase rate (kPa/m)", "kPa/m", 0, Infinity, 0.1, "The increase of Su per meter below the top of the layer (by elevation). Empty: Su constant.", { typical: [0, 10] }),
-  c: p("c", "c′ (kPa)", "kPa", 0, Infinity, 0.5, "The effective cohesion. c′ and φ′ cannot both be 0.", { typical: [0, 100] }),
+  su: p("su", "Su (kPa)", "kPa", 0, Infinity, 0.5, "The undrained shear strength, more than 0; when it increases with depth, its value at the top of the layer.", { minExclusive: true, mistypedAbove: MAX_STRENGTH, typical: [1, 500] }),
+  suRate: p("suRate", "Su increase rate (kPa/m)", "kPa/m", 0, Infinity, 0.1, "The increase of Su per meter below the top of the layer (by elevation). Empty: Su constant.", { mistypedAbove: MAX_RATE, typical: [0, 10] }),
+  c: p("c", "c′ (kPa)", "kPa", 0, Infinity, 0.5, "The effective cohesion. c′ and φ′ cannot both be 0.", { mistypedAbove: MAX_STRENGTH, typical: [0, 100] }),
   phi: p("phi", "φ′ (°)", "°", 0, 90, 0.5, "The effective friction angle. c′ and φ′ cannot both be 0.", { maxExclusive: true, typical: [5, 45] }),
 };
 
 /** A fill's fields: a Mohr-Coulomb material (drained), as the app names it. */
 export const FILL_PARAMETERS = {
   gamma: p("gamma", "Fill γ (kN/m³)", "kN/m³", 0, 500, 0.1, "The fill's unit weight, used above and below the water; below the water level, enter the saturated unit weight. The fill is a Mohr-Coulomb material (drained).", { minExclusive: true, typical: [15, 24] }),
-  c: p("c", "Fill c′ (kPa)", "kPa", 0, Infinity, 0.5, "The effective cohesion of the fill (Mohr-Coulomb). c′ and φ′ cannot both be 0.", { typical: [0, 20] }),
+  c: p("c", "Fill c′ (kPa)", "kPa", 0, Infinity, 0.5, "The effective cohesion of the fill (Mohr-Coulomb). c′ and φ′ cannot both be 0.", { mistypedAbove: MAX_STRENGTH, typical: [0, 20] }),
   phi: p("phi", "Fill φ′ (°)", "°", 0, 90, 0.5, "The effective friction angle of the fill (Mohr-Coulomb). c′ and φ′ cannot both be 0.", { maxExclusive: true, typical: [25, 45] }),
 };
 
@@ -145,7 +150,12 @@ export class Problems {
   /** A value out of its bounds, with `where` before the label ("Layer 1: "). */
   check(field: string, v: number, d: ParameterDescription, where = ""): void {
     // At the field the label is beside it: "Must be at least 0°…"; elsewhere with the layer and the label, without its unit.
-    if (!within(v, d)) this.add(field, `Must be ${boundsText(d)}.`, `${where}${d.label.replace(/ \([^)]*\)$/, "")} must be ${boundsText(d)}.`);
+    const name = `${where}${d.label.replace(/ \([^)]*\)$/, "")}`;
+    if (!within(v, d)) this.add(field, `Must be ${boundsText(d)}.`, `${name} must be ${boundsText(d)}.`);
+    else if (d.mistypedAbove !== undefined && v > d.mistypedAbove) {
+      const most = `at most ${withUnit(d.mistypedAbove, d.unit)}`;
+      this.add(field, `Must be ${most}.`, `${name} must be ${most}.`);
+    }
   }
 
   /**

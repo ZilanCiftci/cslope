@@ -19,6 +19,8 @@ export interface ParameterDescription {
   max: number;
   minExclusive?: boolean;
   maxExclusive?: boolean;
+  /** A larger value can only be a mistyped one and is refused too; the bounds and their text do not mention it. */
+  mistypedAbove?: number;
   /** The range the property tests draw from, within the bounds (not a bound); the bounds when not set. */
   typical?: [number, number];
   /** The step of the field, which is also the precision shown. */

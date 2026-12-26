@@ -1,6 +1,6 @@
 /** Water: the piezometric lines and which material uses which line. */
 import type { CoordinateExpression } from "../../../store/types";
-import { addedId, count, defineTool, findById, listText, quoted, reject, sentence } from "./model-view";
+import { addedId, checkedName, count, defineTool, findById, listText, quoted, reject, sentence } from "./model-view";
 import { lockedRejection } from "./locks";
 import { idSchema, pointsSchema } from "./schema";
 
@@ -42,7 +42,10 @@ export const editWaterTool = defineTool<Input>({
     additionalProperties: false,
   },
   mutates: true,
-  run: (input, store) => {
+  run: (given, store) => {
+    const named = checkedName(given.name);
+    if ("rejection" in named) return named.rejection;
+    const input: Input = { ...given, ...named };
     const s = store.getState();
     const lines = s.piezometricLine.lines;
     if (input.action === "add") {

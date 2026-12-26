@@ -1406,6 +1406,38 @@ fn model_rules(def: &SlopeDefinition, pre: &str, out: &mut Vec<Issue>) {
             check_line(&rd.water_before, &p, &outside, x_min, x_max, &range, out);
         }
     }
+    // A drawdown lowers the water: a line before that lies lower is another
+    // line, or the two are exchanged.
+    if let (Some(rd), Some(after)) = (&def.rapid_drawdown, &main_line) {
+        let before = &rd.water_before;
+        if before.len() >= 2 {
+            let y_min = coords
+                .iter()
+                .map(|p| p[1])
+                .fold(f64::INFINITY, crate::js::math::min);
+            let slack = 0.01 * (y_max - y_min);
+            let lower = before
+                .iter()
+                .chain(after)
+                .filter(|p| !outside(p[0]))
+                .find_map(|p| {
+                    let (b, a) = (line_y(before, p[0])?, line_y(after, p[0])?);
+                    (b < a - slack).then_some((p[0], b, a))
+                });
+            if let Some((x, b, a)) = lower {
+                out.push(Issue::warning(
+                    format!("{pre}/rapidDrawdown/waterBefore"),
+                    "water-before-below-after",
+                    format!(
+                        "The water before the drawdown lies below the water after it (at x = {}: y = {} before, {} after): check that the two lines are not exchanged.",
+                        fmt(x),
+                        fmt(b),
+                        fmt(a)
+                    ),
+                ));
+            }
+        }
+    }
     if let Some(wn) = &def.waternet {
         waternet_rules(wn, pre, out);
     }
@@ -1653,6 +1685,17 @@ fn waternet_rules(wn: &Waternet, pre: &str, out: &mut Vec<Issue>) {
             })
     };
     for (i, h) in wn.head_lines.iter().enumerate() {
+        if h.points.len() == 1 && used(&h.id) {
+            out.push(Issue::warning(
+                format!("{p}/headLines/{i}/points"),
+                "one-point-head-line",
+                format!(
+                    "Head line \"{}\" has one point: its head, {} m, is taken as constant. Give at least 2 points for a line that varies.",
+                    h.id,
+                    fmt(h.points[0][1])
+                ),
+            ));
+        }
         if h.points.is_empty() && used(&h.id) {
             out.push(Issue::warning(
                 format!("{p}/headLines/{i}/points"),

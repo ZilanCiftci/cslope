@@ -139,6 +139,19 @@ export function reject(error: string, issues?: { path: string; message: string }
   return { ok: false as const, error, ...(issues && issues.length > 0 ? { issues } : {}) };
 }
 
+/**
+ * A name as the app's fields take one, without the spaces around it, or
+ * the rejection of one that is blank or holds control characters.
+ */
+export function checkedName(name: string | undefined): { name: string | undefined } | { rejection: ReturnType<typeof reject> } {
+  const trimmed = name?.trim();
+  if (trimmed === "") return { rejection: reject("The name is blank; nothing was changed.", [{ path: "/name", message: "Give a name that can be read." }]) };
+  if (trimmed !== undefined && /\p{Cc}/u.test(trimmed)) {
+    return { rejection: reject("The name holds control characters; nothing was changed.", [{ path: "/name", message: "Leave out line breaks, tabs and other control characters." }]) };
+  }
+  return { name: trimmed };
+}
+
 /** Looks up a record by id, or returns the rejection naming the ids there are. */
 export function findById<T extends { id: string }>(list: readonly T[], id: string, what: string): { item: T; index: number } | { rejection: ReturnType<typeof reject> } {
   const index = list.findIndex((x) => x.id === id);

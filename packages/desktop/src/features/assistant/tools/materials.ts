@@ -3,6 +3,7 @@ import { MATERIAL_MODEL_LABELS, type MaterialModel, type MaterialModelKind } fro
 import { createDefaultModel, switchModelKind } from "../../properties/sections/material-forms/model-defaults";
 import type { MaterialRow } from "../../../store/types";
 import {
+  checkedName,
   activeModelEntry,
   addedId,
   changedFields,
@@ -106,7 +107,10 @@ export const editMaterialTool = defineTool<Input>({
     additionalProperties: false,
   },
   mutates: true,
-  run: (input, store) => {
+  run: (given, store) => {
+    const named = checkedName(given.name);
+    if ("rejection" in named) return named.rejection;
+    const input: Input = { ...given, ...named };
     const s = store.getState();
     if (input.action === "add") {
       const draft: MaterialRow = { id: "new", name: input.name ?? "New material", color: "", model: createDefaultModel("mohr-coulomb", 20) };

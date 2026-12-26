@@ -4,7 +4,7 @@
  * switches models, turn.ts), so the copy keeps the model as it was when it
  * was made. The list of models is not part of Undo: the change says so.
  */
-import { defineTool, quoted } from "./model-view";
+import { checkedName, defineTool, quoted } from "./model-view";
 
 interface Input {
   name?: string;
@@ -22,7 +22,10 @@ export const duplicateModelTool = defineTool<Input>({
     additionalProperties: false,
   },
   mutates: false,
-  run: (input, store) => {
+  run: (given, store) => {
+    const named = checkedName(given.name);
+    if ("rejection" in named) return named.rejection;
+    const input: Input = { ...given, ...named };
     const s = store.getState();
     const source = s.models.find((m) => m.id === s.activeModelId);
     const id = s.duplicateModel(s.activeModelId, { activate: false });

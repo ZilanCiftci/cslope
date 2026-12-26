@@ -280,6 +280,28 @@ fn collect(def: &SlopeDefinition, pre: &str, say: &str, notes: &mut Vec<InputNot
             ),
         });
     }
+    // A horizontal force far below the model gives any moment.
+    let base = def
+        .coordinates
+        .iter()
+        .map(|p| p[1])
+        .fold(f64::INFINITY, crate::js::math::min);
+    for (i, l) in def.line_loads.iter().flatten().enumerate() {
+        let inclined = l.angle.is_some_and(|a| a.is_finite() && a != 0.0);
+        if let Some(y) =
+            l.y.filter(|y| inclined && y.is_finite() && *y < base - 1e-6 * (1.0 + base.abs()))
+        {
+            notes.push(InputNote {
+                path: format!("{pre}/lineLoads/{i}/y"),
+                message: format!(
+                    "{say}Line load {} acts at y = {}, below the model's base (y = {}): the moment of its horizontal part is taken from that point. Leave y out for a load on the ground.",
+                    i + 1,
+                    num(y),
+                    num(base)
+                ),
+            });
+        }
+    }
     for (i, m) in def.materials.iter().enumerate() {
         let Ok(model) = material_model_of(m) else {
             continue;

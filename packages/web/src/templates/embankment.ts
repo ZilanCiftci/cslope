@@ -37,6 +37,7 @@
 import type { AnalysisDocument } from "../engine/document";
 import { Definition, type Point } from "./builder";
 import {
+  MAX_LOAD,
   addLayers,
   EXTENT_FACTOR,
   FILL_PARAMETERS,
@@ -82,7 +83,7 @@ export const EMBANKMENT_PARAMETERS = {
   embankmentHeight: p("embankmentHeight", "Embankment height h (m)", "m", 0.5, 15, 0.1, "From the ground to the crest."),
   crestWidth: p("crestWidth", "Crest width B (m)", "m", 1, 60, 0.5, "The width of the embankment's top; a load on the crest acts over it."),
   slope: { ...SLOPE, description: `${SLOPE.description} Both sides of the embankment.` },
-  crestLoad: p("crestLoad", "Load on the crest q (kPa)", "kPa", 0, Infinity, 1, "A vertical load over the crest's width, a variable load (traffic, a stockpile); leave out for none.", { typical: [0, 100] }),
+  crestLoad: p("crestLoad", "Load on the crest q (kPa)", "kPa", 0, Infinity, 1, "A vertical load over the crest's width, a variable load (traffic, a stockpile); leave out for none.", { mistypedAbove: MAX_LOAD, typical: [0, 100] }),
   waterLevel: WATER_LEVEL,
   fill: FILL_PARAMETERS,
   layer: LAYER_PARAMETERS,

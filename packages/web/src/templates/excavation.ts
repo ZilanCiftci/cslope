@@ -50,6 +50,7 @@
 import type { AnalysisDocument } from "../engine/document";
 import { Definition, type Point } from "./builder";
 import {
+  MAX_LOAD,
   addLayers,
   EXTENT_FACTOR,
   FILL_PARAMETERS,
@@ -142,12 +143,12 @@ export const EXCAVATION_PARAMETERS = {
     width: p("width", "Width (m)", "m", 2, 20, 0.5, "The width of the road's top; the load acts over it."),
     height: p("height", "Height (m)", "m", 0.2, 5, 0.1, "The height of the fill above the ground; its sides are 1:2.5."),
     ...FILL_PARAMETERS,
-    trafficLoad: p("trafficLoad", "Traffic load q (kPa)", "kPa", 0, Infinity, 1, "A vertical load over the road's width, a variable load; leave out for none.", { typical: [0, 50] }),
+    trafficLoad: p("trafficLoad", "Traffic load q (kPa)", "kPa", 0, Infinity, 1, "A vertical load over the road's width, a variable load; leave out for none.", { mistypedAbove: MAX_LOAD, typical: [0, 50] }),
   },
   load: {
     distance: p("distance", "Distance from the crest (m)", "m", 0, 50, 0.5, "From the crest to the near edge of the load."),
     width: p("width", "Width (m)", "m", 0.5, 50, 0.5, "The width of the load, away from the crest."),
-    q: p("q", "Load q (kPa)", "kPa", 0, Infinity, 1, "A vertical load on the surface, a variable load. It acts on the ground, and on the road where one stands there.", { typical: [0, 50] }),
+    q: p("q", "Load q (kPa)", "kPa", 0, Infinity, 1, "A vertical load on the surface, a variable load. It acts on the ground, and on the road where one stands there.", { mistypedAbove: MAX_LOAD, typical: [0, 50] }),
   },
 } satisfies Template<ExcavationParams>["params"];
 

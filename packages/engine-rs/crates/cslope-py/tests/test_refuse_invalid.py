@@ -144,3 +144,8 @@ def test_the_command_refuses(tmp_path, capsys):
     p.write_text(json.dumps(document(wet("Custom"), QUICK)), encoding="utf-8")
     assert main(["analyze", str(p)]) == 2
     assert "/definition/waterTable/mode" in capsys.readouterr().err
+
+
+def test_the_excluded_materials_of_the_end_faces_are_a_list():
+    with pytest.raises((cslope.InvalidDefinition, TypeError, ValueError), match="excludeMaterials"):
+        cslope.analyse(examples.simple_slope(), {**QUICK, "sgi3d": {"length": 10, "excludeMaterials": "Clay"}})

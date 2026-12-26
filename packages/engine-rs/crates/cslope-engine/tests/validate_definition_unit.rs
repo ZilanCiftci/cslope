@@ -49,6 +49,14 @@ fn verification_definitions_have_no_errors() {
     bad.dedup();
     println!("warnings by code over the 187 definitions: {warnings:?}");
     assert!(bad.is_empty(), "{} errors:\n{}", bad.len(), bad.join("\n"));
+    // (the limits lie outside any realistic model)
+    for code in [
+        "unusual-value",
+        "water-before-below-after",
+        "one-point-head-line",
+    ] {
+        assert_eq!(warnings.get(code), None, "{code}");
+    }
 }
 
 /// A clay under a crust with a phreatic line and a strip load (as

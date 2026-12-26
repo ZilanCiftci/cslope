@@ -367,6 +367,9 @@ describe("the geometry rules", () => {
     const withSu = (su: number, suRate?: number) => withLayers(base, { bottomLevel: -10, material: suRate === undefined ? { kind: "undrained", gamma: 16, su } : { kind: "undrained-increasing", gamma: 16, su, suRate } });
     expect(excavationFieldProblems(withSu(0))).toEqual([{ field: "layers.0.su", message: "Must be more than 0 kPa.", general: "Layer 1: Su must be more than 0 kPa." }]);
     expect(excavationProblems(withSu(0, 2))).toEqual(["Layer 1: Su must be more than 0 kPa."]);
+    // a value that can only be mistyped
+    expect(excavationFieldProblems(withSu(10_001))).toEqual([{ field: "layers.0.su", message: "Must be at most 10000 kPa.", general: "Layer 1: Su must be at most 10000 kPa." }]);
+    expect(excavationFieldProblems(withSu(10_000))).toEqual([]);
     expect(excavationProblems(withSu(0.5))).toEqual([]);
   });
 

@@ -391,3 +391,80 @@ fn coordinates_far_from_the_origin_are_named() {
     let r = run(&shifted(6.5e6), quick()).unwrap();
     assert!(said(&r, AnalysisWarningCode::UnusualInput).is_empty());
 }
+
+#[test]
+fn an_inclined_line_load_below_the_model_is_named() {
+    let at = |y: f64, angle: f64| {
+        with(
+            simple(),
+            json!({"lineLoads": [{"magnitude": 10, "x": 10, "angle": angle, "y": y}]}),
+        )
+    };
+    warned(
+        at(-5.0, 45.0),
+        quick(),
+        "/lineLoads/0/y",
+        "Line load 1 acts at y = -5, below the model's base (y = 0)",
+    );
+    // on the ground, or vertical (y changes nothing)
+    for def in [at(15.0, 45.0), at(-5.0, 0.0)] {
+        let r = run(&def, quick()).unwrap();
+        assert!(said(&r, AnalysisWarningCode::UnusualInput).is_empty());
+    }
+}
+
+#[test]
+fn water_before_a_drawdown_that_lies_below_the_water_after_is_named() {
+    let at = |before: f64| {
+        with(
+            simple(),
+            json!({
+                "waterTable": {"mode": "custom", "value": [[0, 8], [50, 8]]},
+                "rapidDrawdown": {"waterBefore": [[0, before], [50, before]]}
+            }),
+        )
+    };
+    let warned = |before: f64| {
+        issues(&at(before), &quick(), Severity::Warning)
+            .iter()
+            .any(|(p, m)| {
+                p == "/rapidDrawdown/waterBefore" && m.contains("lies below the water after")
+            })
+    };
+    assert!(warned(6.0));
+    assert!(!warned(8.0));
+    assert!(!warned(12.0));
+}
+
+#[test]
+fn a_used_head_line_of_one_point_is_named() {
+    let def = with(
+        simple(),
+        json!({"waternet": {"headLines": [{"id": "h", "points": [[0, 8]]}], "referenceLines": [], "phreaticLineId": "h"}}),
+    );
+    let w = issues(&def, &quick(), Severity::Warning);
+    assert!(
+        w.iter().any(|(p, m)| p == "/waternet/headLines/0/points"
+            && m.contains("has one point: its head, 8 m")),
+        "{w:?}"
+    );
+}
+
+#[test]
+fn a_sampled_friction_angle_stays_below_90_degrees() {
+    let def: SlopeDefinition = serde_json::from_value(simple()).unwrap();
+    let options = serde_json::from_value(quick()).unwrap();
+    let ro = serde_json::from_value(json!({"method": "monte-carlo", "samples": 10})).unwrap();
+    let run = |max: f64| {
+        let vars = serde_json::from_value::<Vec<_>>(
+            json!([{"material": 0, "field": "frictionAngle", "sd": 3, "max": max}]),
+        )
+        .unwrap();
+        analyse_reliability(&def, &options, &vars, &ro, &mut RunCtx::default())
+    };
+    assert_eq!(
+        run(95.0).unwrap_err().message,
+        "Random variable 1 (frictionAngle): the maximum must be less than 90°, not 95."
+    );
+    assert!(run(89.9).is_ok());
+}
