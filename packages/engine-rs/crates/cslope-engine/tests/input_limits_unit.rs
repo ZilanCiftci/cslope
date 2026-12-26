@@ -209,3 +209,88 @@ fn a_tolerance_outside_its_range_is_refused() {
         assert!((r.min_fos - 1.703).abs() < 0.01, "{}", r.min_fos);
     }
 }
+
+// ── material models ───────────────────────────────────────────────
+
+fn soil(model: Value) -> Value {
+    with(
+        simple(),
+        json!({"materials": [{"name": "Soil", "model": model}]}),
+    )
+}
+
+fn anisotropic(points: Value) -> Value {
+    soil(
+        json!({"kind": "anisotropic-function", "unitWeight": 19, "cohesion": 5, "frictionAngle": 30, "modifierFunction": points}),
+    )
+}
+
+fn shansep(more: Value) -> Value {
+    soil(with(
+        json!({"kind": "shansep", "unitWeight": 19, "ratio": 0.3}),
+        more,
+    ))
+}
+
+fn spatial(points: Value) -> Value {
+    soil(json!({"kind": "spatial-mohr-coulomb", "unitWeight": 19, "dataPoints": points}))
+}
+
+const MODEL: &str = "/materials/0/model";
+
+#[test]
+fn angles_and_shansep_tables_that_are_hardly_meant_are_named() {
+    for (def, text) in [
+        (
+            anisotropic(json!([[-90, 1], [500, 0.8]])),
+            "point 2: the angle is 500°",
+        ),
+        (
+            anisotropic(json!([[0, 1], [-90, 0.8]])),
+            "the angles do not increase from point to point",
+        ),
+        (
+            anisotropic(json!([[-90, 1], [0, 1], [0, 0.8], [90, 0.8]])),
+            "two points have the angle 0° with different factors",
+        ),
+        (
+            soil(
+                json!({"kind": "undrained", "unitWeight": 19, "undrainedShearStrength": 60, "anisotropy": [[-500, 1], [90, 0.8]]}),
+            ),
+            "Anisotropy, point 1: the angle is -500°",
+        ),
+        (
+            shansep(json!({"exponent": 50, "ocr": 1.1})),
+            "The SHANSEP exponent m is 50",
+        ),
+        (
+            shansep(json!({"exponent": -5, "ocr": 2})),
+            "The SHANSEP exponent m is -5",
+        ),
+        (
+            shansep(json!({"ocrByElevation": [[0, 0], [15, 2]]})),
+            "OCR against elevation, point 1: the OCR is 0",
+        ),
+        (
+            shansep(json!({"suByStress": [[-10, 20], [300, 60]]})),
+            "point 1: the stress is negative (-10 kPa)",
+        ),
+    ] {
+        warned(def, quick(), MODEL, text);
+    }
+}
+
+#[test]
+fn realistic_functions_give_no_note() {
+    for def in [
+        anisotropic(json!([[-90, 1], [-30, 1], [30, 0.7], [90, 0.7]])),
+        shansep(json!({"exponent": 0.8, "ocrByElevation": [[0, 1], [15, 3]]})),
+        shansep(json!({"exponent": 1, "suByStress": [[0, 10], [300, 60]]})),
+        spatial(json!([[0, 0, 5, 0, 15], [50, 0, 5, 45, 27]])),
+    ] {
+        let r = run(&def, quick()).unwrap();
+        assert!(said(&r, AnalysisWarningCode::UnusualInput).is_empty());
+        let w = issues(&def, &quick(), Severity::Warning);
+        assert!(w.is_empty(), "{w:?}");
+    }
+}

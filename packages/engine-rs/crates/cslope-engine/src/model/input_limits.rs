@@ -9,6 +9,8 @@
 use crate::error::{EngineError, Result};
 use crate::js::num::to_string as num;
 use crate::model::slope::{AnalysisOptionsPatch, Slope};
+use crate::types::material_models::MaterialModel;
+use crate::types::slope_definition::{material_model_of, SlopeDefinition};
 
 /// A value worth a second look: where it is and what is said of it.
 #[derive(Debug, Clone, PartialEq)]
@@ -139,4 +141,113 @@ pub fn clamped_options(slope: &Slope) -> Vec<String> {
         ));
     }
     out
+}
+
+/// SHANSEP exponents outside this are worth a note (measured ones are 0.7
+/// to 1).
+pub const SHANSEP_EXPONENT_NOTED: [f64; 2] = [0.0, 1.5];
+
+/// What is said of a material model that is valid but hardly meant.
+pub fn material_model_notes(model: &MaterialModel) -> Vec<String> {
+    let mut out = Vec::new();
+    match model {
+        MaterialModel::AnisotropicFunction(m) => {
+            modifier_notes(&m.modifier_function, "Modifier function", &mut out)
+        }
+        MaterialModel::Shansep(m) => {
+            let [lo, hi] = SHANSEP_EXPONENT_NOTED;
+            if let Some(e) = m.exponent.filter(|e| *e < lo || *e > hi) {
+                out.push(format!(
+                    "The SHANSEP exponent m is {}: measured values are 0.7 to 1. Check the value.",
+                    num(e)
+                ));
+            }
+            for (i, p) in m.ocr_by_elevation.iter().flatten().enumerate() {
+                if p[1] <= 0.0 {
+                    out.push(format!(
+                        "OCR against elevation, point {}: the OCR is {}, a value above 0 is meant to be given.",
+                        i + 1,
+                        num(p[1])
+                    ));
+                }
+            }
+            for (i, p) in m.su_by_stress.iter().flatten().enumerate() {
+                for (what, v) in [("stress", p[0]), ("strength", p[1])] {
+                    if v < 0.0 {
+                        out.push(format!(
+                            "Su against σ′v, point {}: the {what} is negative ({} kPa).",
+                            i + 1,
+                            num(v)
+                        ));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    if let Some(a) = model.anisotropy() {
+        modifier_notes(a, "Anisotropy", &mut out);
+    }
+    if let Some(above) = model.above_water() {
+        out.extend(
+            material_model_notes(above)
+                .into_iter()
+                .map(|n| format!("Above the water: {n}")),
+        );
+    }
+    out
+}
+
+/// A function of the base inclination α: a base lies within ±90°, and the
+/// strength reads the points sorted by angle.
+fn modifier_notes(points: &[[f64; 2]], what: &str, out: &mut Vec<String>) {
+    if let Some(i) = points.iter().position(|p| p[0].abs() > 90.0) {
+        out.push(format!(
+            "{what}, point {}: the angle is {}°, but a slip surface's inclination lies within −90° to 90°.",
+            i + 1,
+            num(points[i][0])
+        ));
+    }
+    if points.windows(2).any(|w| w[1][0] < w[0][0]) {
+        out.push(format!(
+            "{what}: the angles do not increase from point to point; the points are sorted by angle."
+        ));
+    }
+    let same = |p: &[f64; 2], q: &[f64; 2]| p[0] == q[0] && p[1] != q[1];
+    if let Some(p) = points
+        .iter()
+        .enumerate()
+        .find_map(|(i, p)| points[..i].iter().any(|q| same(p, q)).then_some(p))
+    {
+        out.push(format!(
+            "{what}: two points have the angle {}° with different factors.",
+            num(p[0])
+        ));
+    }
+}
+
+/// Values of a definition that are used as given but hardly meant, the
+/// earlier stage's included. The messages hold for the model as given and
+/// for its canonical (mirrored) form.
+pub fn definition_notes(def: &SlopeDefinition) -> Vec<InputNote> {
+    let mut notes = Vec::new();
+    collect(def, "", "", &mut notes);
+    if let Some(stage) = def.earlier_stage.as_deref() {
+        collect(stage, "/earlierStage", "Earlier stage: ", &mut notes);
+    }
+    notes
+}
+
+fn collect(def: &SlopeDefinition, pre: &str, say: &str, notes: &mut Vec<InputNote>) {
+    for (i, m) in def.materials.iter().enumerate() {
+        let Ok(model) = material_model_of(m) else {
+            continue;
+        };
+        for n in material_model_notes(&model) {
+            notes.push(InputNote {
+                path: format!("{pre}/materials/{i}/model"),
+                message: format!("{say}Material \"{}\": {n}", m.name),
+            });
+        }
+    }
 }

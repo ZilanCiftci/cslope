@@ -27,7 +27,9 @@ use crate::math::polygon::{point_in_ring, point_on_ring};
 use crate::model::build_slope::build_slope;
 use crate::model::canonical::to_canonical_slope_definition;
 use crate::model::geometry_ops::{keyhole_ring, polygonize_regions_detailed};
-use crate::model::input_limits::{check_tolerance, option_notes, TOLERANCE_RANGE};
+use crate::model::input_limits::{
+    check_tolerance, definition_notes, option_notes, TOLERANCE_RANGE,
+};
 use crate::model::result_warnings::outline_crossing_message;
 use crate::model::slope::AnalysisOptionsPatch;
 use crate::model::waternet::Waternet;
@@ -388,6 +390,13 @@ fn content_checks(
     }
     model_rules(&def, def_prefix, &mut issues);
     earlier_stage_rules(&def, def_prefix, &mut issues);
+    for n in definition_notes(&def) {
+        issues.push(Issue::warning(
+            format!("{def_prefix}{}", n.path),
+            "unusual-value",
+            n.message,
+        ));
+    }
     let blocked = blocked || issues.iter().any(|i| i.severity == Severity::Error);
     if !blocked {
         if let Some(opts) = opts {

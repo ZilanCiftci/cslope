@@ -7,6 +7,7 @@
 
 use crate::error::{EngineError, Result};
 use crate::js;
+use crate::model::input_limits::definition_notes;
 use crate::model::search::add_single_circular_plane;
 use crate::model::slope::{AnalysisLimitsPatch, Pt, SearchPlane, Slope};
 use crate::model::surface::{default_axis_point, fit_polyline_to_ground, is_admissible_polyline};
@@ -73,6 +74,12 @@ pub fn build_slope(def: &SlopeDefinition) -> Result<Slope> {
     // anything is built (types/finite.rs, issue #285).
     check_finite(def)?;
     let mut slope = Slope::new();
+    slope.set_input_notes(
+        definition_notes(def)
+            .into_iter()
+            .map(|n| n.message)
+            .collect(),
+    );
 
     // Materials — build Material instances first so we can assign the first
     // one to the external boundary (set_external_boundary uses materials[0]).

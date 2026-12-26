@@ -695,6 +695,8 @@ pub struct Slope {
     earlier_stage: Option<Box<Slope>>,
     /// The analysis options given so far (for the model before drawdown).
     options_given: AnalysisOptionsPatch,
+    /// What the result says of the definition's values (input_limits.rs).
+    input_notes: Vec<String>,
     seismic_horizontal: f64,
     seismic_vertical: f64,
     /// Unit weight of water γw (kN/m³).
@@ -794,6 +796,7 @@ impl Slope {
             waternet: None,
             earlier_stage: None,
             options_given: AnalysisOptionsPatch::default(),
+            input_notes: Vec::new(),
             seismic_horizontal: d.seismic_horizontal.unwrap_or(0.0),
             seismic_vertical: d.seismic_vertical.unwrap_or(0.0),
             water_unit_weight: d.water_unit_weight.unwrap_or(WATER_UNIT_WEIGHT),
@@ -1007,6 +1010,15 @@ impl Slope {
 
     pub fn line_loads(&self) -> &[LineLoad] {
         &self.lls
+    }
+
+    /// Values of the definition that are hardly meant, for the result.
+    pub fn input_notes(&self) -> &[String] {
+        &self.input_notes
+    }
+
+    pub(crate) fn set_input_notes(&mut self, notes: Vec<String>) {
+        self.input_notes = notes;
     }
 
     /// The analysis options given so far.

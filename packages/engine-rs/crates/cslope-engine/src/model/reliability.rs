@@ -711,6 +711,7 @@ impl ReliabilitySteps {
         if self.analysed.is_none() {
             // (the first analysis, at the means)
             self.warnings.extend(clamped_options(&slope));
+            self.warnings.extend_from_slice(slope.input_notes());
             self.warnings
                 .extend(option_notes(&self.options).into_iter().map(|n| n.message));
         }

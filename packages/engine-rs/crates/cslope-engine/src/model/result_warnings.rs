@@ -645,6 +645,9 @@ pub fn analysis_warnings(
     for m in clamped_options(slope) {
         warnings.push(warn(AnalysisWarningCode::OptionClamped, m));
     }
+    for m in slope.input_notes() {
+        warnings.push(warn(AnalysisWarningCode::UnusualInput, m.clone()));
+    }
     for n in option_notes(slope.options_given()) {
         warnings.push(warn(AnalysisWarningCode::UnusualInput, n.message));
     }
