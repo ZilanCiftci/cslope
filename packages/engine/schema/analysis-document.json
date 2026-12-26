@@ -271,8 +271,6 @@
         },
         "tolerance": {
           "format": "double",
-          "maximum": 0.5,
-          "minimum": 1e-12,
           "type": [
             "number",
             "null"

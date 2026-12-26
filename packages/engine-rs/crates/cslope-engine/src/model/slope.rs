@@ -23,7 +23,7 @@ use crate::model::geometry_ops::{
     clip_line_to_surface, create_geometry_with_material, get_surface_line, keyhole_ring,
     polygonize_regions_detailed, polyline_y_at_side, Polyline, Side,
 };
-use crate::model::input_limits::{check_tolerance, TOLERANCE_RANGE};
+use crate::model::input_limits::check_tolerance;
 use crate::model::reinforcement::{
     build_envelope, build_pile_profile, PileProfile, ReinforcementEnvelope,
 };
@@ -167,7 +167,6 @@ pub struct AnalysisOptionsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "crate::types::json::present_num"
     )]
-    #[schemars(range(min = TOLERANCE_RANGE[0], max = TOLERANCE_RANGE[1]))]
     pub tolerance: Option<f64>,
     #[serde(
         default,

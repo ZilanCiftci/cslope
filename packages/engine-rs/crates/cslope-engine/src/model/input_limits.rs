@@ -10,7 +10,7 @@ use crate::error::{EngineError, Result};
 use crate::js::num::to_string as num;
 use crate::model::slope::{AnalysisOptionsPatch, Slope};
 use crate::types::material_models::MaterialModel;
-use crate::types::slope_definition::{material_model_of, SlopeDefinition};
+use crate::types::slope_definition::{material_model_of, SlopeDefinition, WaterTableValue};
 
 /// A value worth a second look: where it is and what is said of it.
 #[derive(Debug, Clone, PartialEq)]
@@ -272,4 +272,101 @@ fn collect(def: &SlopeDefinition, pre: &str, say: &str, notes: &mut Vec<InputNot
             });
         }
     }
+}
+
+/// The most loads of a definition (distributed and line loads each): one
+/// takes about 22 kB, so 200 000 ended the process for want of memory.
+pub const MAX_LOADS: usize = 50_000;
+/// The most points of one line (the outline, a boundary, a water line):
+/// 100 000 take a minute or more.
+pub const MAX_LINE_POINTS: usize = 100_000;
+/// The most materials, boundaries and water lines of a definition.
+pub const MAX_PARTS: usize = 10_000;
+/// The most reinforcement elements, and piles.
+pub const MAX_ELEMENTS: usize = 50_000;
+/// The most custom circles, custom surfaces and region assignments.
+pub const MAX_SURFACES: usize = 200_000;
+
+/// The first list of a definition with more entries than can be analysed
+/// (an outline of 2 000 000 points never ended), as an error at its path.
+/// The largest verification problem has 142 points and 21 loads.
+pub fn too_many(def: &SlopeDefinition) -> Option<InputNote> {
+    fn len<T>(v: &Option<Vec<T>>) -> usize {
+        v.as_ref().map_or(0, Vec::len)
+    }
+    let mut lists: Vec<(String, usize, usize)> = vec![
+        (
+            "/coordinates".into(),
+            def.coordinates.len(),
+            MAX_LINE_POINTS,
+        ),
+        ("/materials".into(), def.materials.len(), MAX_PARTS),
+        (
+            "/materialBoundaries".into(),
+            len(&def.material_boundaries),
+            MAX_PARTS,
+        ),
+        ("/waterTables".into(), len(&def.water_tables), MAX_PARTS),
+        ("/udls".into(), len(&def.udls), MAX_LOADS),
+        ("/lineLoads".into(), len(&def.line_loads), MAX_LOADS),
+        (
+            "/reinforcements".into(),
+            len(&def.reinforcements),
+            MAX_ELEMENTS,
+        ),
+        ("/piles".into(), len(&def.piles), MAX_ELEMENTS),
+        (
+            "/regionAssignments".into(),
+            len(&def.region_assignments),
+            MAX_SURFACES,
+        ),
+        (
+            "/customSearchPlanes".into(),
+            len(&def.custom_search_planes),
+            MAX_SURFACES,
+        ),
+        (
+            "/customSurfaces".into(),
+            len(&def.custom_surfaces),
+            MAX_SURFACES,
+        ),
+    ];
+    // (the lines of a list only where the list itself is not too long)
+    if let Some(WaterTableValue::Points(p)) = def.water_table.as_ref().map(|w| &w.value) {
+        lists.push(("/waterTable/value".into(), p.len(), MAX_LINE_POINTS));
+    }
+    if let Some(rd) = &def.rapid_drawdown {
+        lists.push((
+            "/rapidDrawdown/waterBefore".into(),
+            rd.water_before.len(),
+            MAX_LINE_POINTS,
+        ));
+    }
+    let over = |(_, n, most): &(String, usize, usize)| n > most;
+    let found = lists.into_iter().find(over).or_else(|| {
+        let boundaries = def.material_boundaries.iter().flatten().enumerate();
+        let tables = def.water_tables.iter().flatten().enumerate();
+        boundaries
+            .map(|(i, b)| {
+                (
+                    format!("/materialBoundaries/{i}/coordinates"),
+                    &b.coordinates,
+                )
+            })
+            .chain(tables.map(|(i, w)| (format!("/waterTables/{i}/coordinates"), &w.coordinates)))
+            .map(|(path, c)| (path, c.len(), MAX_LINE_POINTS))
+            .find(over)
+    });
+    if let Some((path, n, most)) = found {
+        let what = path.trim_start_matches('/').to_string();
+        return Some(InputNote {
+            path,
+            message: format!("{what} has {n} entries: at most {most} can be analyzed."),
+        });
+    }
+    let stage = too_many(def.earlier_stage.as_deref()?)?;
+    Some(InputNote {
+        path: format!("/earlierStage{}", stage.path),
+        message: format!("Earlier stage: {}", stage.message),
+    })
 }

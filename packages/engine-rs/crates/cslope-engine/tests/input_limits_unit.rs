@@ -328,3 +328,41 @@ fn spatial_points_that_are_hardly_meant_are_named_and_stay_valid() {
         "Earlier stage: Material \"Soil\": Data point 1",
     );
 }
+
+// ── counts ────────────────────────────────────────────────────────
+
+/// 200 000 loads ended the process for want of memory; an outline of
+/// 2 000 000 points never ended.
+#[test]
+fn a_count_that_cannot_be_analysed_is_refused() {
+    let line = |n: usize| -> Vec<[f64; 2]> {
+        (0..n)
+            .map(|i| [50.0 * i as f64 / (n - 1) as f64, 8.0])
+            .collect()
+    };
+    let load = json!({"magnitude": 1, "x1": 2, "x2": 10});
+    for (more, path, text) in [
+        (
+            json!({"udls": vec![load; 200_000]}),
+            "/udls",
+            "udls has 200000 entries: at most 50000 can be analyzed.",
+        ),
+        (
+            json!({"waterTable": {"mode": "custom", "value": line(100_001)}}),
+            "/waterTable/value",
+            "waterTable/value has 100001 entries: at most 100000",
+        ),
+        (
+            json!({"materialBoundaries": [{"coordinates": line(100_001), "materialName": ""}]}),
+            "/materialBoundaries/0/coordinates",
+            "materialBoundaries/0/coordinates has 100001 entries",
+        ),
+        (
+            json!({"earlierStage": with(simple(), json!({"coordinates": line(100_001)}))}),
+            "/earlierStage/coordinates",
+            "Earlier stage: coordinates has 100001 entries",
+        ),
+    ] {
+        refused(with(simple(), more), quick(), path, text);
+    }
+}

@@ -28,7 +28,7 @@ use crate::model::build_slope::build_slope;
 use crate::model::canonical::to_canonical_slope_definition;
 use crate::model::geometry_ops::{keyhole_ring, polygonize_regions_detailed};
 use crate::model::input_limits::{
-    check_tolerance, definition_notes, option_notes, TOLERANCE_RANGE,
+    check_tolerance, definition_notes, option_notes, too_many, TOLERANCE_RANGE,
 };
 use crate::model::result_warnings::outline_crossing_message;
 use crate::model::slope::AnalysisOptionsPatch;
@@ -296,18 +296,25 @@ fn content_checks(
             n.message,
         ));
     }
-    if let Some(m) = opts.as_ref().and_then(|o| o.max_iterations) {
-        // (a tolerance outside its range is the schema's)
+    if let Some(o) = opts.as_ref() {
         let defaults = default_analysis_options();
-        let tolerance = opts.as_ref().and_then(|o| o.tolerance);
-        let [lo, hi] = TOLERANCE_RANGE;
-        let tolerance = tolerance.unwrap_or(defaults.tolerance).clamp(lo, hi);
-        if let Err(e) = check_tolerance(tolerance, m) {
-            issues.push(Issue::error(
-                format!("{opt_prefix}/maxIterations"),
-                "range",
-                e.message,
-            ));
+        let tolerance = o.tolerance.unwrap_or(defaults.tolerance);
+        let m = o.max_iterations.unwrap_or(defaults.max_iterations);
+        // (one that is not positive is the engine's own error, below)
+        if tolerance > 0.0 {
+            if let Err(e) = check_tolerance(tolerance, m) {
+                let [lo, hi] = TOLERANCE_RANGE;
+                let key = if (lo..=hi).contains(&tolerance) {
+                    "maxIterations"
+                } else {
+                    "tolerance"
+                };
+                issues.push(Issue::error(
+                    format!("{opt_prefix}/{key}"),
+                    "range",
+                    e.message,
+                ));
+            }
         }
     }
     // The interslice function by data points: points that make no function.
@@ -365,6 +372,15 @@ fn content_checks(
     let Some(def) = def else {
         return issues;
     };
+    if let Some(n) = too_many(&def) {
+        // (the rules below would take minutes)
+        issues.push(Issue::error(
+            format!("{def_prefix}{}", n.path),
+            "too-many",
+            n.message,
+        ));
+        return issues;
+    }
     // A minimum entry–exit distance longer than the engine uses.
     if let Some(d) = opts.as_ref().and_then(|o| o.min_failure_dist) {
         let xs = def
