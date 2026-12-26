@@ -711,6 +711,16 @@ fn is_rigid(m: &Material) -> bool {
 
 /// Build the finite element model of a slope and factorise its stiffness.
 pub fn build_fe_model(slope: &Slope, options: &FeModelOptions) -> Result<FeModel> {
+    // Not in TypeScript: the mesher never ended on a size of 0 or less.
+    if let Some(h) = options
+        .element_size
+        .filter(|h| !(h.is_finite() && *h > 0.0))
+    {
+        return Err(EngineError::range(format!(
+            "The element size (elementSize) must be a positive number of metres, not {}.",
+            js::num::to_string(h)
+        )));
+    }
     let (ext_x, ext_y) = slope.external_boundary_xy();
     let mut bnd: Vec<[f64; 2]> = ext_x.iter().zip(ext_y).map(|(&x, &y)| [x, y]).collect();
     if bnd.len() > 1 {
@@ -1005,6 +1015,14 @@ pub fn build_fe_model(slope: &Slope, options: &FeModelOptions) -> Result<FeModel
             return Err(EngineError::range(format!(
                 "invalid elastic parameters for material \"{}\"",
                 m.name
+            )));
+        }
+        // Not in TypeScript: NaN gave a factor of safety of 0.
+        if let Some(psi) = p.dilation_angle.filter(|d| !(d.abs() < 90.0)) {
+            return Err(EngineError::range(format!(
+                "The dilation angle of material \"{}\" must be between −90° and 90°, not {}.",
+                m.name,
+                js::num::to_string(psi)
             )));
         }
         if inactive_names.contains(&m.name) {

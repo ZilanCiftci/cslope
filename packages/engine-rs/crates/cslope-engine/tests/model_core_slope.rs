@@ -746,6 +746,46 @@ fn clamps_slices_iterations_and_the_inner_iteration_limit() {
     close(s.min_failure_distance(), 36.0, 12);
 }
 
+/// A negative minimum distance, and an option of the wrong shape, are
+/// refused with the option and the value named.
+#[test]
+fn options_out_of_range_or_of_the_wrong_shape_name_the_value() {
+    let mut s = model();
+    let err =
+        |s: &mut Slope, patch: Value| s.update_analysis_options(&opts(patch)).unwrap_err().message;
+    assert_eq!(
+        err(&mut s, json!({ "minFailureDist": -2.5 })),
+        "Analysis option minFailureDist must be 0 or more, not -2.5."
+    );
+    close(s.min_failure_distance(), 0.0, 12);
+    assert_eq!(
+        err(&mut s, json!({ "blockActiveAngle": 45 })),
+        "blockActiveAngle must be a range [min, max] of angles or null, not 45"
+    );
+    assert_eq!(
+        err(&mut s, json!({ "intersliceDataPoints": null })),
+        "intersliceDataPoints must be a list of points [x, f], not null"
+    );
+    assert_eq!(
+        err(&mut s, json!({ "intersliceDataPoints": 5 })),
+        "intersliceDataPoints must be a list of points [x, f], not 5"
+    );
+    // a legacy boundary (assigned by its material name) without points
+    let d: cslope_engine::types::SlopeDefinition = serde_json::from_value(json!({
+        "coordinates": [[0, 0], [0, 10], [10, 10], [20, 5], [30, 5], [30, 0]],
+        "materials": [
+            { "name": "A", "model": { "kind": "undrained", "unitWeight": 18, "undrainedShearStrength": 30 } },
+            { "name": "B", "model": { "kind": "undrained", "unitWeight": 18, "undrainedShearStrength": 30 } },
+        ],
+        "materialBoundaries": [{ "coordinates": [], "materialName": "B" }],
+    }))
+    .unwrap();
+    assert_eq!(
+        build_slope(&d).err().map(|e| e.message).as_deref(),
+        Some("Material boundary 1 has no points (materialBoundaries[0].coordinates is empty).")
+    );
+}
+
 #[test]
 fn keeps_only_finite_interslice_data_points_mirrored_models_mirror_them() {
     let mut s = model();

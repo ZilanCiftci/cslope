@@ -848,6 +848,79 @@ pub struct FemAnalysisSettings {
     pub material_stages: Option<BTreeMap<String, f64>>,
 }
 
+impl FemAnalysisSettings {
+    /// Settings that cannot be meant are refused before the analysis, with
+    /// the value named: a dilation angle that is not a number or not between
+    /// −90° and 90°, an element size that is not positive (the mesher never
+    /// ended on a size of 0), a number of refinements that is negative, and
+    /// either of them or a construction stage that is not a finite number;
+    /// with the K0 procedure, which alone reads them, also a K0 that is
+    /// negative and a K0 or original ground level that is not a finite
+    /// number. The dilation angle is held to its range with every flow rule
+    /// (associated flow does not read it): the model is built with it. Young's modulus and Poisson's ratio are checked per material
+    /// when the model is built.
+    pub fn check(&self) -> Result<()> {
+        let bad = |what: &str, rule: &str, v: f64| {
+            Err(EngineError::new(format!(
+                "Finite element settings: {what} must be {rule}, not {}.",
+                js::num::to_string(v)
+            )))
+        };
+        if !(self.dilation_angle.is_finite() && self.dilation_angle.abs() < 90.0) {
+            return bad(
+                "the dilation angle (dilationAngle)",
+                "between −90° and 90°",
+                self.dilation_angle,
+            );
+        }
+        if let Some(h) = self.element_size {
+            if !(h.is_finite() && h > 0.0) {
+                return bad(
+                    "the element size (elementSize)",
+                    "a positive number of metres",
+                    h,
+                );
+            }
+        }
+        if !(self.refinement_levels.is_finite() && self.refinement_levels >= 0.0) {
+            return bad(
+                "the number of refinements (refinementLevels)",
+                "0 or more",
+                self.refinement_levels,
+            );
+        }
+        let k0_procedure = self.initial_stress == Some(InitialStress::K0);
+        if let Some(k0) = self.k0.flatten().filter(|_| k0_procedure) {
+            if !(k0.is_finite() && k0 >= 0.0) {
+                return bad("K0 (k0)", "a finite number of 0 or more", k0);
+            }
+        }
+        if let Some(y) = self
+            .original_ground_level
+            .flatten()
+            .filter(|_| k0_procedure)
+        {
+            if !y.is_finite() {
+                return bad(
+                    "the original ground level (originalGroundLevel)",
+                    "a finite number",
+                    y,
+                );
+            }
+        }
+        for (name, stage) in self.material_stages.iter().flatten() {
+            if !stage.is_finite() {
+                return bad(
+                    &format!("the construction stage of \"{name}\" (materialStages)"),
+                    "a finite number",
+                    *stage,
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
 /// `DEFAULT_FEM_SETTINGS`.
 pub fn default_fem_settings() -> FemAnalysisSettings {
     FemAnalysisSettings {

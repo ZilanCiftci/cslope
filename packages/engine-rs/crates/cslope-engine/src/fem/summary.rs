@@ -259,6 +259,7 @@ fn fem_analysis(
     settings: &FemAnalysisSettings,
     ctx: &mut RunCtx,
 ) -> Result<(FemResultSummary, Slope, Arc<SizeField>)> {
+    settings.check()?;
     let t0 = ctx.clock.now_ms();
     let slope = build_slope(&to_canonical_slope_definition(definition, None)?)?;
     let r = analyze_fem(&slope, &fem_analysis_options(settings), ctx)?;

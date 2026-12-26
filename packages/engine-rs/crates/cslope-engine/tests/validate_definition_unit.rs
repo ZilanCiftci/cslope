@@ -591,6 +591,198 @@ fn objects_that_cannot_act_are_named() {
     );
     d["lineLoads"][0]["y"] = json!(-1.0);
     assert!(!validate(&d, None).iter().any(|i| i.code == "above-ground"));
+    // a negative load acts as a positive one: named, with the size it runs as
+    let mut d = base();
+    assert!(!validate(&d, None).iter().any(|i| i.code == "negative-load"));
+    d["lineLoads"][0]["magnitude"] = json!(-12.5);
+    assert_eq!(
+        warning_message(&d, None, "/lineLoads/0/magnitude", "negative-load"),
+        "The line load is negative (-12.5 kN/m): the engine reads its size, 12.5 kN/m. For a load acting the other way, turn its angle (lineLoads[0].angle) by 180°."
+    );
+    d["udls"] = json!([{ "magnitude": -20.0, "x1": 1.0, "x2": 3.0 }]);
+    assert_eq!(
+        warning_message(&d, None, "/udls/0/magnitude", "negative-load"),
+        "The distributed load is negative (-20 kPa): the engine reads its size, 20 kPa. An upward distributed load cannot be modeled."
+    );
+}
+
+#[test]
+fn water_that_is_lost_without_a_line_is_named() {
+    // a rapid drawdown without a line before it is no drawdown
+    let mut d = base();
+    for line in [json!([]), json!([[0.0, -1.0]])] {
+        d["rapidDrawdown"] = json!({ "waterBefore": line });
+        assert_issue(
+            &d,
+            "/rapidDrawdown/waterBefore",
+            "too-few-points",
+            Severity::Error,
+        );
+    }
+    d["rapidDrawdown"] = json!({ "waterBefore": [[0.0, -1.0], [20.0, -1.0]] });
+    assert!(
+        warning_message(&d, None, "/rapidDrawdown/waterBefore", "water-line-short")
+            .starts_with("The line spans x 0 to 20, not the whole model")
+    );
+    d["rapidDrawdown"] = json!({ "waterBefore": [[0.0, -1.0], [34.0, -1.0]] });
+    assert!(!validate(&d, None)
+        .iter()
+        .any(|i| i.path.starts_with("/rapidDrawdown")));
+
+    // a waternet whose lines name a head line that is not there
+    let mut d = base();
+    d.as_object_mut().unwrap().remove("waterTable");
+    d["waternet"] = json!({
+        "headLines": [{ "id": "h", "points": [[0.0, -3.0], [34.0, -3.0]] }],
+        "referenceLines": [
+            { "points": [[0.0, -8.0], [34.0, -8.0]], "topHeadLineId": "h", "bottomHeadLineId": "h" }
+        ],
+        "phreaticLineId": "h",
+    });
+    let none = |d: &Value| {
+        !validate(d, None)
+            .iter()
+            .any(|i| i.path.starts_with("/waternet"))
+    };
+    assert!(none(&d));
+    let mut wrong = d.clone();
+    wrong["waternet"]["phreaticLineId"] = json!("H");
+    assert_eq!(
+        warning_message(&wrong, None, "/waternet/phreaticLineId", "unknown-head-line"),
+        "No entry of headLines has the id \"H\": it gives no head, and the pore pressure is 0 where no other line gives one."
+    );
+    for key in ["topHeadLineId", "bottomHeadLineId"] {
+        let mut wrong = d.clone();
+        wrong["waternet"]["referenceLines"][0][key] = json!("x");
+        warning_message(
+            &wrong,
+            None,
+            &format!("/waternet/referenceLines/0/{key}"),
+            "unknown-head-line",
+        );
+    }
+    // one point is a level head line
+    let mut level = d.clone();
+    level["waternet"]["headLines"][0]["points"] = json!([[0.0, -3.0]]);
+    assert!(!has(
+        &validate(&level, None),
+        "/waternet/headLines/0/points",
+        "too-few-points"
+    ));
+    let mut wrong = d.clone();
+    wrong["waternet"]["headLines"][0]["points"] = json!([]);
+    warning_message(
+        &wrong,
+        None,
+        "/waternet/headLines/0/points",
+        "too-few-points",
+    );
+    // (a head line nothing names gives nothing either way)
+    let mut unused = d.clone();
+    unused["waternet"]["headLines"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "unused", "points": [] }));
+    assert!(none(&unused));
+    wrong["waternet"]["referenceLines"][0]["points"] = json!([[0.0, -8.0]]);
+    warning_message(
+        &wrong,
+        None,
+        "/waternet/referenceLines/0/points",
+        "too-few-points",
+    );
+}
+
+#[test]
+fn finite_element_settings_the_analysis_refuses_are_named() {
+    let settings = |enabled: bool, size: f64| {
+        let mut fem = serde_json::to_value(cslope_engine::types::default_fem_settings()).unwrap();
+        fem["enabled"] = json!(enabled);
+        fem["elementSize"] = json!(size);
+        json!({ "method": "Bishop", "fem": fem })
+    };
+    let found = |options: &Value| {
+        validate(&base(), Some(options))
+            .into_iter()
+            .find(|i| i.path == "/options/fem")
+            .map(|i| (i.severity, i.code, i.message))
+    };
+    let text = "Finite element settings: the element size (elementSize) must be a positive number of metres, not 0.";
+    let code = "fem-settings".to_string();
+    assert_eq!(
+        found(&settings(true, 0.0)),
+        Some((Severity::Error, code.clone(), text.to_string()))
+    );
+    assert_eq!(
+        found(&settings(false, 0.0)),
+        Some((Severity::Warning, code, text.to_string()))
+    );
+    assert_eq!(found(&settings(true, 0.5)), None);
+}
+
+#[test]
+fn an_earlier_stage_that_cannot_be_meant_is_named() {
+    let mut d = base();
+    d["materials"][1]["model"] = json!({ "kind": "shansep", "unitWeight": 16.5, "unitWeightSat": 17.0, "ratio": 0.3, "exponent": 0.8, "pop": 10.0, "yieldFromEarlierStage": true });
+    assert_eq!(
+        warning_message(&d, None, "/materials/1/model/yieldFromEarlierStage", "missing-earlier-stage"),
+        "Material \"Clay\" takes its yield stress from an earlier stage, but the model has no earlierStage: its own OCR, POP or yield stress is used."
+    );
+    // only a material that asks for the stage is named, above the water too
+    let none = |d: &Value| {
+        !validate(d, None)
+            .iter()
+            .any(|i| i.code == "missing-earlier-stage")
+    };
+    let mut other = d.clone();
+    other["materials"][1]["model"]["yieldFromEarlierStage"] = json!(false);
+    assert!(none(&other));
+    other["materials"][1]["model"]
+        .as_object_mut()
+        .unwrap()
+        .remove("yieldFromEarlierStage");
+    assert!(none(&other));
+    let mut above = d["materials"][1]["model"].clone();
+    above.as_object_mut().unwrap().remove("unitWeightSat");
+    other["materials"][1]["model"]["aboveWater"] = above;
+    warning_message(
+        &other,
+        None,
+        "/materials/1/model/aboveWater/yieldFromEarlierStage",
+        "missing-earlier-stage",
+    );
+    // the stage's own warnings (a negative load) are left out
+    let mut stage = d.clone();
+    stage.as_object_mut().unwrap().remove("analysisLimits");
+    stage["lineLoads"][0]["magnitude"] = json!(-10.0);
+    d["earlierStage"] = stage;
+    let issues = validate(&d, None);
+    assert!(
+        !issues
+            .iter()
+            .any(|i| i.path.contains("tage") || i.severity == Severity::Error),
+        "{}",
+        show(&issues)
+    );
+    // a region of the stage without a material takes the first: a warning,
+    // since the model ran and must still run
+    d["earlierStage"]["regionAssignments"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    assert!(warning_message(
+        &d,
+        None,
+        "/earlierStage/regionAssignments",
+        "unassigned-region"
+    )
+    .starts_with("Earlier stage: The region at"));
+    let issues = validate(&d, None);
+    assert!(
+        !issues.iter().any(|i| i.severity == Severity::Error),
+        "{}",
+        show(&issues)
+    );
 }
 
 #[test]

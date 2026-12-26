@@ -35,7 +35,7 @@ Open **Model › Loads & support › Line loads**. Each row is a line load **P (
 
 > 2 loads are negative in the file and read as if positive: a distributed load of −20 kPa over x = 4–10, acting downward; a line load of −50 kN/m at x = 13, acting downward. Check their direction.
 
-The sign of a load gives no direction in cSlope: the analysis takes the size of a negative value. A distributed load acts downward (or into the ground at right angles to it) and a line load along its angle. When a .gsz, .stix or .sli file gives a load a negative value, the import message names it and says how it acts. If it was meant to act the other way, change it: turn a line load by 180° with its **Angle (°)**; an upward distributed load cannot be modeled, so remove it.
+The sign of a load gives no direction in cSlope: the analysis takes the size of a negative value. A distributed load acts downward (or into the ground at right angles to it) and a line load along its angle. When a .gsz, .stix or .sli file gives a load a negative value, the import message names it and says how it acts. If it was meant to act the other way, change it: turn a line load by 180° with its **Angle (°)**; an upward distributed load cannot be modeled, so remove it. The validation in [Python](/docs/python) warns about a negative load in the same way.
 
 ## How loads enter the analysis
 

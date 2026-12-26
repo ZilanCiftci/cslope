@@ -60,6 +60,8 @@ def _read(path: str) -> Dict[str, Any]:
         raise _Invalid([{"path": "", "message": "Cannot read {}: {}".format(path, e.strerror or e)}]) from None
     except ValueError as e:
         raise _Invalid([{"path": "", "message": "{} is not valid JSON: {}".format(path, e)}]) from None
+    except RecursionError:
+        raise _Invalid([{"path": "", "message": "{} is not a document: its lists or objects are nested too deeply to read.".format(path)}]) from None
     try:
         split_document(doc)
     except (TypeError, ValueError) as e:
@@ -526,6 +528,11 @@ def main(argv: Optional[Sequence[str]] = None, out: Optional[TextIO] = None, err
         return args.run(args, out, err)
     except _Invalid as e:
         _print_issues(e.issues, err)
+        return EXIT_INVALID
+    except ValueError as e:
+        # input the engine cannot read at all (a whole number too large for
+        # it): an error line, not a traceback
+        _print_issues([{"path": "", "message": str(e)}], err)
         return EXIT_INVALID
     except BrokenPipeError:  # the reader stopped early (| head): not an error
         try:  # and Python must not fail flushing stdout at exit

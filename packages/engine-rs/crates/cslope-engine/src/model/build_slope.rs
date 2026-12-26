@@ -146,10 +146,10 @@ pub fn build_slope(def: &SlopeDefinition) -> Result<Slope> {
             if let Some(top_mat) = by_name(&materials_by_name, &top_mat_name) {
                 let first_b = &boundaries[0];
                 // (TypeScript's midpoint of a boundary without points is
-                // undefined, and reading it throws)
+                // undefined, and reading it threw a TypeError)
                 if first_b.coordinates.is_empty() {
                     return Err(EngineError::new(
-                        "Cannot read properties of undefined (reading '0')",
+                        "Material boundary 1 has no points (materialBoundaries[0].coordinates is empty).",
                     ));
                 }
                 let mid = polyline_midpoint(&first_b.coordinates);

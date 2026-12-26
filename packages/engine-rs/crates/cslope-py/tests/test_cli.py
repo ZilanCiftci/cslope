@@ -88,6 +88,19 @@ def test_invalid_input_exits_2(tmp_path):
     bad.write_text("{ not json", encoding="utf-8")
     code, _, err = run("analyse", bad)
     assert code == 2 and "not valid JSON" in err
+    # input that was a traceback: nesting too deep to read, and a whole
+    # number too large for the engine
+    deep = tmp_path / "deep.json"
+    deep.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+    code, _, err = run("validate", deep)
+    assert code == 2 and "nested too deeply" in err and "Traceback" not in err
+    huge = layered().to_dict()
+    text = json.dumps(huge).replace(json.dumps(huge["definition"]["coordinates"][1][1]), "1" + "0" * 400, 1)
+    big = tmp_path / "big.json"
+    big.write_text(text, encoding="utf-8")
+    for command in ("validate", "analyse"):
+        code, _, err = run(command, big)
+        assert code == 2 and err.startswith("error") and "Traceback" not in err
     other = tmp_path / "other.json"
     other.write_text(json.dumps({"format": "something", "definition": {}}), encoding="utf-8")
     assert run("analyse", other)[0] == 2

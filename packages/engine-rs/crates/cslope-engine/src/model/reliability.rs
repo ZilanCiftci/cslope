@@ -219,6 +219,23 @@ fn non_negative(field: &str) -> bool {
     NON_NEGATIVE.contains(&field)
 }
 
+/// The range the samples of a variable are truncated to: its own minimum
+/// and maximum, or the default of the one not given.
+fn truncation(v: &RandomVariable) -> (f64, f64) {
+    let min = v.min.unwrap_or(if non_negative(&v.field) {
+        0.0
+    } else {
+        f64::NEG_INFINITY
+    });
+    // φ below 90° (the samples skip the model validation).
+    let max = v.max.unwrap_or(if v.field == "frictionAngle" {
+        89.9
+    } else {
+        f64::INFINITY
+    });
+    (min, max)
+}
+
 /// Standard normal cumulative distribution (Abramowitz & Stegun 26.2.17).
 pub fn normal_cdf(x: f64) -> f64 {
     let t = 1.0 / (1.0 + 0.2316419 * x.abs());
@@ -765,6 +782,49 @@ impl ReliabilitySteps {
         })))
     }
 
+    /// What only the Monte Carlo method reads: a range that holds no value,
+    /// and a count or a seed that is not a number, cannot be meant (min above
+    /// max gave β = −∞ and Pf = 1; a count of NaN or below 1 ran as 10
+    /// samples).
+    fn check_monte_carlo(&self) -> Result<()> {
+        for (i, v) in self.variables.iter().enumerate() {
+            let (min, max) = truncation(v);
+            if min.is_nan() || max.is_nan() {
+                return Err(EngineError::new(format!(
+                    "Random variable {} ({}): the minimum and the maximum must be numbers.",
+                    i + 1,
+                    v.field
+                )));
+            }
+            if min > max {
+                return Err(EngineError::new(format!(
+                    "Random variable {} ({}): the minimum {} is above the maximum {}.",
+                    i + 1,
+                    v.field,
+                    js::num::to_string(min),
+                    js::num::to_string(max)
+                )));
+            }
+        }
+        if let Some(n) = self.ro.samples {
+            if !(n.is_finite() && n >= 1.0) {
+                return Err(EngineError::new(format!(
+                    "The number of samples must be a number of at least 1, not {}.",
+                    js::num::to_string(n)
+                )));
+            }
+        }
+        if let Some(seed) = self.ro.seed {
+            if !seed.is_finite() {
+                return Err(EngineError::new(format!(
+                    "The seed must be a finite number, not {}.",
+                    js::num::to_string(seed)
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// Monte Carlo on the critical surface at the means: the slope is built
     /// once and only the materials change (MonteCarloSampler). The values of
     /// all samples are drawn first: they do not depend on the factors.
@@ -792,6 +852,7 @@ impl ReliabilitySteps {
             .enumerate()
             .map(|(i, v)| {
                 let mean = self.means[i];
+                let (min, max) = truncation(v);
                 let lognormal = v.distribution == Some(Distribution::Lognormal) && mean > 0.0;
                 let s2 = if lognormal {
                     js::math::log(1.0 + js::math::pow(v.sd / mean, 2.0))
@@ -806,17 +867,8 @@ impl ReliabilitySteps {
                         mean
                     },
                     sigma: if lognormal { s2.sqrt() } else { v.sd },
-                    min: v.min.unwrap_or(if non_negative(&v.field) {
-                        0.0
-                    } else {
-                        f64::NEG_INFINITY
-                    }),
-                    // φ below 90° (the samples skip the model validation).
-                    max: v.max.unwrap_or(if v.field == "frictionAngle" {
-                        89.9
-                    } else {
-                        f64::INFINITY
-                    }),
+                    min,
+                    max,
                 }
             })
             .collect();
@@ -929,6 +981,9 @@ impl ReliabilitySteps {
                     if !(v.sd.is_finite() && v.sd >= 0.0) {
                         return Err(EngineError::new("Standard deviations must be ≥ 0."));
                     }
+                }
+                if self.ro.method == ReliabilityMethod::MonteCarlo {
+                    self.check_monte_carlo()?;
                 }
                 let mut means = Vec::with_capacity(self.variables.len());
                 for v in &self.variables {

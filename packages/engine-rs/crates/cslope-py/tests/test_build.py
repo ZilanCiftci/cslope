@@ -215,6 +215,9 @@ def test_points_must_be_numbers():
         d.exterior = [(0, 0), (1, 1), (2, 2)]  # no area
     with pytest.raises(ValueError):
         d.exterior = [(0, 0), (math.nan, 1), (2, 0)]
+    # a whole number beyond the largest float is the same error, not an OverflowError
+    with pytest.raises(ValueError, match="must be a finite number"):
+        d.exterior = [(0, 0), (10**400, 1), (2, 0)]
 
 
 def test_orientation():

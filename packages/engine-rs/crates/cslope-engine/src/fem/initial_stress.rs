@@ -32,7 +32,7 @@
 //! unit weight below each material's water line taken saturated (also with
 //! seepage pore pressures); σ′v ≤ 0 (no tension).
 
-use crate::error::Result;
+use crate::error::{EngineError, Result};
 use crate::fem::model::{
     build_fe_model, gauss_unit_weight, with_initial_stress, FeModel, FeModelOptions,
 };
@@ -189,6 +189,30 @@ pub fn prepare_fe_model(
 ) -> Result<PreparedModel> {
     let mut warnings = Vec::new();
     let k0 = initial.initial_stress == Some(InitialStress::K0);
+    // Not in TypeScript: these gave a factor of safety of 41, or never ended.
+    if let Some(v) = initial.k0.filter(|v| k0 && !(v.is_finite() && *v >= 0.0)) {
+        return Err(EngineError::range(format!(
+            "K0 (k0) must be a finite number of 0 or more, not {}.",
+            js::num::to_string(v)
+        )));
+    }
+    if let Some(y) = initial
+        .original_ground_level
+        .filter(|y| k0 && !y.is_finite())
+    {
+        return Err(EngineError::range(format!(
+            "The original ground level (originalGroundLevel) must be a finite number, not {}.",
+            js::num::to_string(y)
+        )));
+    }
+    for (name, stage) in initial.material_stages.iter().flatten() {
+        if !stage.is_finite() {
+            return Err(EngineError::range(format!(
+                "The construction stage of \"{name}\" (materialStages) must be a finite number, not {}.",
+                js::num::to_string(*stage)
+            )));
+        }
+    }
     let stage_of = |name: &str| -> f64 {
         initial
             .material_stages

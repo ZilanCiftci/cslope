@@ -29,6 +29,8 @@ use crate::model::canonical::to_canonical_slope_definition;
 use crate::model::geometry_ops::{keyhole_ring, polygonize_regions_detailed};
 use crate::model::result_warnings::outline_crossing_message;
 use crate::model::slope::AnalysisOptionsPatch;
+use crate::model::waternet::Waternet;
+use crate::types::material_models::MaterialModel;
 use crate::types::slope_definition::{
     material_model_of, SlopeDefinition, WaterTableMode, WaterTableValue,
 };
@@ -311,6 +313,18 @@ fn content_checks(
             }
         }
     }
+    // Finite element settings the analysis refuses: an error only where they
+    // are to be run (the limit equilibrium analysis does not read them).
+    if let Some(fem) = opts.as_ref().and_then(|o| o.fem.as_ref()) {
+        if let Err(e) = fem.check() {
+            let path = format!("{opt_prefix}/fem");
+            issues.push(if fem.enabled {
+                Issue::error(path, "fem-settings", e.message)
+            } else {
+                Issue::warning(path, "fem-settings", e.message)
+            });
+        }
+    }
     let Some(def) = def else {
         return issues;
     };
@@ -338,6 +352,7 @@ fn content_checks(
         }
     }
     model_rules(&def, def_prefix, &mut issues);
+    earlier_stage_rules(&def, def_prefix, &mut issues);
     let blocked = blocked || issues.iter().any(|i| i.severity == Severity::Error);
     if !blocked {
         if let Some(opts) = opts {
@@ -969,6 +984,50 @@ fn region_label(ring: &[Pt]) -> String {
     format!("({}, {})", fmt(p[0]), fmt(p[1]))
 }
 
+/// What would be an error in the model is a fault of its earlier stage too
+/// (water left out, a region without a material), and a material can ask for
+/// a stage there is not. Warnings only: the engine runs, on a yield stress
+/// from what it could read (the stage gives nothing else), and a model that
+/// ran before keeps running. The stage's own warnings are left out: they
+/// mostly repeat the model's.
+fn earlier_stage_rules(def: &SlopeDefinition, pre: &str, out: &mut Vec<Issue>) {
+    if let Some(stage) = def.earlier_stage.as_deref() {
+        let mut issues = Vec::new();
+        model_rules(stage, &format!("{pre}/earlierStage"), &mut issues);
+        out.extend(
+            issues
+                .into_iter()
+                .filter(|i| i.severity == Severity::Error)
+                .map(|i| Issue::warning(i.path, &i.code, format!("Earlier stage: {}", i.message))),
+        );
+        return;
+    }
+    for (i, m) in def.materials.iter().enumerate() {
+        let Ok(model) = material_model_of(m) else {
+            continue;
+        };
+        let key = "yieldFromEarlierStage";
+        for (path, part) in [
+            (key.to_string(), Some(&model)),
+            (format!("aboveWater/{key}"), model.above_water()),
+        ] {
+            let Some(MaterialModel::Shansep(s)) = part else {
+                continue;
+            };
+            if s.yield_from_earlier_stage == Some(true) {
+                out.push(Issue::warning(
+                    format!("{pre}/materials/{i}/model/{path}"),
+                    "missing-earlier-stage",
+                    format!(
+                        "Material \"{}\" takes its yield stress from an earlier stage, but the model has no earlierStage: its own OCR, POP or yield stress is used.",
+                        m.name
+                    ),
+                ));
+            }
+        }
+    }
+}
+
 fn model_rules(def: &SlopeDefinition, pre: &str, out: &mut Vec<Issue>) {
     let coords = &def.coordinates;
     if coords.len() < 3 {
@@ -1273,6 +1332,23 @@ fn model_rules(def: &SlopeDefinition, pre: &str, out: &mut Vec<Issue>) {
             ));
         }
     }
+    // The water before a rapid drawdown: the engine leaves the drawdown out
+    // without a line.
+    if let Some(rd) = &def.rapid_drawdown {
+        let p = format!("{pre}/rapidDrawdown/waterBefore");
+        if rd.water_before.len() < 2 {
+            out.push(Issue::error(
+                &p,
+                "too-few-points",
+                "The water before the drawdown needs at least 2 points: without them the engine analyzes no drawdown.",
+            ));
+        } else {
+            check_line(&rd.water_before, &p, &outside, x_min, x_max, &range, out);
+        }
+    }
+    if let Some(wn) = &def.waternet {
+        waternet_rules(wn, pre, out);
+    }
     if main_line.is_none() {
         if let Some(wn) = &def.waternet {
             if let Some(id) = &wn.phreatic_line_id {
@@ -1376,6 +1452,34 @@ fn model_rules(def: &SlopeDefinition, pre: &str, out: &mut Vec<Issue>) {
             ));
         }
     }
+    // A negative load acts as a positive one (the engine takes its size,
+    // decided 2026-12-25): say so, since it can be meant to act the other way.
+    for (i, u) in def.udls.iter().flatten().enumerate() {
+        if u.magnitude < 0.0 {
+            out.push(Issue::warning(
+                format!("{pre}/udls/{i}/magnitude"),
+                "negative-load",
+                format!(
+                    "The distributed load is negative ({} kPa): the engine reads its size, {} kPa. An upward distributed load cannot be modeled.",
+                    fmt(u.magnitude),
+                    fmt(-u.magnitude)
+                ),
+            ));
+        }
+    }
+    for (i, l) in def.line_loads.iter().flatten().enumerate() {
+        if l.magnitude < 0.0 {
+            out.push(Issue::warning(
+                format!("{pre}/lineLoads/{i}/magnitude"),
+                "negative-load",
+                format!(
+                    "The line load is negative ({} kN/m): the engine reads its size, {} kN/m. For a load acting the other way, turn its angle (lineLoads[{i}].angle) by 180°.",
+                    fmt(l.magnitude),
+                    fmt(-l.magnitude)
+                ),
+            ));
+        }
+    }
     for (i, l) in def.line_loads.iter().flatten().enumerate() {
         let (Some(y), Some(ground)) = (l.y, ground_y(coords, l.x)) else {
             continue;
@@ -1469,6 +1573,65 @@ fn model_rules(def: &SlopeDefinition, pre: &str, out: &mut Vec<Issue>) {
                     format!("{pre}/analysisLimits/{k}"),
                     "outside-model",
                     format!("{k} = {} lies outside the model (x {range}): the search is limited to the model.", fmt(x)),
+                ));
+            }
+        }
+    }
+}
+
+/// Head and reference lines of a waternet that say nothing: where no other
+/// line gives a head the pore pressure is 0, so the water is lost without a
+/// word. Warnings, since the engine runs on the lines that are left (a model
+/// from an import can hold such a line).
+fn waternet_rules(wn: &Waternet, pre: &str, out: &mut Vec<Issue>) {
+    let p = format!("{pre}/waternet");
+    let used = |id: &String| {
+        wn.phreatic_line_id.as_ref() == Some(id)
+            || wn.reference_lines.iter().any(|r| {
+                r.top_head_line_id.as_ref() == Some(id)
+                    || r.bottom_head_line_id.as_ref() == Some(id)
+            })
+    };
+    for (i, h) in wn.head_lines.iter().enumerate() {
+        if h.points.is_empty() && used(&h.id) {
+            out.push(Issue::warning(
+                format!("{p}/headLines/{i}/points"),
+                "too-few-points",
+                format!(
+                    "Head line \"{}\" has no points: it gives no pore pressure.",
+                    h.id
+                ),
+            ));
+        }
+    }
+    for (i, r) in wn.reference_lines.iter().enumerate() {
+        if r.points.len() < 2 {
+            out.push(Issue::warning(
+                format!("{p}/referenceLines/{i}/points"),
+                "too-few-points",
+                "A reference line needs at least 2 points: the engine leaves it out.",
+            ));
+        }
+    }
+    let ids = wn.reference_lines.iter().enumerate().flat_map(|(i, r)| {
+        [
+            (
+                format!("{p}/referenceLines/{i}/topHeadLineId"),
+                &r.top_head_line_id,
+            ),
+            (
+                format!("{p}/referenceLines/{i}/bottomHeadLineId"),
+                &r.bottom_head_line_id,
+            ),
+        ]
+    });
+    for (path, id) in ids.chain([(format!("{p}/phreaticLineId"), &wn.phreatic_line_id)]) {
+        if let Some(id) = id {
+            if !wn.head_lines.iter().any(|h| &h.id == id) {
+                out.push(Issue::warning(
+                    path,
+                    "unknown-head-line",
+                    format!("No entry of headLines has the id \"{id}\": it gives no head, and the pore pressure is 0 where no other line gives one."),
                 ));
             }
         }

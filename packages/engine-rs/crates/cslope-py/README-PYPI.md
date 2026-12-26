@@ -207,6 +207,11 @@ water lines and the waternet, the loads, the ends of reinforcement and
 piles, the search limits, the custom surfaces and the block search objects,
 also of an earlier stage.
 
+They also refuse, naming the option and the value, settings that cannot be
+meant: an `elementSize` of 0 or less and other finite element settings out of
+range, a Monte Carlo analysis with a minimum above the maximum or fewer than
+1 sample, and a negative `minFailureDist`.
+
 ### Threads, progress and cancelling
 
 Analyses run without holding the GIL. `threads` sets how many threads
