@@ -166,7 +166,7 @@ def test_a_count_that_is_not_whole_runs_as_before():
     s = cslope.Slope(d)
     s.update_analysis_options({"slices": 30.4, "maxIterations": 15.5})
     # (what is not a number is still refused)
-    with pytest.raises(cslope.InvalidDefinition, match="/options/slices"):
+    with pytest.raises(cslope.EngineError, match="slices must be a finite number"):
         cslope.analyse(d, {**QUICK, "slices": True})
 
 
@@ -174,10 +174,11 @@ def test_refused_options_leave_nothing_behind():
     s = cslope.Slope(examples.simple_slope())
     s.update_analysis_options(QUICK)
     for bad in ({"slices": 5, "minSlipDepth": -1}, {"maxIterations": 5000, "tolerance": 1e-9}):
-        with pytest.raises(ValueError):
+        with pytest.raises(cslope.EngineError):
             s.update_analysis_options(bad)
     assert s.analysis_options == {k: v for k, v in QUICK.items()}
-    assert not [w for w in s.analyse()["warnings"] if w["code"] in ("option-clamped", "unusual-input")]
+    s.analyse()
+    assert not [w for w in s.result()["warnings"] if w["code"] in ("option-clamped", "unusual-input")]
 
 
 @pytest.mark.parametrize(
