@@ -12,7 +12,7 @@
  * to check there, not a guaranteed round trip.
  */
 
-import { MATERIAL_MODEL_LABELS, WATER_UNIT_WEIGHT, suctionAngle, toCanonicalSlopeDefinition, type MaterialModel, type SlopeDefinition } from "@cslope/engine";
+import { MATERIAL_MODEL_LABELS, WATER_UNIT_WEIGHT, resolveOrientation, suctionAngle, toCanonicalSlopeDefinition, type MaterialModel, type SlopeDefinition } from "@cslope/engine";
 import { buildSlopeDTOFromModel } from "../../../store/helpers";
 import type { ModelEntry } from "../../../store/types";
 import { computeRegions } from "../../../utils/regions";
@@ -246,6 +246,7 @@ function stageDocs(
   const kh = options.seismicHorizontal ?? 0, kv = options.seismicVertical ?? 0;
 
   // reinforcement: elements with a developed pullout as geotextiles
+  const active: number[] = [], turned: number[] = [], held: number[] = [];
   const geotextiles = (def.reinforcements ?? []).flatMap((r, i) => {
     const dev = r.pullout?.kind === "development" ? r.pullout : undefined;
     if (!dev) {
@@ -253,8 +254,14 @@ function stageDocs(
       return [];
     }
     if (dev.length1 !== dev.length2) notes.push(`Reinforcement ${i + 1}: the format has one reduction length; ${dev.length1} m (end 1) is written.`);
+    if (r.application !== "passive") active.push(i + 1);
+    if ((r.direction ?? "axial") !== "axial") turned.push(i + 1);
+    if ((r.end1Capacity ?? 0) > 0 || (r.end2Capacity ?? 0) > 0) held.push(i + 1);
     return [{ Label: `Geotextile ${i + 1}`, Notes: null, Start: xz([r.x1, r.y1]), End: xz([r.x2, r.y2]), TensileStrength: r.tensileCapacity / (r.spacing ?? 1), ReductionArea: dev.length1 }];
   });
+  if (active.length > 0) notes.push(`Reinforcement ${active.join(", ")}: active here (the force is not divided by F); the format adds the force to the resisting moment, which divides it by F.`);
+  if (turned.length > 0) notes.push(`Reinforcement ${turned.join(", ")}: the direction of the force is not written; the format takes it along the element.`);
+  if (held.length > 0) notes.push(`Reinforcement ${held.join(", ")}: the capacity at the ends is not written.`);
   if ((def.piles ?? []).length > 0) notes.push(`${def.piles!.length} pile row(s) not written.`);
 
   return {
@@ -337,6 +344,9 @@ export function modelToStixDocuments(model: ModelEntry): { docs: Map<string, Jso
   if (opts.method !== "Bishop" && analysisType !== "Spencer") notes.push(`The method ${opts.method} is written as Bishop over a search grid (the format's Spencer analyzes given slip planes); check the method there.`);
   if (opts.method === "Bishop" && analysisType === "Spencer") notes.push("Bishop on a non-circular surface is written as Spencer.");
   if (analysisType === "BishopBruteForce") notes.push("The search grid and tangent lines are set from the model's extent; adjust them to the slope there.");
+  if (analysisType === "BishopBruteForce" && resolveOrientation(undefined, def.coordinates) !== resolveOrientation(def.orientation, def.coordinates)) {
+    notes.push(`The direction of sliding (to the ${def.orientation === "rtl" ? "left" : "right"}) is not written, and an import of the file into cSlope would take the other; set the search to the right slope there.`);
+  }
   if (def.analysisLimits) notes.push("The entry and exit ranges are not written (the format limits the search with zones).");
   if (opts.partialFactors) notes.push("The partial factors are not written; the calculation is deterministic with the given values.");
   if (opts.tensionCrackDepth || opts.tensionCrackAuto || opts.tensionCrackAngle) notes.push("The tension crack is not written.");

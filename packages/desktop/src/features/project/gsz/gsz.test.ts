@@ -392,6 +392,8 @@ describe(".gsz import", () => {
     expect(imp.definition.analysisLimits).toBeUndefined();
     expect(imp.options.searchMethod).toBeUndefined();
     expect(imp.notes.join(" ")).toMatch(/takes its slip surfaces from "Gone", which the file does not give as a stability analysis; cSlope's own search over the whole slope is used/);
+    // the direction is then not known either: left to the outline, not taken to be to the right
+    expect(imp.definition.orientation).toBeUndefined();
     // "another" analysis without a name is not taken to be the parent
     const other = gszToDefinition(withFromOther([{ id: 3, name: "Probability", input: "<Option>Other</Option>" }]), 3);
     expect(other.definition.analysisLimits).toBeUndefined();
@@ -1035,6 +1037,24 @@ describe(".gsz export", () => {
     const [imp] = await gszImports(modelToGsz(model).bytes, "A.gsz");
     expect(imp.definition.analysisLimits).toEqual(def.analysisLimits);
     expect(imp.definition.orientation ?? "ltr").toBe("ltr");
+    // also where the ground is higher at the right end
+    const fall = { ...def, orientation: "ltr" as const, analysisLimits: undefined, coordinates: [[0, 0], [0, 2], [6, 9], [12, 9], [20, 5], [30, 5], [30, 0]] as [number, number][] };
+    expect(modelFromDefinition({ ...fall, orientation: undefined }, { id: "m", name: "D" }).orientation).toBe("rtl");
+    const [dike] = await gszImports(modelToGsz(modelFromDefinition(fall, { id: "m", name: "D" })).bytes, "D.gsz");
+    expect(dike.definition.orientation).toBe("ltr");
+    // a circle that meets the ground at the height of its center ends there: x keeps increasing
+    const level = { ...def, analysisLimits: undefined, waterTable: undefined, udls: [], lineLoads: [], coordinates: [[0, 0], [0, 10], [10, 10], [20, 5], [30, 5], [30, 0]] as [number, number][], customSearchPlanes: [{ cx: 14, cy: 10, radius: 7 }], customPlanesOnly: true };
+    const [circle] = await gszImports(modelToGsz(modelFromDefinition(level, { id: "m", name: "C" })).bytes, "C.gsz");
+    const line = circle.definition.customSurfaces![0].points;
+    expect(line[0]).toEqual([7, 10]);
+    expect(line.every((p, i) => i === 0 || p[0] > line[i - 1][0])).toBe(true);
+    // a circle whose lowest point lies in the air before the toe keeps its part in the ground
+    const steep = { ...level, coordinates: [[0, 0], [0, 10], [10, 10], [12, 5], [30, 5], [30, 0]] as [number, number][], customSearchPlanes: [{ cx: 16, cy: 14, radius: 9 }] };
+    const [outside] = await gszImports(modelToGsz(modelFromDefinition(steep, { id: "m", name: "O" })).bytes, "O.gsz");
+    const part = outside.definition.customSurfaces![0].points;
+    expect(part.length).toBeGreaterThan(8);
+    expect(part[0][1]).toBeGreaterThanOrEqual(10);
+    expect(fos(outside.definition, { method: "Bishop" })).toBeCloseTo(fos(steep, { method: "Bishop" }), 2);
     // sliding to the left is written, and read back
     const rtl = modelFromDefinition({ ...def, orientation: "rtl", coordinates: def.coordinates.map(([x, y]) => [30 - x, y] as [number, number]).reverse(), analysisLimits: undefined }, { id: "m", name: "L" });
     expect(modelToGszXml(rtl).xml).toContain("<DirectionOfSlip>RightToLeft</DirectionOfSlip>");

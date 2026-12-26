@@ -245,6 +245,68 @@ describe(".stix import", () => {
     expect(stixToDefinition(reread(docs), 0, "x.stix").notes.join(" ")).toMatch(/pore pressures from a mesh/);
   });
 
+  it("reads a layer on the model's base under another as a layer of its own, not as a hole", () => {
+    const shell: SlopeDefinition = {
+      coordinates: [[0, 0], [30, 10], [40, 10], [70, 0]],
+      materials: [
+        { name: "Shell", model: { kind: "mohr-coulomb", unitWeight: 20, cohesion: 1, frictionAngle: 35 } },
+        { name: "Core", model: { kind: "mohr-coulomb", unitWeight: 19, cohesion: 10, frictionAngle: 25 } },
+      ],
+      materialBoundaries: [{ coordinates: [[20, 0], [32, 8], [38, 8], [50, 0]], materialName: "" }],
+      regionAssignments: [{ point: [35, 9], materialName: "Shell" }, { point: [35, 4], materialName: "Core" }],
+      customSearchPlanes: [{ cx: 55, cy: 25, radius: 25.2 }],
+      customPlanesOnly: true,
+    };
+    const { definition } = stixToDefinition(reread(docsOf(shell)), 0, "x.stix");
+    // the outline runs along the base, not over the core
+    expect(definition.coordinates.some(([x, y]) => (x === 32 || x === 38) && y === 8)).toBe(false);
+    expect(definition.regionAssignments).toHaveLength(2);
+    const core = definition.regionAssignments!.find((r) => r.materialName === "Core")!.point;
+    expect(core[0]).toBeGreaterThan(20);
+    expect(core[0]).toBeLessThan(50);
+    expect(core[1]).toBeLessThan(8);
+    expect(F(definition, { method: "Bishop" })).toBeCloseTo(F(shell, { method: "Bishop" }), 4);
+  });
+
+  it("slides the way the mass in the file's given circle turns", () => {
+    // both ends of the ground are at the same level: from the outline alone it would be to the right
+    for (const [cx, orientation] of [[26, "ltr"], [8, "rtl"]] as const) {
+      const d: SlopeDefinition = { ...dike, waterTable: undefined, orientation, customSearchPlanes: [{ cx, cy: 16, radius: 12 }] };
+      const { definition } = stixToDefinition(reread(docsOf(d)), 0, "x.stix");
+      expect(definition.orientation).toBe(orientation);
+      expect(F(definition, { method: "Bishop" })).toBeCloseTo(F(d, { method: "Bishop" }), 4);
+    }
+  });
+
+  it("names a direction of sliding that a search in the file would not follow", () => {
+    const note = (d: SlopeDefinition) => modelToStixDocuments(model(d)).notes.filter((n) => /direction of sliding/.test(n));
+    const search = { ...dike, customSearchPlanes: undefined, customPlanesOnly: undefined };
+    const own = modelFromDefinition(search, { id: "o", name: "O" }).orientation!;
+    expect(note({ ...search, orientation: own })).toEqual([]);
+    expect(note({ ...search, orientation: own === "ltr" ? "rtl" : "ltr" })).toHaveLength(1);
+    // a given circle carries it
+    expect(note({ ...dike, orientation: "rtl", customSearchPlanes: [{ cx: 8, cy: 16, radius: 12 }] })).toEqual([]);
+  });
+
+  it("reads geotextiles as passive, and names what of a reinforcement the format does not carry", () => {
+    const element = { x1: 16, y1: 7, x2: 32, y2: 5, tensileCapacity: 60, pullout: { kind: "development" as const, length1: 1, length2: 1 } };
+    const passive: SlopeDefinition = { ...dike, reinforcements: [{ ...element, application: "passive" }] };
+    const { docs, notes } = modelToStixDocuments(model(passive));
+    expect(notes.join(" ")).not.toMatch(/Reinforcement/);
+    const imp = stixToDefinition(reread(docs), 0, "x.stix");
+    expect(imp.definition.reinforcements).toMatchObject([{ application: "passive", tensileCapacity: 60 }]);
+    expect(imp.notes.join(" ")).toMatch(/1 geotextile\(s\) imported as passive/);
+    const f = F(passive, { method: "Bishop" });
+    expect(F(imp.definition, { method: "Bishop" })).toBeCloseTo(f, 4);
+    // the element does act, and differently when active
+    expect(f).toBeGreaterThan(F(dike, { method: "Bishop" }) + 0.01);
+    expect(Math.abs(F({ ...dike, reinforcements: [{ ...element, application: "active" }] }, { method: "Bishop" }) - f)).toBeGreaterThan(0.001);
+    const active = modelToStixDocuments(model({ ...dike, reinforcements: [{ ...element, direction: "tangent", end1Capacity: 10 }, element] })).notes.join(" ");
+    expect(active).toMatch(/Reinforcement 1, 2: active here/);
+    expect(active).toMatch(/Reinforcement 1: the direction of the force is not written/);
+    expect(active).toMatch(/Reinforcement 1: the capacity at the ends is not written/);
+  });
+
   it("takes the phreatic level from the top head line of the uppermost reference line when the file names none", () => {
     const docs = docsOf({
       ...dike,

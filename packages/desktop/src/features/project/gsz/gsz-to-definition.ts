@@ -762,6 +762,10 @@ export function gszToDefinition(file: GszFile, analysisId: number, fileName = "g
   else if (stab?.direction === "LeftToRight") orientation = "ltr";
   // not stated: the direction the file's own critical mass moved
   else if (best?.direction !== undefined) orientation = best.direction > 0 ? "ltr" : "rtl";
+  // no results either: the format leaves the direction out when it is to the
+  // right (all 27 analyses without it in 13 published files moved that way)
+  // (not where the analysis the settings come from cannot be found: its own do not say)
+  else if (stab && !slipFrom.note) orientation = "ltr";
 
   let analysisLimits: SlopeDefinition["analysisLimits"];
   let blockSearchObjects: SlopeDefinition["blockSearchObjects"];
