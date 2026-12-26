@@ -1340,7 +1340,7 @@
       "fos": 1.407958984375
      },
      {
-      "elements": 2157,
+      "elements": 2149,
       "fos": 1.4044390869140626
      }
     ]
@@ -1367,7 +1367,7 @@
      "method": "finite-element strength reduction",
      "source": "Cheng et al. (2007)",
      "analysis": "Strength reduction (FE)",
-     "computed": 1.3529
+     "computed": 1.3495
     }
    ],
    "results": [
@@ -1389,7 +1389,7 @@
     },
     {
      "method": "Strength reduction (FE)",
-     "computed": 1.3529,
+     "computed": 1.3495,
      "programs": null
     }
    ],
@@ -1405,8 +1405,8 @@
       "fos": 1.3562988281250001
      },
      {
-      "elements": 1643,
-      "fos": 1.3529080810546876
+      "elements": 1640,
+      "fos": 1.3495173339843751
      }
     ]
    }
@@ -5351,7 +5351,7 @@
      "upper": 1.27,
      "method": "limit analysis, lower and upper bound",
      "source": "Kim et al. (2002)",
-     "computed": 1.1767,
+     "computed": 1.1777,
      "analysis": "Strength reduction (FE)"
     }
    ],
@@ -5368,7 +5368,7 @@
     },
     {
      "method": "Strength reduction (FE)",
-     "computed": 1.1767,
+     "computed": 1.1777,
      "programs": null
     }
    ],
@@ -5378,11 +5378,11 @@
     "levels": [
      {
       "elements": 2024,
-      "fos": 1.1796875
+      "fos": 1.18359375
      },
      {
-      "elements": 2445,
-      "fos": 1.17673828125
+      "elements": 2453,
+      "fos": 1.17767578125
      }
     ]
    }
