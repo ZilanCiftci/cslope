@@ -1323,6 +1323,16 @@ pub fn build_fe_model(slope: &Slope, options: &FeModelOptions) -> Result<FeModel
         pile_warnings.extend(built.warnings);
     }
 
+    // An element whose midpoint is outside the model is not in `reinf`: say so
+    // (limit equilibrium counts it where a slip surface crosses it).
+    if !without_reinforcement {
+        for (i, r) in slope.reinforcements().iter().enumerate() {
+            if !reinf.contains(&i) && js::math::hypot(&[r.x2 - r.x1, r.y2 - r.y1]) > 0.0 {
+                bar_warnings.push(format!("Reinforcement {} has its midpoint outside the model and is not included in the finite element analysis.", i + 1));
+            }
+        }
+    }
+
     // Reinforcement bars along the element edges on each line.
     let bars = with_springs(
         build_bars(

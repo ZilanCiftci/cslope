@@ -1243,6 +1243,34 @@ fn cut(extra: Value) -> Value {
 }
 
 #[test]
+fn an_element_with_its_midpoint_outside_the_model_is_left_out_with_a_warning() {
+    // the model ends at x = 0 behind the cut's face at x = 10 to 15
+    let bar = |x2: f64| json!({ "x1": 12.5, "y1": 7.5, "x2": x2, "y2": 7.5, "tensileCapacity": 100, "application": "passive" });
+    let build = |bars: Value| {
+        build_fe_model(
+            &slope_of(cut(json!({ "reinforcements": bars }))),
+            &size(2.0),
+        )
+        .unwrap()
+    };
+    let warning = "Reinforcement 2 has its midpoint outside the model and is not included in the finite element analysis.";
+    // inside, and with the end outside but the midpoint inside: bars, no warning
+    let kept = build(json!([bar(1.0), bar(-12.0)]));
+    assert!(kept.bars.source.contains(&0) && kept.bars.source.contains(&1));
+    assert!(kept.warnings.is_empty(), "{:?}", kept.warnings);
+    // the midpoint outside (x = −0.25): no bars, and the warning
+    let left_out = build(json!([bar(1.0), bar(-13.0)]));
+    assert!(left_out.bars.source.contains(&0) && !left_out.bars.source.contains(&1));
+    assert_eq!(left_out.warnings, [warning]);
+    // wholly outside
+    let mut away = bar(-13.0);
+    away["x1"] = json!(-3.0);
+    assert_eq!(build(json!([bar(1.0), away])).warnings, [warning]);
+    // an element of no length has nothing to leave out
+    assert!(build(json!([bar(1.0), bar(12.5)])).warnings.is_empty());
+}
+
+#[test]
 fn a_model_without_ignored_inputs_gets_none_of_their_warnings() {
     // the ignoredInputWarnings part of "warns that rᵤ is not included"
     assert!(ignored_input_warnings(&slope_of(cut(json!({})))).is_empty());

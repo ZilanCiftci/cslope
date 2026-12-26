@@ -67,6 +67,10 @@ The rule looks at the element itself, not at its force direction: a geosynthetic
 
 An element with a bonded length at end 2 has a **Lock-off load (kN, FE)**: the prestress of its free length in the finite element analysis, per element. There the free length is joined to the soil only at its ends. Limit equilibrium does not use it: it takes an active element's force as its capacity.
 
+### Elements outside the model (finite elements)
+
+The finite element analysis leaves out an element whose midpoint is outside the model, for example an anchor drawn far past the model's side, and says so in a warning. Limit equilibrium counts the element wherever a slip surface crosses it. Extend the model, or end the element inside it, to have it in both.
+
 ## Piles and sheet piles
 
 A pile row or a sheet pile wall resists the sliding mass in shear where the slip surface crosses it. Click **+ Add pile row** or **+ Add sheet pile wall** under the table. A new pile is vertical and 10 m long, from the ground at the middle of the model.
