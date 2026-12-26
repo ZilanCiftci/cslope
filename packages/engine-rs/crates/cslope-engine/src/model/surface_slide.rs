@@ -84,7 +84,8 @@ fn segment_distance(ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64, dx: f6
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SurfaceSlide {
-    /// tan φ′ / tan β of the face.
+    /// tan φ′ / tan β of the face; with `dilation_angle`, the factor with
+    /// Davis B's strength.
     pub factor_of_safety: f64,
     /// The face: its ends on the ground surface.
     pub x1: f64,
@@ -99,6 +100,47 @@ pub struct SurfaceSlide {
     /// Whether partial factors apply, so the friction angle is a design value.
     #[serde(default)]
     pub design: bool,
+    /// The dilation angle ψ (degrees) when the factor is that of Davis B's
+    /// reduced strength (not in TypeScript).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dilation_angle: Option<f64>,
+}
+
+/// The infinite-slope factor with Davis B's reduced strength, for
+/// a = tan φ′/tan β and ψ in radians: the F at which tan φ′ over the divisor
+/// q_B(F, φ′, ψ) (`fem::srm::davis_b`) is tan β, q_B(F) = a. With p = tan φ′
+/// and s = tan ψ, q_B·F = √((F² + p²)(F² + s²)) − p·s, so
+/// F³ + (p² + s² − a²)·F − 2·a·p·s = 0; for ψ = 0, F = √(a² − p²), and for
+/// ψ = φ′, F = a. 0 when no reduction keeps the face stable (ψ = 0 and
+/// β ≥ 45°).
+fn davis_b_factor(a: f64, tan_phi: f64, psi: f64) -> f64 {
+    let p = tan_phi;
+    let s = js::math::min(js::math::tan(psi), p);
+    let b = p * p + s * s - a * a;
+    // Newton's method from a, where the cubic is a·(p − s)² ≥ 0: it is convex
+    // for F > 0, so the steps fall to the largest root.
+    let mut f = a;
+    for _ in 0..200 {
+        let slope = 3.0 * f * f + b;
+        if !(slope > 0.0) {
+            return 0.0;
+        }
+        let next = f - (f * (f * f + b) - 2.0 * a * p * s) / slope;
+        if !(next > 1e-9 * a) {
+            return 0.0;
+        }
+        if (next - f).abs() <= 1e-14 * a {
+            f = next;
+            break;
+        }
+        f = next;
+    }
+    // (ψ < 0: a root of the squared equation alone)
+    if a * f + p * s < 0.0 {
+        0.0
+    } else {
+        f
+    }
 }
 
 /// The face of the ground surface with the lowest infinite-slope factor, or
@@ -107,6 +149,26 @@ pub struct SurfaceSlide {
 /// towards +x (the canonical sliding direction) between the entry and exit
 /// limits, as the methods of slices search (TypeScript's default: false).
 pub fn frictional_surface_slide(slope: &Slope, sliding_only: bool) -> Result<Option<SurfaceSlide>> {
+    lowest_face(slope, sliding_only, None)
+}
+
+/// The same with Davis B's reduced strength, as the finite element limit
+/// analysis takes it: `dilation` gives a material's dilation angle ψ
+/// (degrees) by its name. The face with the lowest factor can be another one
+/// than without the reduction.
+pub fn frictional_surface_slide_davis_b(
+    slope: &Slope,
+    sliding_only: bool,
+    dilation: &dyn Fn(&str) -> f64,
+) -> Result<Option<SurfaceSlide>> {
+    lowest_face(slope, sliding_only, Some(dilation))
+}
+
+fn lowest_face(
+    slope: &Slope,
+    sliding_only: bool,
+    dilation: Option<&dyn Fn(&str) -> f64>,
+) -> Result<Option<SurfaceSlide>> {
     let Some(line) = slope.surface_line_xy() else {
         return Ok(None);
     };
@@ -199,7 +261,12 @@ pub fn frictional_surface_slide(slope: &Slope, sliding_only: bool) -> Result<Opt
             if yw.is_finite() && suction_angle(&m.model) > 0.0 {
                 continue;
             }
-            let f = (d.tan_phi * dx) / dy;
+            let psi = dilation.map(|of| of(&m.name));
+            let associated = (d.tan_phi * dx) / dy;
+            let f = match psi {
+                Some(psi) => davis_b_factor(associated, d.tan_phi, (psi * PI) / 180.0),
+                None => associated,
+            };
             if best.as_ref().is_none_or(|b| f < b.factor_of_safety) {
                 best = Some(SurfaceSlide {
                     factor_of_safety: f,
@@ -211,6 +278,7 @@ pub fn frictional_surface_slide(slope: &Slope, sliding_only: bool) -> Result<Opt
                     friction_angle: (js::math::atan(d.tan_phi) * 180.0) / PI,
                     inclination: (js::math::atan(dy / dx) * 180.0) / PI,
                     design: slope.partial_factors().is_some(),
+                    dilation_angle: psi,
                 });
             }
             break;
@@ -227,8 +295,16 @@ pub fn surface_slide_message(s: &SurfaceSlide, f: f64) -> String {
     let decimals = (3..=6)
         .find(|&d| js::num::to_fixed(s.factor_of_safety, d) != js::num::to_fixed(f, d))
         .unwrap_or(6);
+    let factor = js::num::to_fixed(s.factor_of_safety, decimals);
+    let factor = match s.dilation_angle {
+        Some(psi) => format!(
+            "F = {factor} with Davis B's reduced strength (dilation angle {}°)",
+            js::num::to_string(psi)
+        ),
+        None => format!("F = tan φ′/tan β = {factor}"),
+    };
     format!(
-        "The ground surface from ({}, {}) to ({}, {}) in {} (c′ = 0, {}φ′ = {}°) is inclined at {}°: a shallow slide parallel to it has F = tan φ′/tan β = {}, below {}. The analysis cannot represent so thin a slide; the slope face governs.",
+        "The ground surface from ({}, {}) to ({}, {}) in {} (c′ = 0, {}φ′ = {}°) is inclined at {}°: a shallow slide parallel to it has {}, below {}. The analysis cannot represent so thin a slide; the slope face governs.",
         fx(s.x1),
         fx(s.y1),
         fx(s.x2),
@@ -237,7 +313,7 @@ pub fn surface_slide_message(s: &SurfaceSlide, f: f64) -> String {
         if s.design { "design " } else { "" },
         js::num::to_fixed(s.friction_angle, 1),
         js::num::to_fixed(s.inclination, 1),
-        js::num::to_fixed(s.factor_of_safety, decimals),
+        factor,
         js::num::to_fixed(f, decimals),
     )
 }

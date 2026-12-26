@@ -38,6 +38,7 @@ All notable changes to cSlope. Versions follow [semantic versioning](https://sem
 - .gsz import: an end angle the block search of the file leaves out is read as 0° (the range starts at 1°); before, the other angle was taken for both, which could miss the critical surface.
 - .gsz import: an analysis that optimizes the critical surface of another analysis gets the non-circular optimization; before, the optimized surface was taken for a circle, with a factor of safety far from the file's.
 - .gsz import: the message says when the file takes the strength for the seismic load from an analysis without it, which is not imported.
+- Limit analysis bounds with Davis B's strength: the warning for a shallow slide along a cohesionless face takes the slide's factor with that strength and says so. Before, it took the higher factor without the reduction, and the warning could be missing. No factor of safety changes.
 
 ## [0.2.0] - 2026-12-20
 

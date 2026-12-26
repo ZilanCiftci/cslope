@@ -37,6 +37,8 @@ The size of the search is set in **Model › Analysis › Options**:
 
 More iterations give a more thorough search and take longer. For a final analysis, check that doubling the iterations no longer lowers the factor of safety noticeably.
 
+The same model gives the same result on every run. On a straight slope face in soil with c′ = 0, though, many circles of different sizes have the same factor of safety, and which of them the search refines depends on the last digits of the coordinates. There the factor of safety is reproducible to about 0.001: a model moved sideways, or drawn again, can differ by that much.
+
 ### How the first pass chooses its circles
 
 The search starts with a grid of trial circles. With the default 1000 iterations it takes 9 entry points and 11 exit points; with more iterations both numbers grow with the square root of the iterations (18 and 22 at 4000).

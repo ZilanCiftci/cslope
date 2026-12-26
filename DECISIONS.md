@@ -268,3 +268,11 @@ A slice of a circle stands on the straight chord between its two base points, th
 ### 2026-11: A slip surface may not leave through the model's side
 
 With "Both" directions and no search limits, a surface could exit through a vertical side of the model. `VERTICAL_SIDE_SLOPE` in `geometry_ops.rs` rejects it; the verification results did not move.
+
+### 2026-12-26: The shallow-slide warning of the Davis B bounds takes Davis B's strength (issue #296)
+
+The warning compares the infinite-slope factor of a cohesionless face with the upper bound. For the bounds with Davis B's strength the factor is now the F at which tan φ′/q_B(F, φ′, ψ) = tan β, not tan φ′/tan β (ψ = 0: √((tan φ′/tan β)² − tan² φ′), and 0 from β = 45° on), and the message names the strength. The face with the lowest factor is sought with that strength.
+
+### 2026-12-26: A search on a planar cohesionless face is reproducible to about 0.001 (issue #297)
+
+Similar circles have the same factor on such a face, so rounding ranks them and decides which are refined. The search stays as it is; the documentation states the precision, and a test holds the minimum of V005 and V052a to 0.002 when x moves by a few 1e-9 m. Turned down for now: a rule for ties in `choose_seeds` (it moves golden results).
