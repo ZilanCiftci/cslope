@@ -611,6 +611,10 @@ pub(crate) fn show_point(x: f64, y: f64) -> String {
 ///   than LOCAL_SURFACE_SHARE of the ground's length
 ///   (local_surface_message). Not beside "frictional-surface-slide" or
 ///   "shallow-cohesionless-surface", which say the same of their case.
+/// - "reinforcement-past-normal": a passive element crosses the critical
+///   surface more than PAST_NORMAL_WARNING_DEG past the normal to it, on the
+///   side the mass moves towards (past_normal_message): it is counted with
+///   its full force, and F may be too high.
 /// - "model-edge": the critical surface enters or exits at an end of the
 ///   ground surface, the model's edge (model_edge_message): a wider model
 ///   may have a lower factor.
@@ -751,6 +755,9 @@ pub fn analysis_warnings(
         return Ok(warnings);
     };
     let fos = crit.fos.expect("the critical plane has a factor");
+    if let Some(m) = past_normal_message(crit_slices) {
+        warnings.push(warn(AnalysisWarningCode::ReinforcementPastNormal, m));
+    }
 
     // (solved on a copy: see the documentation above)
     let mut solved_copy: Option<Vec<Slice>> = None;
@@ -845,6 +852,55 @@ pub fn analysis_warnings(
         warnings.push(warn(AnalysisWarningCode::LocalSurface, m));
     }
     Ok(warnings)
+}
+
+/// Angle (degrees) past the normal to the slip surface beyond which a passive
+/// element is unlikely to be in tension: the upper end of what Clouterre
+/// (1991, §2.2.3) finds for nails, 10–20°.
+pub const PAST_NORMAL_WARNING_DEG: f64 = 20.0;
+
+/// The passive elements (not piles) that the movement along a surface pushes
+/// more than PAST_NORMAL_WARNING_DEG past the normal, with the largest angle
+/// of each.
+fn past_normal_message(slices: &[Slice]) -> Option<String> {
+    let mut found: Vec<(usize, f64)> = Vec::new();
+    for s in slices {
+        let (bx, by) = (s.x_right - s.x_left, s.y1_bottom - s.y0_bottom);
+        let length = js::math::hypot(&[bx, by]);
+        for f in s.reinforcement_forces.iter().flatten() {
+            if !f.passive || f.pile == Some(true) || !(f.force > 0.0) || !(length > 0.0) {
+                continue;
+            }
+            // on the pushed side the force acts along the element
+            let along = (f.fx * bx + f.fy * by) / (f.force * length);
+            let degrees = js::math::asin(along.clamp(-1.0, 1.0)).to_degrees();
+            if degrees <= PAST_NORMAL_WARNING_DEG {
+                continue;
+            }
+            match found.iter_mut().find(|(k, _)| *k == f.index) {
+                Some((_, d)) => *d = js::math::max(*d, degrees),
+                None => found.push((f.index, degrees)),
+            }
+        }
+    }
+    found.sort_by_key(|&(k, _)| k);
+    let list: Vec<String> = found
+        .iter()
+        .map(|(k, d)| format!("{} ({d:.1}°)", k + 1))
+        .collect();
+    let (last, first) = list.split_last()?;
+    let (names, verb, them) = if first.is_empty() {
+        (format!("Reinforcement {last} is"), "it", "it")
+    } else {
+        (
+            format!("Reinforcements {} and {last} are", first.join(", ")),
+            "they",
+            "them",
+        )
+    };
+    Some(format!(
+        "{names} more than {PAST_NORMAL_WARNING_DEG}° past the normal to the critical slip surface: the movement pushes on {them} there, and {verb} may carry little or no tension. The full force is counted, so F may be too high. Compare with F without {them}."
+    ))
 }
 
 /// The depth a critical surface's base must on average stay within to count

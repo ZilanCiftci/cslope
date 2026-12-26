@@ -86,11 +86,11 @@ fn plain_newton(m: &FeModel, s: &GaussStrength, unsymmetric: bool) -> (Vec<f64>,
         } else {
             m.k.solve(&mut du);
         }
-        // the first of ten halved steps with the sufficient decrease, else
+        // the first of twenty halved steps with the sufficient decrease, else
         // the one with the lowest residual
         let mut best = (rn, 0.0);
         let mut alpha = 1.0;
-        for _ in 0..10 {
+        for _ in 0..20 {
             let at: Vec<f64> = u.iter().zip(&du).map(|(u, d)| u + alpha * d).collect();
             let rt = residual(m, s, &at, &mut r, None);
             if rt < best.0 {
@@ -142,4 +142,58 @@ fn the_tangent_is_formed_again_after_a_shortened_step() {
         }
         assert!(shorter > 0, "{rule:?}: every step was the full one");
     }
+}
+
+#[test]
+fn an_iteration_accepted_at_rest_returns_the_state_it_rests_at() {
+    // Tolerances around the rounding level: the iteration comes to rest
+    // above some of them, within ten times (REST_FACTOR).
+    let m = model();
+    let n = 12 * m.element_count;
+    let mut at_rest = 0;
+    for f in [1.0, 1.1, 1.2] {
+        let s = reduce(&m, f, FlowRule::DavisB, 1.0).strength;
+        let mut tolerance = 2e-12;
+        for _ in 0..12 {
+            tolerance /= 2.0;
+            let mut state = empty_state(&m);
+            let mut newton = NewtonState {
+                u: &mut state.u,
+                ep: &mut state.evp,
+                stress: &mut state.stress,
+                bar_ep: &mut state.bar_ep,
+                f,
+            };
+            let options = NewtonOptions {
+                tolerance: Some(tolerance),
+                ..Default::default()
+            };
+            let r = newton_at_f(&m, m.element_equations(), &s, &mut newton, &options).unwrap();
+            if !r.converged {
+                continue;
+            }
+            let (mut fint, mut stress, mut ep) =
+                (vec![0.0; m.eq_count], vec![0.0; n], vec![0.0; n]);
+            evaluate(
+                &m,
+                m.element_equations(),
+                &state.u,
+                &vec![0.0; n],
+                &s,
+                false,
+                &mut fint,
+                &mut stress,
+                &mut ep,
+                None,
+            )
+            .unwrap();
+            let out: Vec<f64> = m.f.iter().zip(&fint).map(|(f, i)| f - i).collect();
+            let rest = norm2(&out) / (tolerance * m.load_norm);
+            assert!(rest <= 10.0, "F = {f}, {tolerance:e}: {rest}");
+            assert!(state.stress == stress, "F = {f}, {tolerance:e}: stresses");
+            assert!(state.evp == ep, "F = {f}, {tolerance:e}: plastic strains");
+            at_rest += usize::from(rest > 1.0);
+        }
+    }
+    assert!(at_rest > 0, "no iteration was accepted at rest");
 }

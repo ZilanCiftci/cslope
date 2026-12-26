@@ -66,6 +66,11 @@
           "type": "string"
         },
         {
+          "const": "reinforcement-past-normal",
+          "description": "Not in TypeScript: a passive element far past the normal to the\ncritical surface.",
+          "type": "string"
+        },
+        {
           "const": "option-clamped",
           "description": "Not in TypeScript: an option the engine held to its range.",
           "type": "string"

@@ -14,9 +14,12 @@ use cslope_engine::api::ctx::RunCtx;
 use cslope_engine::api::run_analysis::run_analysis;
 use cslope_engine::model::canonical::to_canonical_slope_definition;
 use cslope_engine::model::reinforcement::apply_reinforcement;
+use cslope_engine::model::result_warnings::analysis_warnings;
 use cslope_engine::model::slices::{get_slices, SliceScratch};
 use cslope_engine::model::slope::{AnalysisOptionsPatch, Slope};
-use cslope_engine::types::{Pile, Reinforcement, ReinforcementForce, SlopeDefinition};
+use cslope_engine::types::{
+    AnalysisWarningCode, Pile, Reinforcement, ReinforcementForce, SlopeDefinition,
+};
 use model_core_support::{close, layered, material, mc, su};
 use serde_json::{json, Value};
 use solvers_support::run_verification;
@@ -344,13 +347,15 @@ fn axial_tangent_and_bisector_directions_on_the_slices() {
 }
 
 #[test]
-fn a_passive_element_the_movement_would_push_misses_the_surface_or_has_no_length_carries_nothing() {
+fn a_passive_element_the_movement_would_push_carries_its_force_one_that_misses_carries_nothing() {
     let passive = |v: Value| with(&v, json!({ "application": "passive" }));
-    // Pointing down-slope out of the mass: compressed by the movement.
-    assert!(forces_for(passive(
-        json!({ "x1": 20, "y1": 3.33, "x2": 34, "y2": -6, "tensileCapacity": 100 })
-    ))
-    .is_empty());
+    // Pointing down-slope out of the mass: no angle limit (2026-12-26).
+    let f = forces_for(passive(
+        json!({ "x1": 20, "y1": 3.33, "x2": 34, "y2": -6, "tensileCapacity": 100 }),
+    ));
+    assert_eq!(f.len(), 1);
+    close(f[0].force, 100.0, 12);
+    close(f[0].fy / f[0].fx, -9.33 / 14.0, 9);
     assert!(forces_for(passive(
         json!({ "x1": 35, "y1": -1, "x2": 38, "y2": -3, "tensileCapacity": 100 })
     ))
@@ -383,7 +388,7 @@ fn an_active_element_the_movement_would_push_carries_its_force_one_that_misses_c
 }
 
 #[test]
-fn an_element_within_2_degrees_of_the_normal_to_the_base_carries_its_force() {
+fn an_element_carries_its_force_whatever_its_angle_to_the_base() {
     // the circle's lowest point is (22, −0.5), its base level there
     let at = |deg: f64, application: &str| {
         let t = deg * std::f64::consts::PI / 180.0;
@@ -396,8 +401,7 @@ fn an_element_within_2_degrees_of_the_normal_to_the_base_carries_its_force() {
     };
     assert_eq!(at(0.0, "passive").len(), 1);
     // (the slice base there is within about 1° of level)
-    assert!(at(6.0, "passive").is_empty());
-    // Active: carried at both (issue #143).
+    assert_eq!(at(6.0, "passive").len(), 1);
     assert_eq!(at(0.0, "active").len(), 1);
     assert_eq!(at(6.0, "active").len(), 1);
 }
@@ -707,20 +711,51 @@ fn an_active_anchor_past_the_normal_gives_hoeks_plane_failure_solution() {
             }
         }
     }
-    // The passive anchor is dropped beyond 2° past the normal (unchanged).
-    let plain = fos(block(json!([])), "Janbu", json!({}));
-    close(
-        fos(
-            block(json!([anchor_past_normal(
-                3.0,
-                json!({ "application": "passive" })
-            )])),
-            "Janbu",
-            json!({}),
-        ),
-        plain,
-        9,
+}
+
+#[test]
+fn a_passive_anchor_past_the_normal_gives_the_plane_failure_with_its_force_divided_by_f() {
+    // As above with T/F: F W sin ψ + T sin δ = cL + (W cos ψ + T cos δ / F) tan φ,
+    // a quadratic in F. No angle limit (2026-12-26).
+    let t = 100.0;
+    let warned = |deg: f64| {
+        let d = block(json!([anchor_past_normal(
+            deg,
+            json!({ "application": "passive" })
+        )]));
+        let (_, slope) = run_verification(d, "Janbu", json!({}));
+        analysis_warnings(&slope, None)
+            .unwrap()
+            .into_iter()
+            .find(|w| w.code == AnalysisWarningCode::ReinforcementPastNormal)
+            .map(|w| w.message)
+    };
+    for deg in [1.0, 3.0, 10.0, 19.0, 21.0, 30.0] {
+        let d = f64::to_radians(deg);
+        let (a, b) = (
+            W * psi().sin(),
+            t * d.sin() - cl() - W * psi().cos() * tan30(),
+        );
+        let c = -t * d.cos() * tan30();
+        let exact = (-b + (b * b - 4.0 * a * c).sqrt()) / (2.0 * a);
+        for (m, o, digits) in methods() {
+            let e = anchor_past_normal(deg, json!({ "application": "passive" }));
+            close(fos(block(json!([e])), m, o.clone()), exact, digits);
+        }
+        assert_eq!(warned(deg).is_some(), deg > 20.0, "{deg}°");
+    }
+    let message = warned(30.0).unwrap();
+    assert!(
+        message.starts_with("Reinforcement 1 (30.0°) is more than 20° past the normal"),
+        "{message}"
     );
+    // an active anchor is a known force: no warning
+    let d = block(json!([anchor_past_normal(30.0, json!({}))]));
+    let (_, slope) = run_verification(d, "Janbu", json!({}));
+    assert!(analysis_warnings(&slope, None)
+        .unwrap()
+        .iter()
+        .all(|w| w.code != AnalysisWarningCode::ReinforcementPastNormal));
 }
 
 /// The circles of the wall model: centre (34, cy), 0.3 m below the toe
@@ -810,7 +845,7 @@ fn angle_past_normal(cy: f64, ([px, py], [ux, uy]): Line) -> (f64, usize) {
 }
 
 #[test]
-fn f_is_continuous_across_the_old_2_degree_threshold_for_an_active_anchor() {
+fn f_is_continuous_across_the_old_2_degree_threshold() {
     // Issue #143: an anchor through the steep part of a circle behind the
     // wall, 1.9° past the normal to the base it crosses (on the pushed
     // side), and a neighbouring circle (its centre 0.1–0.3 m lower) on which
@@ -861,13 +896,16 @@ fn f_is_continuous_across_the_old_2_degree_threshold_for_an_active_anchor() {
         "active {a1} {a2}, bare {b1} {b2}"
     );
     assert!(a2 > 1.05 * b2, "active {a2} bare {b2}");
-    // The passive anchor (unchanged): counted within 2°, not beyond.
+    // The passive anchor too, since 2026-12-26.
     let (p1, p2) = (
         wall_fos(c1, Some((line, "passive"))),
         wall_fos(c2, Some((line, "passive"))),
     );
-    close(p2, b2, 9);
-    assert!(p1 > 1.01 * b1, "passive {p1} bare {b1}");
+    assert!(
+        (p1 - p2).abs() < (b1 - b2).abs() + 0.005 * p1,
+        "passive {p1} {p2}, bare {b1} {b2}"
+    );
+    assert!(p2 > 1.01 * b2, "passive {p2} bare {b2}");
 }
 
 #[test]
