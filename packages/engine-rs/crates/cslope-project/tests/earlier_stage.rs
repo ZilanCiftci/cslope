@@ -71,7 +71,7 @@ fn a_stage_material_that_is_left_out_is_named() {
         "{notes:?}"
     );
 
-    let mut alone = raw.clone();
+    let mut alone = raw;
     alone["earlierStage"]["materials"]
         .as_array_mut()
         .unwrap()

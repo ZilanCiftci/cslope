@@ -139,7 +139,7 @@ pub fn clamped_options(slope: &Slope) -> Vec<String> {
         out.push(format!(
             "The minimum entry–exit distance {} m is longer than 0.9 × the length of the ground: the analysis ran with {} m.",
             num(asked),
-            num((used * 1000.0).round() / 1000.0)
+            num(crate::js::math::round(used * 1000.0) / 1000.0)
         ));
     }
     out
@@ -158,7 +158,7 @@ pub fn material_model_notes(model: &MaterialModel) -> Vec<String> {
     let mut out = Vec::new();
     match model {
         MaterialModel::AnisotropicFunction(m) => {
-            modifier_notes(&m.modifier_function, "Modifier function", &mut out)
+            modifier_notes(&m.modifier_function, "Modifier function", &mut out);
         }
         MaterialModel::SpatialMohrCoulomb(m) => {
             for (i, p) in m.data_points.iter().enumerate() {
