@@ -62,7 +62,9 @@ use crate::fem::adapt::{dorfler_mark, refined_size_field};
 use crate::fem::conic::ConicStatus;
 use crate::fem::limit_common::{InsertionMap, StrengthRule};
 use crate::fem::lower_bound::{bound_solve, lower_bound, lower_bound_problem, LowerBoundOptions};
-use crate::fem::model::{build_fe_model, ignored_input_warnings, PorePressureSource, SizeField};
+use crate::fem::model::{
+    build_fe_model, dilation_angle_of, ignored_input_warnings, PorePressureSource, SizeField,
+};
 use crate::fem::upper_bound::{upper_bound, upper_bound_problem};
 use crate::js;
 use crate::model::slope::Slope;
@@ -403,12 +405,7 @@ pub fn adaptive_bounds(
     } else if options.bounds.strength_rule == Some(StrengthRule::DavisB) {
         // with the strength of the bounds it is compared with
         let parameters = options.bounds.model.material_parameters.as_ref();
-        frictional_surface_slide_davis_b(slope, false, &|name| {
-            parameters
-                .and_then(|p| p.get(name).or_else(|| p.get("*")))
-                .and_then(|p| p.dilation_angle)
-                .unwrap_or(0.0)
-        })?
+        frictional_surface_slide_davis_b(slope, false, &|name| dilation_angle_of(parameters, name))?
     } else {
         frictional_surface_slide(slope, false)?
     };

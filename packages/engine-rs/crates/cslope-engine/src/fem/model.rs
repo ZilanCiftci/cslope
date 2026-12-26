@@ -105,6 +105,18 @@ pub struct FeMaterialParameters {
     pub van_genuchten_n: Option<f64>,
 }
 
+/// The dilation angle ψ (°) of a soil by its name, as `build_fe_model` takes
+/// it: its own, else that of "*", else 0.
+pub(crate) fn dilation_angle_of(
+    parameters: Option<&BTreeMap<String, FeMaterialParameters>>,
+    name: &str,
+) -> f64 {
+    parameters
+        .and_then(|p| p.get(name).or_else(|| p.get("*")))
+        .and_then(|p| p.dilation_angle)
+        .unwrap_or(0.0)
+}
+
 /// Pore pressures of the finite element model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
