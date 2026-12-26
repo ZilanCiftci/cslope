@@ -126,11 +126,44 @@ The script compares the regenerated verification table with the committed one an
 | 2026-12-25 | Non-finite coordinates and prestress refused where a definition enters the engine | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.949 → 0.949 | 1.529 → 1.529 | not run; the engine's tests against the golden results passed (52 s) |
 | 2026-12-26 | Input values that cannot be meant are refused or named: finite element settings, Monte Carlo ranges, a negative minimum entry–exit distance, waternets, drawdown and earlier stages | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.949 → 0.949 | 1.529 → 1.529 | 444 s (4 workers, load 1.5 at start) |
 | 2026-12-26 | Limit analysis bounds: looser solver tolerances (stricter beside a very strong layer) and a search with the slope of the load factor | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.949 → 0.949 | 1.529 → 1.529 | 381 s (4 workers, load 1.4 at start) |
+| 2026-12-26 | Reinforcement crossed twice carries at most the pullout inside the sliding mass; limits for input that cannot be meant; Davis B's strength in the shallow-slide warning of the bounds | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.949 → 0.949 | 1.529 → 1.529 | 396 s (4 workers, load 2.1 at start) |
 <!-- summary-end -->
 
 ## Entries
 
 <!-- entries -->
+
+### 2026-12-26: Reinforcement crossed twice carries at most the pullout inside the sliding mass; limits for input that cannot be meant; Davis B's strength in the shallow-slide warning of the bounds
+
+Compared with 723401f. Errors are relative to the reference, in percent. Verification run time: 396 s (4 workers, load 2.1 at start).
+
+**Against other programs (midpoint of their range):** 0 moved (0 closer to the reference, 0 further).
+
+| Result | Reference | Before | After | Error before | Error after |
+|---|---|---|---|---|---|
+| **Mean error (n = 301)** | | | | -0.199 % | -0.199 % |
+| **Mean absolute error** | | | | 0.315 % | 0.315 % |
+| **RMS error** | | | | 0.454 % | 0.454 % |
+| **Largest error** | | | | 2.009 % | 2.009 % |
+
+**Against the papers:** 0 moved (0 closer to the reference, 0 further).
+
+| Result | Reference | Before | After | Error before | Error after |
+|---|---|---|---|---|---|
+| **Mean error (n = 125)** | | | | -0.115 % | -0.115 % |
+| **Mean absolute error** | | | | 0.949 % | 0.949 % |
+| **RMS error** | | | | 1.529 % | 1.529 % |
+| **Largest error** | | | | 6.591 % | 6.591 % |
+
+**Finite elements against their references (FE, finite differences, limit analysis, theory):** 0 moved (0 closer to the reference, 0 further).
+
+| Result | Reference | Before | After | Error before | Error after |
+|---|---|---|---|---|---|
+| **Mean error (n = 34)** | | | | -0.273 % | -0.273 % |
+| **Mean absolute error** | | | | 2.016 % | 2.016 % |
+| **RMS error** | | | | 2.734 % | 2.734 % |
+| **Largest error** | | | | 6.325 % | 6.325 % |
+
 
 ### 2026-12-26: Limit analysis bounds: looser solver tolerances (stricter beside a very strong layer) and a search with the slope of the load factor
 
