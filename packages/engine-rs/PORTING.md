@@ -1038,8 +1038,8 @@ porters. Each names where it lives.
   failed tangent factorisation is caught as in TypeScript (the elastic
   stiffness takes the step).
 - **Newton's line search** takes up to 20 steps, to 2⁻¹⁹ (TypeScript 10),
-  and an iteration about to be given up within ten times the tolerance has
-  converged (`REST_FACTOR`; not in TypeScript, decided 2026-12-26, #287).
+  and an iteration that stagnates or finds no lower residual within ten
+  times the tolerance has converged (`REST_FACTOR`; not in TypeScript, decided 2026-12-26, #287).
 - **Newton's line search** forms the tangent at the full step only and,
   after a shorter step, once more at the step taken; TypeScript formed it at
   every trial step. The numbers are the same.

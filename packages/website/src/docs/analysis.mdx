@@ -114,7 +114,7 @@ Davis B and associated flow are always solved by Newton's method. For non-associ
 - **Increment** (default): the displacement change of an iteration is below 10⁻⁴ of the displacement (Griffiths & Lane).
 - **Equilibrium**: in addition, the stresses returned to the yield surface must balance the load to 0.1 % (the unbalanced-force test of other programs). The iteration is then Anderson-accelerated, so that trials near failure converge instead of running out of iterations. It comes closer to other programs at high friction angles (on Pruska's slopes −3.4 % against −4.7 %) and takes about 1.5 times the run time.
 
-Newton's method always tests equilibrium (a residual of 10⁻⁶).
+Newton's method always tests equilibrium (a residual of 10⁻⁶ of the load; an iteration that comes to rest within 10⁻⁵ counts too).
 
 ### Mesh and stiffness
 
