@@ -451,6 +451,10 @@ fn limit_between_crossings(env: &ReinforcementEnvelope, s: f64, free: &[f64]) ->
     })
 }
 
+/// An end of an element within this distance (m) of the slip surface lies
+/// on it: a head drawn at the toe of a slope, with a surface through the toe.
+const ON_SURFACE: f64 = 0.01;
+
 /// A crossing of a line with a slice base.
 struct Crossing {
     /// Index of the slice.
@@ -543,7 +547,7 @@ fn add_force(s: &mut Slice, force: ReinforcementForce, cx: f64, cy: f64, at: Opt
 /// element in stable ground. A passive element that the movement would
 /// push (compress) more than 2° past the normal to the base carries
 /// nothing there, and at its other crossings no more than the pullout
-/// between them; an active element always carries its force (the rules and
+/// between them (when it goes on in stable ground beyond the first); an active element always carries its force (the rules and
 /// their sources are in the loop). (cx, cy) is the centre / axis point for
 /// moments, the solvers' convention: driving moment of a force
 /// (Fx, Fdown) at (x, y) is Fdown·(cx − x) + Fx·(cy − y).
@@ -566,6 +570,9 @@ pub fn apply_reinforcement(
         &[]
     };
     let near_normal = near_normal();
+    // Where the slip surface leaves the ground (the mass moves towards +x).
+    let last = &slices[slices.len() - 1];
+    let exit = [last.x_right, last.y1_bottom];
     for (k, r) in elements.iter().enumerate() {
         let env = &envelopes[k];
         if !(env.length > 0.0) {
@@ -590,10 +597,25 @@ pub fn apply_reinforcement(
             let (dx, dy) = stable(c);
             passive && dx * c.tx + dy * c.ty >= near_normal
         };
+        // Of those, the ones beyond which the element goes on in stable
+        // ground. An end on the slip surface has nothing beyond it, and where
+        // the surface leaves the ground the element is out of the soil: the
+        // capacity of that end (a plate) then holds the sliding mass, as it
+        // does for a surface that passes just outside it.
+        let goes_on = |c: &Crossing| {
+            let s = c.t * env.length;
+            let (dx, dy) = stable(c);
+            let beyond = if dx * ax + dy * ay > 0.0 {
+                env.length - s
+            } else {
+                s
+            };
+            beyond > ON_SURFACE && js::math::hypot(&[c.px - exit[0], c.py - exit[1]]) > ON_SURFACE
+        };
         let free: Vec<f64> = if found.len() > 1 {
             found
                 .iter()
-                .filter(|c| pushed(c))
+                .filter(|c| pushed(c) && goes_on(c))
                 .map(|c| c.t * env.length)
                 .collect()
         } else {

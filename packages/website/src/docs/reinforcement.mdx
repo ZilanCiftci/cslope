@@ -43,7 +43,7 @@ cSlope applies the force where the element crosses the base of the slip surface.
 
 #### An element crossed more than once
 
-A sheet or bar can pass through the sliding mass and out on the far side, for example a sheet under an embankment that continues under a berm. The slip surface then crosses it twice. For a **passive** element the movement pushes on it at one of the crossings, where it carries nothing (see [Direction of movement](#direction-of-movement)). At the other crossing it carries at most the pullout resistance between the two, that is, inside the sliding mass, besides the limits above; resistance and end capacities in the stable ground beyond the first crossing do not count. With pullout **None** the limit is T. An **active** element carries its force at both crossings, in opposite directions.
+A sheet or bar can pass through the sliding mass and out on the far side, for example a sheet under an embankment that continues under a berm. The slip surface then crosses it twice. For a **passive** element the movement usually pushes on it at one of the crossings, where it carries nothing (see [Direction of movement](#direction-of-movement)). At the other crossing it carries at most the pullout resistance between the two, that is, inside the sliding mass, besides the limits above; resistance and end capacities in the stable ground beyond the first crossing do not count. With pullout **None**, or with both development lengths 0, the limit is T; with a length of 0 only at the end beyond the first crossing, the other length gives the resistance. An element with its end on the slip surface (within 1 cm), for example a head at the toe of the slope, has no stable ground beyond that end, so the capacity of the end counts as usual. An element that is pulled at both crossings carries its force at both, and so does an **active** element (in opposite directions when the force acts along the element).
 
 #### The plate and the face
 
@@ -58,7 +58,7 @@ The finite element analysis has no plate and no facing. The head is one point of
 | Pullout **None** (ends fully anchored), bare soil | 1.059 | 0.896 | 18 % |
 | Plate 50 kN, a strong facing in the model | 0.995 | 0.985 | 1 % |
 
-For nails or anchors without a facing, enter only the plate force that the soil at the head can carry, or 0. To compare with finite elements where there is a facing, model the facing as a strong material along the face. The difference depends on the model: the plate counts only where the critical surface crosses the element so close to the head that the plate and the bond in front of the crossing give less than T and less than the bond behind it.
+For nails or anchors without a facing, enter only the plate force that the soil at the head can carry, or 0. To compare with finite elements where there is a facing, model the facing as a strong material along the face. The difference depends on the model: the plate counts only where the critical surface crosses the element so close to the head that the bond in front of the crossing alone gives less than T and less than the resistance behind it.
 
 ### Force direction
 

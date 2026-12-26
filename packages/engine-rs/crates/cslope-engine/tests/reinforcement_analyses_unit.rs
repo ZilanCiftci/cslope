@@ -556,6 +556,48 @@ fn an_element_crossed_twice_keeps_the_other_limits() {
 }
 
 #[test]
+fn an_element_that_starts_on_the_slip_surface_keeps_its_end_capacity() {
+    // A sheet with a plate at the toe, and circles through the toe: nothing
+    // lies beyond that crossing, whichever side of it the head is drawn or
+    // rounding puts it.
+    let of = |cx: f64, cy: f64, x1: f64, end: f64| {
+        let bar = sheet(json!({
+            "x1": x1, "y1": 0, "y2": 0, "tensileCapacity": 100, "end1Capacity": end,
+            "pullout": { "kind": "bond", "strength": 3 },
+        }));
+        let circle =
+            json!({ "customSearchPlanes": [{ "cx": cx, "cy": cy, "radius": cx.hypot(cy) }] });
+        f_and_forces(clay_slope(json!([bar]), circle), "Bishop")
+    };
+    for i in 0..12 {
+        let (cx, cy) = (2.0 + 0.13 * f64::from(i), 8.0 + 0.31 * f64::from(i));
+        // the plate and the bond in the mass, or the bond behind it
+        let force = |end: f64| (end + 3.0 * 2.0 * cx).min(3.0 * (20.0 - 2.0 * cx));
+        for end in [60.0, 10.0] {
+            let (f0, _) = of(cx, cy, 0.001, end);
+            for x1 in [0.001, 1e-9, 0.0, -1e-9, -0.001] {
+                let (f, forces) = of(cx, cy, x1, end);
+                let what = format!("circle ({cx}, {cy}), x1 {x1}, plate {end}: {forces:?}");
+                assert_eq!(forces.len(), 1, "{what}");
+                assert!((forces[0][2] - force(end)).abs() < 0.02, "{what}");
+                assert!((f / f0 - 1.0).abs() < 1e-3, "{what}: F {f}, not {f0}");
+            }
+            // a head that stands out in front of the toe is out of the soil too
+            let (_, forces) = of(cx, cy, -0.2, end);
+            assert!((forces[0][2] - force(end)).abs() < 0.7, "{forces:?}");
+        }
+    }
+    // from the other end, the head at the toe is end 2
+    let bar = sheet(json!({
+        "x1": 20, "y1": 0, "x2": 0, "y2": 0, "tensileCapacity": 100, "end2Capacity": 60,
+        "pullout": { "kind": "bond", "strength": 3 },
+    }));
+    let circle = json!({ "customSearchPlanes": [{ "cx": 2, "cy": 8, "radius": 68f64.sqrt() }] });
+    let (_, forces) = f_and_forces(clay_slope(json!([bar]), circle), "Bishop");
+    assert!((forces[0][2] - 48.0).abs() < 0.02, "{forces:?}");
+}
+
+#[test]
 fn interface_friction_between_the_crossings_is_that_of_the_soil_in_the_mass() {
     // adhesion alone: r = 2·2.5 kPa, as a bond of 5 kN/m
     let r = json!({ "kind": "interface", "adhesion": 2.5, "frictionAngle": 0 });
