@@ -46,22 +46,36 @@
     },
     "AnalysisWarningCode": {
       "description": "Kind of a result warning (see analysisWarnings).",
-      "enum": [
-        "dangling-boundary",
-        "negative-effective-normal",
-        "low-m-alpha",
-        "bishop-non-circular",
-        "frictional-surface-slide",
-        "shallow-cohesionless-surface",
-        "steep-entry-no-equilibrium",
-        "steep-entry-tension",
-        "search-edge",
-        "model-edge",
-        "local-surface",
-        "outline-crosses-itself",
-        "lower-bishop-factor"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "dangling-boundary",
+            "negative-effective-normal",
+            "low-m-alpha",
+            "bishop-non-circular",
+            "frictional-surface-slide",
+            "shallow-cohesionless-surface",
+            "steep-entry-no-equilibrium",
+            "steep-entry-tension",
+            "search-edge",
+            "model-edge",
+            "local-surface",
+            "outline-crosses-itself",
+            "lower-bishop-factor"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "option-clamped",
+          "description": "Not in TypeScript: an option the engine held to its range.",
+          "type": "string"
+        },
+        {
+          "const": "unusual-input",
+          "description": "Not in TypeScript: a value that is hardly meant (model/input_limits.rs).",
+          "type": "string"
+        }
+      ]
     },
     "Crack": {
       "additionalProperties": false,

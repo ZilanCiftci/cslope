@@ -707,6 +707,10 @@ pub enum AnalysisWarningCode {
     LocalSurface,
     OutlineCrossesItself,
     LowerBishopFactor,
+    /// Not in TypeScript: an option the engine held to its range.
+    OptionClamped,
+    /// Not in TypeScript: a value that is hardly meant (model/input_limits.rs).
+    UnusualInput,
 }
 
 /// Something about the input or the critical surface that the factor of

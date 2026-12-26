@@ -1,0 +1,166 @@
+//! Input that is hardly meant and options the engine changes
+//! (model/input_limits.rs, decided 2026-12-26): a warning in `validate` and
+//! in the result where an old project file may hold the value, else a
+//! refusal; the values the app writes give neither.
+#![allow(clippy::disallowed_methods)]
+
+use cslope_engine::api::ctx::RunCtx;
+use cslope_engine::api::run_analysis::run_analysis;
+use cslope_engine::model::build_slope::build_slope;
+use cslope_engine::model::input_limits::clamped_options;
+use cslope_engine::model::reliability::analyse_reliability;
+use cslope_engine::types::validate_definition::{validate, Severity};
+use cslope_engine::types::{AnalysisResult, AnalysisWarningCode, SlopeDefinition};
+use serde_json::{json, Value};
+
+fn simple() -> Value {
+    json!({
+        "coordinates": [[0.0, 0.0], [0.0, 15.0], [15.0, 15.0], [35.0, 5.0], [50.0, 5.0], [50.0, 0.0]],
+        "materials": [{"name": "Soil", "model": {"kind": "mohr-coulomb", "unitWeight": 19.0, "cohesion": 5.0, "frictionAngle": 30.0}}]
+    })
+}
+
+fn quick() -> Value {
+    json!({"method": "Bishop", "iterations": 500, "refinedIterations": 0})
+}
+
+fn with(mut v: Value, more: Value) -> Value {
+    for (k, x) in more.as_object().unwrap() {
+        v[k] = x.clone();
+    }
+    v
+}
+
+fn run(def: &Value, options: Value) -> Result<AnalysisResult, String> {
+    let def: SlopeDefinition = serde_json::from_value(def.clone()).unwrap();
+    let options = serde_json::from_value(options).unwrap();
+    run_analysis(&def, &options, &mut RunCtx::default()).map_err(|e| e.message)
+}
+
+/// The messages of the result's warnings with a code.
+fn said(r: &AnalysisResult, code: AnalysisWarningCode) -> Vec<String> {
+    r.warnings
+        .iter()
+        .flatten()
+        .filter(|w| w.code == code)
+        .map(|w| w.message.clone())
+        .collect()
+}
+
+fn issues(def: &Value, options: &Value, severity: Severity) -> Vec<(String, String)> {
+    validate(def, Some(options))
+        .into_iter()
+        .filter(|i| i.severity == severity)
+        .map(|i| (i.path, i.message))
+        .collect()
+}
+
+/// The warning is in `validate` (at the path) and in the result.
+fn warned(def: Value, options: Value, path: &str, text: &str) -> AnalysisResult {
+    let w = issues(&def, &options, Severity::Warning);
+    assert!(
+        w.iter().any(|(p, m)| p == path && m.contains(text)),
+        "{path} {text}: {w:?}"
+    );
+    let r = run(&def, options).unwrap();
+    let m = said(&r, AnalysisWarningCode::UnusualInput);
+    assert!(m.iter().any(|m| m.contains(text)), "{text}: {m:?}");
+    r
+}
+
+// ── options held to their range ───────────────────────────────────
+
+#[test]
+fn a_clamped_option_is_named_with_the_value_used() {
+    let plain = run(&simple(), quick()).unwrap();
+    assert!(said(&plain, AnalysisWarningCode::OptionClamped).is_empty());
+    for (option, message) in [
+        (
+            json!({"slices": 5}),
+            "slices is 5, outside its range: the analysis ran with 10.",
+        ),
+        (
+            json!({"slices": 10_000_000}),
+            "slices is 10000000, outside its range: the analysis ran with 500.",
+        ),
+        (
+            json!({"iterations": 10}),
+            "iterations is 10, outside its range: the analysis ran with 500.",
+        ),
+        (
+            json!({"refinedIterations": -1}),
+            "refinedIterations is -1, outside its range: the analysis ran with 0.",
+        ),
+        (
+            json!({"maxIterations": 2}),
+            "maxIterations is 2, outside its range: the analysis ran with 6.",
+        ),
+    ] {
+        let r = run(&simple(), with(quick(), option.clone())).unwrap();
+        assert_eq!(
+            said(&r, AnalysisWarningCode::OptionClamped),
+            [message],
+            "{option}"
+        );
+    }
+    // (no surface is 45 m long here, so the slope is asked, not a result)
+    let def: SlopeDefinition = serde_json::from_value(simple()).unwrap();
+    let mut slope = build_slope(&def).unwrap();
+    slope
+        .update_analysis_options(&serde_json::from_value(json!({"minFailureDist": 49})).unwrap())
+        .unwrap();
+    assert_eq!(
+        clamped_options(&slope),
+        ["The minimum entry–exit distance 49 m is longer than 0.9 × the length of the ground: the analysis ran with 45 m."]
+    );
+}
+
+#[test]
+fn a_clamped_number_of_samples_is_named() {
+    let def: SlopeDefinition = serde_json::from_value(simple()).unwrap();
+    let options = serde_json::from_value(quick()).unwrap();
+    let vars =
+        serde_json::from_value::<Vec<_>>(json!([{"material": 0, "field": "cohesion", "sd": 1}]))
+            .unwrap();
+    let run = |samples: f64| {
+        let ro =
+            serde_json::from_value(json!({"method": "monte-carlo", "samples": samples})).unwrap();
+        analyse_reliability(&def, &options, &vars, &ro, &mut RunCtx::default())
+            .unwrap()
+            .warnings
+    };
+    assert_eq!(
+        run(3.0),
+        ["samples is 3, outside its range: the analysis ran with 10."]
+    );
+    assert!(run(10.0).is_empty());
+}
+
+#[test]
+fn partial_factors_and_iterations_that_are_hardly_meant_are_named() {
+    let factors = |cu: f64, variable: f64| json!({"partialFactors": {"cu": cu, "cohesion": 1, "tanPhi": 1, "variableLoad": variable}});
+    for (options, path, text) in [
+        (factors(15.0, 1.0), "/options/partialFactors/cu", "cu is 15"),
+        (factors(0.1, 1.0), "/options/partialFactors/cu", "cu is 0.1"),
+        (
+            factors(1.0, 14.0),
+            "/options/partialFactors/variableLoad",
+            "variableLoad is 14",
+        ),
+        (
+            json!({"maxIterations": 1001}),
+            "/options/maxIterations",
+            "maxIterations is 1001",
+        ),
+    ] {
+        warned(simple(), with(quick(), options), path, text);
+    }
+    for options in [
+        factors(1.5, 0.001),
+        factors(0.2, 10.0),
+        json!({"maxIterations": 1000}),
+    ] {
+        let r = run(&simple(), with(quick(), options)).unwrap();
+        assert!(said(&r, AnalysisWarningCode::UnusualInput).is_empty());
+    }
+}

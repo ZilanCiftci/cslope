@@ -27,6 +27,7 @@ use crate::math::polygon::{point_in_ring, point_on_ring};
 use crate::model::build_slope::build_slope;
 use crate::model::canonical::to_canonical_slope_definition;
 use crate::model::geometry_ops::{keyhole_ring, polygonize_regions_detailed};
+use crate::model::input_limits::option_notes;
 use crate::model::result_warnings::outline_crossing_message;
 use crate::model::slope::AnalysisOptionsPatch;
 use crate::model::waternet::Waternet;
@@ -284,6 +285,13 @@ fn content_checks(
                 ),
             ));
         }
+    }
+    for n in opts.as_ref().map(option_notes).unwrap_or_default() {
+        issues.push(Issue::warning(
+            format!("{opt_prefix}{}", n.path),
+            "unusual-value",
+            n.message,
+        ));
     }
     // The interslice function by data points: points that make no function.
     if let Some(o) = opts.as_ref() {

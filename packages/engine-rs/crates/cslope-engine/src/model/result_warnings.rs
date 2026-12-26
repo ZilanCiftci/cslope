@@ -7,6 +7,7 @@
 use crate::error::Result;
 use crate::js;
 use crate::math::polygon::outline_crossing;
+use crate::model::input_limits::{clamped_options, option_notes};
 use crate::model::search::plane_key;
 use crate::model::slope::{AnalysisOptionsPatch, SearchPlane, Slope};
 use crate::model::solvers::{
@@ -640,6 +641,12 @@ pub fn analysis_warnings(
         .collect::<Result<Vec<[f64; 2]>>>()?;
     if let Some(m) = outline_crossing_message(&outline) {
         warnings.push(warn(AnalysisWarningCode::OutlineCrossesItself, m));
+    }
+    for m in clamped_options(slope) {
+        warnings.push(warn(AnalysisWarningCode::OptionClamped, m));
+    }
+    for n in option_notes(slope.options_given()) {
+        warnings.push(warn(AnalysisWarningCode::UnusualInput, n.message));
     }
     for &i in slope.dangling_boundaries() {
         warnings.push(AnalysisWarning {

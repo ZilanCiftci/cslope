@@ -6,6 +6,7 @@ pub mod canonical;
 pub mod composite;
 pub mod drawdown;
 pub mod geometry_ops;
+pub mod input_limits;
 pub mod mp_march;
 pub mod optimize;
 pub mod property_helpers;

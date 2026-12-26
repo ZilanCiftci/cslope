@@ -1007,6 +1007,11 @@ impl Slope {
         &self.lls
     }
 
+    /// The analysis options given so far.
+    pub fn options_given(&self) -> &AnalysisOptionsPatch {
+        &self.options_given
+    }
+
     pub fn slice_count(&self) -> f64 {
         self.slices
     }
