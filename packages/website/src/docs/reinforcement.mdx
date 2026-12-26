@@ -39,6 +39,10 @@ Where the slip surface crosses the element, the force it can carry is the smalle
 
 With pullout, **Plate / connection, end 1 (kN)** and **Anchorage, end 2 (kN)** limit the force that the ends can take.
 
+#### An element crossed more than once
+
+A sheet or bar can pass through the sliding mass and out on the far side, for example a sheet under an embankment that continues under a berm. The slip surface then crosses it twice. For a **passive** element the movement pushes on it at one of the crossings, where it carries nothing (see [Direction of movement](#direction-of-movement)). At the other crossing it carries at most the pullout resistance between the two, that is, inside the sliding mass, besides the limits above; resistance and end capacities in the stable ground beyond the first crossing do not count. With pullout **None** the limit is T. An **active** element carries its force at both crossings, in opposite directions.
+
 ### Force direction
 
 - **Along the element**: the force acts in the direction of the element, as for a stiff bar.

@@ -727,6 +727,11 @@ porters. Each names where it lives.
   direction must be 'angle', 'tangent' or 'perpendicular'." (in
   TypeScript's order of checks); the force direction treats it as "angle",
   as TypeScript would.
+- **Element crossed more than once** (model/reinforcement.rs
+  `limit_between_crossings`, not in TypeScript, decided 2026-12-26): a
+  passive element carries at a crossing at most the pullout between it and
+  each crossing where the movement pushes the element. TypeScript took each
+  crossing by itself. One crossing goes the same way as before.
 - **Pile profile length** (model/reinforcement.rs `build_pile_profile`):
   `new Float64Array(n + 1)` with n + 1 beyond 2^53 − 1 (a pile tip at
   y = −1e300) is TypeScript's RangeError "Invalid typed array length:

@@ -39,6 +39,7 @@ All notable changes to cSlope. Versions follow [semantic versioning](https://sem
 - .gsz import: an analysis that optimizes the critical surface of another analysis gets the non-circular optimization; before, the optimized surface was taken for a circle, with a factor of safety far from the file's.
 - .gsz import: the message says when the file takes the strength for the seismic load from an analysis without it, which is not imported.
 - Limit analysis bounds with Davis B's strength: the warning for a shallow slide along a cohesionless face takes the slide's factor with that strength and says so. Before, it took the higher factor without the reduction, and the warning could be missing. No factor of safety changes.
+- Reinforcement: a passive element that a slip surface crosses twice, with both ends in stable ground and its middle in the sliding mass, carries at most the pullout resistance inside the mass. Before, the resistance and the end capacity in the stable ground on the far side counted too, and the factor of safety came out too high, by 2.8 and 6.6 % in two searches on an embankment with a sheet under its berm. Elements crossed once, elements without pullout, active elements and piles give the same results as before.
 
 ## [0.2.0] - 2026-12-20
 

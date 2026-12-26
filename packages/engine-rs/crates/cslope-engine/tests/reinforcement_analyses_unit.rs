@@ -10,10 +10,13 @@ mod common;
 mod model_core_support;
 mod solvers_support;
 
+use cslope_engine::api::ctx::RunCtx;
+use cslope_engine::api::run_analysis::run_analysis;
+use cslope_engine::model::canonical::to_canonical_slope_definition;
 use cslope_engine::model::reinforcement::apply_reinforcement;
 use cslope_engine::model::slices::{get_slices, SliceScratch};
 use cslope_engine::model::slope::{AnalysisOptionsPatch, Slope};
-use cslope_engine::types::{Pile, Reinforcement, ReinforcementForce};
+use cslope_engine::types::{Pile, Reinforcement, ReinforcementForce, SlopeDefinition};
 use model_core_support::{close, layered, material, mc, su};
 use serde_json::{json, Value};
 use solvers_support::run_verification;
@@ -397,6 +400,232 @@ fn an_element_within_2_degrees_of_the_normal_to_the_base_carries_its_force() {
     // Active: carried at both (issue #143).
     assert_eq!(at(0.0, "active").len(), 1);
     assert_eq!(at(6.0, "active").len(), 1);
+}
+
+// ── Elements that a slip surface crosses more than once ───────────
+//
+// 5 m slope at 1:2 in undrained clay (su = 20 kPa, γ = 18 kN/m³) and the
+// circle (2, 11), R = 12, whose mass moves towards −x. With φ = 0 moment
+// equilibrium about the centre alone gives F: the clay resists with
+// su·R·L (L the arc between the ground at x = 2 − √23 and 2 + √108) and the
+// weight drives with γ ∫ (x − 2) h dx = 2355.0 kNm/m. A horizontal element
+// at y = −0.5 crosses the circle at x = 2 ∓ √(144 − 11.5²): both its ends
+// are in stable ground, and the 6.856 m between lie in the mass.
+
+const M_WEIGHT: f64 = 2355.0;
+const ARM: f64 = 11.5;
+
+fn m_clay() -> f64 {
+    20.0 * 144.0 * ((108.0f64.sqrt() / 12.0).asin() + (23.0f64.sqrt() / 12.0).asin())
+}
+
+fn inside() -> f64 {
+    2.0 * (144.0 - ARM * ARM).sqrt()
+}
+
+/// x of the right (`side` 1) and left (−1) crossing.
+fn crossing(side: f64) -> f64 {
+    2.0 + side * inside() / 2.0
+}
+
+fn clay_slope(elements: Value, extra: Value) -> Value {
+    with(
+        &json!({
+            "coordinates": [[-15, -12], [-15, 0], [0, 0], [10, 5], [35, 5], [35, -12]],
+            "materials": [{ "name": "Clay", "model": { "kind": "undrained", "unitWeight": 18, "undrainedShearStrength": 20 } }],
+            "orientation": "rtl",
+            "customSearchPlanes": [{ "cx": 2, "cy": 11, "radius": 12 }],
+            "customPlanesOnly": true,
+            "reinforcements": elements,
+        }),
+        extra,
+    )
+}
+
+/// F and the forces on the critical surface as [x, fx, force], by x.
+fn f_and_forces(d: Value, method: &str) -> (f64, Vec<[f64; 3]>) {
+    let drawn: SlopeDefinition = serde_json::from_value(d).unwrap();
+    let def = to_canonical_slope_definition(&drawn, None).unwrap();
+    let r = run_analysis(
+        &def,
+        &serde_json::from_value(json!({ "method": method, "slices": 200 })).unwrap(),
+        &mut RunCtx::default(),
+    )
+    .unwrap();
+    let forces = r
+        .critical_surface
+        .unwrap()
+        .reinforcement_forces
+        .unwrap_or_default();
+    let mut out: Vec<[f64; 3]> = forces.iter().map(|f| [f.x, f.fx, f.force]).collect();
+    out.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    (r.min_fos, out)
+}
+
+/// The element at y = −0.5 from x = −10 to 20, T = 50 kN.
+fn sheet(extra: Value) -> Value {
+    with(
+        &json!({ "x1": -10, "y1": -0.5, "x2": 20, "y2": -0.5, "tensileCapacity": 50, "application": "passive" }),
+        extra,
+    )
+}
+
+/// The element carries `force` at the right crossing alone, and F is the hand value.
+fn carries(d: Value, force: f64, what: &str) {
+    let hand = (m_clay() + force * ARM) / M_WEIGHT;
+    let (f, forces) = f_and_forces(d, "Bishop");
+    assert_eq!(forces.len(), 1, "{what}: {forces:?}");
+    assert!(
+        (forces[0][2] - force).abs() < 1e-3 * force,
+        "{what}: {forces:?}, not {force}"
+    );
+    assert!(
+        (f / hand - 1.0).abs() < 1e-4,
+        "{what}: F {f}, by hand {hand}"
+    );
+}
+
+#[test]
+fn a_passive_element_crossed_twice_carries_at_most_the_pullout_inside_the_mass() {
+    for (q, force, f) in [(5.0, 34.28, 1.9508), (2.0, 13.71, 1.8504)] {
+        close(q * inside(), force, 2);
+        close((m_clay() + q * inside() * ARM) / M_WEIGHT, f, 4);
+        let bond = json!({ "kind": "bond", "strength": q });
+        let bar = |extra: Value| with(&sheet(json!({ "pullout": bond })), extra);
+        let of = |e: Value| clay_slope(json!([e]), json!({}));
+        carries(of(bar(json!({}))), q * inside(), "as drawn");
+        carries(
+            of(bar(json!({ "x1": 20, "x2": -10 }))),
+            q * inside(),
+            "the other way round",
+        );
+        // an anchorage in the stable ground beyond the pushed crossing, or behind
+        // the pulled one, does not reach the mass
+        for ends in [
+            json!({ "end1Capacity": 40 }),
+            json!({ "end2Capacity": 40 }),
+            json!({ "end1Capacity": 40, "end2Capacity": 40 }),
+        ] {
+            carries(of(bar(ends.clone())), q * inside(), "end capacities");
+            let turned = with(&bar(ends), json!({ "x1": 20, "x2": -10 }));
+            carries(
+                of(turned),
+                q * inside(),
+                "end capacities, the other way round",
+            );
+        }
+        carries(
+            of(bar(json!({ "spacing": 2 }))),
+            q * inside() / 2.0,
+            "spacing",
+        );
+        // the mass moves towards +x
+        let mirrored = with(
+            &of(bar(json!({ "x1": 10, "x2": -20 }))),
+            json!({
+                "orientation": "ltr",
+                "coordinates": [[-35, -12], [-35, 5], [-10, 5], [0, 0], [15, 0], [15, -12]],
+                "customSearchPlanes": [{ "cx": -2, "cy": 11, "radius": 12 }],
+            }),
+        );
+        carries(mirrored, q * inside(), "mirrored");
+    }
+}
+
+#[test]
+fn an_element_crossed_twice_keeps_the_other_limits() {
+    let of = |extra: Value| clay_slope(json!([sheet(extra)]), json!({}));
+    let bond = |q: f64| json!({ "kind": "bond", "strength": q });
+    // the tensile capacity, below the bond inside the mass
+    carries(of(json!({ "pullout": bond(20.0) })), 50.0, "T");
+    // the pullout behind the mass: the element ends 3 m past the crossing
+    let short = json!({ "pullout": bond(5.0), "x2": crossing(1.0) + 3.0 });
+    carries(of(short), 15.0, "behind");
+    // a bonded length that begins 2 m inside the mass
+    let part = json!({ "pullout": { "kind": "bond", "strength": 5, "bondedLength": 20.0 - crossing(1.0) + 2.0 } });
+    carries(of(part), 10.0, "bonded length");
+    // no pullout: the element is held along its whole length
+    carries(of(json!({})), 50.0, "none");
+    // development over 10 m from end 1 (the side of the crossing without force)
+    let dev = |l1: f64, l2: f64| json!({ "pullout": { "kind": "development", "length1": l1, "length2": l2 } });
+    carries(of(dev(10.0, 4.0)), 5.0 * inside(), "development");
+    // an anchorage at end 1 does not reach past the crossing without force
+    carries(of(dev(0.0, 10.0)), 5.0 * inside(), "end 1 anchored");
+    carries(of(dev(10.0, 0.0)), 5.0 * inside(), "end 2 anchored");
+    carries(of(dev(0.0, 0.0)), 50.0, "both ends anchored");
+}
+
+#[test]
+fn interface_friction_between_the_crossings_is_that_of_the_soil_in_the_mass() {
+    // adhesion alone: r = 2·2.5 kPa, as a bond of 5 kN/m
+    let r = json!({ "kind": "interface", "adhesion": 2.5, "frictionAngle": 0 });
+    let d = clay_slope(json!([sheet(json!({ "pullout": r }))]), json!({}));
+    carries(d, 5.0 * inside(), "adhesion");
+    // friction: σ′v = 18·0.5 kPa up to the toe, then 18·(0.5 + x/2) under the face
+    let tan = 10f64.to_radians().tan();
+    let (a, b) = (crossing(-1.0), crossing(1.0));
+    let force = 2.0 * tan * 18.0 * (0.5 * (b - a) + b * b / 4.0);
+    let r = json!({ "kind": "interface", "adhesion": 0, "frictionAngle": 10 });
+    let bar = sheet(json!({ "pullout": r, "tensileCapacity": 500 }));
+    carries(clay_slope(json!([bar]), json!({})), force, "friction");
+}
+
+#[test]
+fn an_active_element_crossed_twice_carries_its_force_at_both_crossings() {
+    let bar = |q: f64| {
+        sheet(
+            json!({ "application": "active", "pullout": { "kind": "bond", "strength": q }, "end1Capacity": 500, "end2Capacity": 500 }),
+        )
+    };
+    let (f, forces) = f_and_forces(clay_slope(json!([bar(5.0)]), json!({})), "Bishop");
+    assert_eq!(forces.len(), 2);
+    close(forces[0][1], -forces[1][1], 9);
+    close(forces[0][2], 50.0, 9);
+    close(forces[1][2], 50.0, 9);
+    assert!((f / (m_clay() / M_WEIGHT) - 1.0).abs() < 1e-4, "{f}");
+}
+
+#[test]
+fn an_element_crossed_four_times_is_limited_on_each_side() {
+    // A surface that rises over the element between two dips. The mass moves
+    // towards −x, so the crossings at x = −2 and 5.75 carry nothing; the one
+    // at 2.25 has 4.25 m of the mass before it and 3.5 m of stable ground
+    // behind it to the next free crossing, the one at 8 + 6/7 has 3 + 3/28 m
+    // of the mass before it.
+    let surface = json!({
+        "customSearchPlanes": [],
+        "customSurfaces": [{ "points": [[-3, 0], [-1, -2], [1, -2], [3, -0.4], [5, -0.4], [7, -2], [8, -2], [14, 5]] }],
+    });
+    let bar = sheet(
+        json!({ "y1": -1, "y2": -1, "pullout": { "kind": "bond", "strength": 4 }, "end1Capacity": 40 }),
+    );
+    let (_, forces) = f_and_forces(clay_slope(json!([bar]), surface), "Janbu");
+    assert_eq!(forces.len(), 2, "{forces:?}");
+    close(forces[0][0], 2.25, 9);
+    close(forces[0][2], 4.0 * 3.5, 9);
+    close(forces[1][0], 8.0 + 6.0 / 7.0, 9);
+    close(forces[1][2], 4.0 * (3.0 + 3.0 / 28.0), 9);
+}
+
+#[test]
+fn an_element_pulled_at_both_crossings_keeps_its_force_at_both() {
+    // The surface leaves the ground steeply at the toe (80.5°): an element at
+    // 20° is pulled there and at the crest side, in tension all the way.
+    let surface = json!({
+        "customSearchPlanes": [],
+        "customSurfaces": [{ "points": [[-2, 0], [-1.5, -3], [8, -2], [14, 5]] }],
+    });
+    let (dx, dy) = (20f64.to_radians().cos(), 20f64.to_radians().sin());
+    let (px, py) = (-1.75, -1.5);
+    let bar = sheet(json!({
+        "x1": px - 4.0 * dx, "y1": py - 4.0 * dy, "x2": px + 18.0 * dx, "y2": py + 18.0 * dy,
+        "tensileCapacity": 500, "pullout": { "kind": "bond", "strength": 5 },
+    }));
+    let (_, forces) = f_and_forces(clay_slope(json!([bar]), surface), "Janbu");
+    assert_eq!(forces.len(), 2, "{forces:?}");
+    // 4 m of bond in front of the first; behind the second what is left of 18 m
+    close(forces[0][2], 20.0, 9);
+    close(forces[1][2], 5.0 * (18.0 - (forces[1][0] - px) / dx), 9);
 }
 
 // ── Active anchors past the normal (issue #143) ───────────────────
