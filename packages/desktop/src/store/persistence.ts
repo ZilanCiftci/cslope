@@ -74,6 +74,8 @@ export interface ProjectFile {
   units: ProjectUnits;
   /** When the project file was first saved (ISO 8601); absent before the first save. */
   created?: string;
+  /** What the reading left out that the user should hear of (not saved). */
+  openingNotes?: string[];
 }
 
 export function serializeProject(state: AppState): ProjectFile {
@@ -134,10 +136,11 @@ export function parseProjectData(data: unknown): ProjectFile {
 
   // Files without a version predate versioning and follow version 1.
   const fileVersion = typeof root.version === "number" ? root.version : 1;
+  const openingNotes: string[] = [];
   const models = root.models
     .map((m) => (fileVersion < 2 ? migrateModelFromV1(m) : m))
     .map((m) => (fileVersion < 3 ? migrateModelFromV2(m) : m))
-    .map(normalizeModelEntry);
+    .map((m) => normalizeModelEntry(m, openingNotes));
   // Model ids are unique (every edit finds its model by id: two models
   // with one id were both changed by an edit to either).
   // A repeated id gets a suffix no model of the file uses; the active
@@ -166,6 +169,7 @@ export function parseProjectData(data: unknown): ProjectFile {
     models,
     units: "SI",
     ...(created ? { created } : {}),
+    ...(openingNotes.length > 0 ? { openingNotes } : {}),
   };
 }
 
@@ -221,7 +225,7 @@ function migrateModelFromV2(raw: unknown): unknown {
   return { ...model, piezometricLine: { ...piezo, freeWater: false } };
 }
 
-function normalizeModelEntry(raw: unknown): ModelEntry {
+function normalizeModelEntry(raw: unknown, openingNotes: string[]): ModelEntry {
   if (!raw || typeof raw !== "object") {
     throw new Error("Model entry is invalid.");
   }
@@ -378,7 +382,7 @@ function normalizeModelEntry(raw: unknown): ModelEntry {
       : {}),
     // Imported from .stix files; absent in older files (none).
     ...normalizeWaternet(model.waternet),
-    ...normalizeEarlierStage(model.earlierStage),
+    ...normalizeEarlierStage(model.earlierStage, (note) => openingNotes.push(`Model "${typeof model.name === "string" ? model.name : DEFAULT_MODEL_NAME}": ${note}`)),
     ...(Array.isArray(model.importNotes)
       ? { importNotes: (model.importNotes as unknown[]).filter((n): n is string => typeof n === "string") }
       : {}),
@@ -444,19 +448,27 @@ function normalizeWaternet(raw: unknown): Pick<ModelEntry, "waternet"> {
 /**
  * An earlier construction stage: an engine definition, kept as saved when
  * it has a boundary and materials (the analysis checks the rest), dropped
- * otherwise.
+ * otherwise. `leftOut` is told what is dropped and why (the Rust reader
+ * says the same: cslope-project, `earlier_stage`).
  */
-function normalizeEarlierStage(raw: unknown): Pick<ModelEntry, "earlierStage"> {
+function normalizeEarlierStage(raw: unknown, leftOut: (note: string) => void): Pick<ModelEntry, "earlierStage"> {
   if (!raw || typeof raw !== "object") return {};
   const d = raw as Record<string, unknown>;
   if (!Array.isArray(d.coordinates) || !Array.isArray(d.materials)) return {};
   // only an outline and valid materials reach the analysis
   const coordinates = normalizePoints(d.coordinates);
-  const materials = (d.materials as unknown[]).flatMap((m): StageDefinition["materials"] => {
+  const materials = (d.materials as unknown[]).flatMap((m, i): StageDefinition["materials"] => {
     const q = m as Record<string, unknown> | null;
-    if (!q || typeof q.name !== "string" || !q.model || typeof q.model !== "object" || typeof (q.model as { kind?: unknown }).kind !== "string") return [];
+    if (!q || typeof q !== "object" || Array.isArray(q)) return [];
+    const drop = (why: string): [] => {
+      leftOut(`The earlier stage's material ${typeof q.name === "string" ? `"${q.name}"` : i + 1} was left out: ${why}`);
+      return [];
+    };
+    if (typeof q.name !== "string") return drop("It has no name.");
+    if (!q.model || typeof q.model !== "object" || typeof (q.model as { kind?: unknown }).kind !== "string") return drop("It has no material model.");
     const model = sanitizeMaterialModel(q.model as MaterialModel);
-    if (validateMaterialModel(model).length !== 0) return [];
+    const errors = validateMaterialModel(model);
+    if (errors.length !== 0) return drop(errors.join(" "));
     // Named fields only: unknown keys of the file are dropped.
     const kept: StageDefinition["materials"][number] = { name: q.name, model };
     if (typeof q.color === "string") kept.color = q.color;
@@ -465,7 +477,10 @@ function normalizeEarlierStage(raw: unknown): Pick<ModelEntry, "earlierStage"> {
     if (depthRange) kept.depthRange = depthRange;
     return [kept];
   });
-  if (coordinates.length < 3 || materials.length === 0) return {};
+  if (coordinates.length < 3 || materials.length === 0) {
+    leftOut("The earlier stage was left out: it needs an exterior boundary and a valid material.");
+    return {};
+  }
   // The stage's other fields, by name (unknown keys of the file are dropped;
   // its own earlier stage too: one stage back only).
   const stage: Record<string, unknown> = { coordinates, materials };

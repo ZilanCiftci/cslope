@@ -195,6 +195,8 @@ struct Ctx<'a> {
     today: &'a str,
     next_id: Cell<u32>,
     unknown: RefCell<Vec<String>>,
+    /// What the reading left out that the user should hear of.
+    notes: RefCell<Vec<String>>,
 }
 
 impl Ctx<'_> {
@@ -317,17 +319,32 @@ pub fn normalize_model_json(raw: &Value) -> Result<Value, ConvertError> {
 
 /// A model from its `model.json`, read with `options`.
 pub fn read_model(raw: &Value, options: &ReadOptions) -> Result<ModelEntry, ConvertError> {
-    let value = read_model_json(raw, options)?;
-    ModelEntry::from_json(value).map_err(ConvertError)
+    read_model_with_notes(raw, options).map(|(model, _)| model)
+}
+
+/// [`read_model`], and what it left out that the user should hear of: the
+/// materials of an earlier stage that are not valid (the app's
+/// `openingNotes`, in the same words).
+pub fn read_model_with_notes(
+    raw: &Value,
+    options: &ReadOptions,
+) -> Result<(ModelEntry, Vec<String>), ConvertError> {
+    let (value, notes) = read_json(raw, options)?;
+    Ok((ModelEntry::from_json(value).map_err(ConvertError)?, notes))
 }
 
 /// [`read_model`] as JSON (the app's shape).
 pub fn read_model_json(raw: &Value, options: &ReadOptions) -> Result<Value, ConvertError> {
+    read_json(raw, options).map(|(value, _)| value)
+}
+
+fn read_json(raw: &Value, options: &ReadOptions) -> Result<(Value, Vec<String>), ConvertError> {
     let cx = Ctx {
         strict: options.strict,
         today: options.today,
         next_id: Cell::new(100),
         unknown: RefCell::new(Vec::new()),
+        notes: RefCell::new(Vec::new()),
     };
     let out = model(raw, &cx)?;
     let unknown = cx.unknown.into_inner();
@@ -338,7 +355,7 @@ pub fn read_model_json(raw: &Value, options: &ReadOptions) -> Result<Value, Conv
             n => format!("unknown member {first} (and {n} more)"),
         });
     }
-    Ok(out)
+    Ok((out, cx.notes.into_inner()))
 }
 
 fn model(raw: &Value, cx: &Ctx) -> Result<Value, ConvertError> {
@@ -1996,18 +2013,34 @@ fn earlier_stage(raw: Option<&Value>, cx: &Ctx) -> Option<Value> {
                 q,
                 &["name", "model", "color", "waterTableId", "depthRange"],
             );
-            let name = str_of(q.get("name"))?;
+            let left_out = |why: &str| {
+                let what = match str_of(q.get("name")) {
+                    Some(name) => format!("\"{name}\""),
+                    None => format!("{}", i + 1),
+                };
+                cx.notes.borrow_mut().push(format!(
+                    "The earlier stage's material {what} was left out: {why}"
+                ));
+                None
+            };
+            let Some(name) = str_of(q.get("name")) else {
+                return left_out("It has no name.");
+            };
             let Some(Value::Object(model)) = q.get("model") else {
-                return None;
+                return left_out("It has no material model.");
             };
             if !model.get("kind").is_some_and(Value::is_string) {
-                return None;
+                return left_out("It has no material model.");
             }
             let model = Value::Object(sanitize_material_model(model.clone(), 0));
             // the app's validateMaterialModel (the wasm's: the model read, then checked)
-            let typed = serde_json::from_value::<MaterialModel>(model.clone()).ok()?;
-            if !try_validate_material_model(&typed).is_ok_and(|e| e.is_empty()) {
-                return None;
+            let Ok(typed) = serde_json::from_value::<MaterialModel>(model.clone()) else {
+                return left_out("Its material model cannot be read.");
+            };
+            match try_validate_material_model(&typed) {
+                Ok(e) if e.is_empty() => {}
+                Ok(e) => return left_out(&e.join(" ")),
+                Err(_) => return left_out("Its material model cannot be read."),
             }
             let mut kept = Obj::new();
             kept.insert("name".into(), json!(name));
@@ -2025,6 +2058,10 @@ fn earlier_stage(raw: Option<&Value>, cx: &Ctx) -> Option<Value> {
         })
         .collect();
     if coordinates.len() < 3 || materials.is_empty() {
+        cx.notes.borrow_mut().push(
+            "The earlier stage was left out: it needs an exterior boundary and a valid material."
+                .into(),
+        );
         return None;
     }
     let names: Vec<&str> = materials
@@ -2907,6 +2944,7 @@ mod tests {
             today: "2026-11-11",
             next_id: Cell::new(100),
             unknown: RefCell::new(Vec::new()),
+            notes: RefCell::new(Vec::new()),
         };
         let read = |v: Value| analysis_options(&serde_json::json!({ "waterUnitWeight": v }), &cx);
         assert_eq!(

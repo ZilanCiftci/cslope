@@ -31,6 +31,8 @@ pub mod archive;
 pub use convert::{definition_to_model, model_to_definition, ConvertError, DefinitionModelInfo};
 pub use hash::{analysis_input_json, input_hash};
 pub use model::ModelEntry;
-pub use normalize::{normalize_for_run, normalize_model_json, read_model, ReadOptions};
+pub use normalize::{
+    normalize_for_run, normalize_model_json, read_model, read_model_with_notes, ReadOptions,
+};
 pub use options::{app_default_options, AnalysisOptions};
 pub use regions::{assign_unassigned_regions, region_index, region_indices};
