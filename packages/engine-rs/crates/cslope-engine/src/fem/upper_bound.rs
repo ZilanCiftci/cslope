@@ -28,8 +28,8 @@
 //! (weight, pore pressure, surface loads) equal to one: the minimum is an
 //! upper bound λ on the load factor. The factor of safety on strength is
 //! the reduction F at which λ(F) = 1 (as for the lower bound, lower_bound.rs):
-//! F = λ(1) when φ = 0 everywhere, otherwise a secant search on log λ
-//! against log F from `start_f`, and the smallest evaluated F with λ(F) ≤ 1
+//! F = λ(1) when φ = 0 everywhere, otherwise a search on log λ against
+//! log F from `start_f` with dλ/dF from the program's dual variables, and the smallest evaluated F with λ(F) ≤ 1
 //! is the bound (a mechanism fails the slope there).
 //!
 //! Supports as in the strength reduction model (model.rs): the vertical
@@ -46,8 +46,8 @@
 //! elements; a combined material (the lesser of the drained and undrained
 //! strength) flows on both cones and its discontinuities on both criteria;
 //! with the tension cut-off σ₁′ ≤ 0 the elements flow on its cone too and
-//! the discontinuities may open without dissipation; the secant search as
-//! the lower bound's, mirrored.
+//! the discontinuities may open without dissipation; the search as the
+//! lower bound's, mirrored.
 
 // (index loops as in the TypeScript, for a line-by-line port)
 #![allow(clippy::needless_range_loop, clippy::too_many_arguments)]
@@ -59,7 +59,7 @@ use crate::fem::limit_common::{
     mean_unit_weight, pore_pressure_at, reduced_strength, strength_at, surface_line_loads,
     InsertionMap, StrengthRule,
 };
-use crate::fem::lower_bound::{BoundSearch, BoundTrial, LowerBoundOptions};
+use crate::fem::lower_bound::{estimated_root, BoundSearch, BoundTrial, LowerBoundOptions};
 use crate::fem::model::{build_fe_model, ignored_input_warnings, polyline_y};
 use crate::js;
 use crate::model::geometry_ops::Polyline;
@@ -924,44 +924,30 @@ pub fn upper_bound(
                 *stands = js::math::max(*stands, f);
             }
         };
-        // Secant on log λ against log F (λ falls about as a power of F), root
-        // where λ = 1; the next trial tol/2 above the secant's root, on the
-        // failing side. The second point assumes λ ∝ 1/F², within ±50 %. A
-        // trial off the bracket between the largest F that stands and the
-        // smallest that fails, or after λ = 0 or ∞, bisects it (as the lower
-        // bound's search).
-        let mut fa = f0;
-        let mut la = l0;
-        let mut fb = js::math::min(1.5 * f0, js::math::max(f0 / 1.5, f0 * l0.sqrt()));
-        let mut lb = lambda_at(&mut search, &mut velocities, fb)?;
-        certify(&mut best, &mut stands, fb, lb);
+        // The search as the lower bound's, mirrored: the next trial tol/2
+        // above the estimated root, on the failing side. Without a slope the
+        // second trial assumes λ ∝ 1/F², within ±50 %.
+        let mut previous = search.last;
+        let mut f = match previous {
+            Some(t) => {
+                js::math::min(2.0 * f0, js::math::max(f0 / 2.0, t.newton_root())) + tol / 2.0
+            }
+            None => js::math::min(1.5 * f0, js::math::max(f0 / 1.5, f0 * l0.sqrt())),
+        };
+        let mut l = lambda_at(&mut search, &mut velocities, f)?;
+        certify(&mut best, &mut stands, f, l);
         let mut reached = false;
         let mut root = f64::NAN;
-        let near = |l: f64| l > 0.5 && l < 2.0;
         let mut it = 0;
-        while it < 25 && !lb.is_nan() {
+        while it < 25 && !l.is_nan() {
             if best.is_finite() && best - stands <= tol {
                 reached = true;
                 break;
             }
             let mut next = f64::NAN;
-            if la > 0.0
-                && lb > 0.0
-                && la.is_finite()
-                && lb.is_finite()
-                && (js::math::log(lb) - js::math::log(la)).abs() >= 1e-14
-            {
-                let ga = js::math::log(la);
-                let gb = js::math::log(lb);
-                root = js::math::max(
-                    0.05,
-                    js::math::exp(
-                        js::math::log(fb)
-                            - (gb * (js::math::log(fb) - js::math::log(fa))) / (gb - ga),
-                    ),
-                );
-                // (the secant's root decides only from trials near λ = 1, not across a jump)
-                if best.is_finite() && best <= root + tol && near(la) && near(lb) {
+            if let Some(last) = search.last {
+                root = js::math::max(0.05, estimated_root(previous, last));
+                if (best - root).abs() <= tol && last.decides_with(previous) {
                     reached = true;
                     break;
                 }
@@ -979,11 +965,10 @@ pub fn upper_bound(
             if next < 0.05 || next > 100.0 {
                 break;
             }
-            fa = fb;
-            la = lb;
-            fb = next;
-            lb = lambda_at(&mut search, &mut velocities, fb)?;
-            certify(&mut best, &mut stands, fb, lb);
+            previous = search.last;
+            f = next;
+            l = lambda_at(&mut search, &mut velocities, f)?;
+            certify(&mut best, &mut stands, f, l);
             it += 1;
         }
         if !best.is_finite() {
