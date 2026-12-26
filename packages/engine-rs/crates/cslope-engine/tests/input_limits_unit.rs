@@ -6,6 +6,7 @@
 
 use cslope_engine::api::ctx::RunCtx;
 use cslope_engine::api::run_analysis::run_analysis;
+use cslope_engine::fem::analysis::analyze_fem;
 use cslope_engine::fem::summary::run_fem_summary;
 use cslope_engine::model::build_slope::build_slope;
 use cslope_engine::model::input_limits::clamped_options;
@@ -79,23 +80,23 @@ fn a_clamped_option_is_named_with_the_value_used() {
     for (option, message) in [
         (
             json!({"slices": 5}),
-            "slices is 5, outside its range: the analysis ran with 10.",
+            "Slices: 5 is outside its range; 10 is used instead.",
         ),
         (
             json!({"slices": 10_000_000}),
-            "slices is 10000000, outside its range: the analysis ran with 500.",
+            "Slices: 10000000 is outside its range; 500 is used instead.",
         ),
         (
             json!({"iterations": 10}),
-            "iterations is 10, outside its range: the analysis ran with 500.",
+            "Iterations: 10 is outside its range; 500 is used instead.",
         ),
         (
             json!({"refinedIterations": -1}),
-            "refinedIterations is -1, outside its range: the analysis ran with 0.",
+            "Refined iterations: -1 is outside its range; 0 is used instead.",
         ),
         (
             json!({"maxIterations": 2}),
-            "maxIterations is 2, outside its range: the analysis ran with 6.",
+            "Maximum iterations: 2 is outside its range; 6 is used instead.",
         ),
     ] {
         let r = run(&simple(), with(quick(), option.clone())).unwrap();
@@ -133,7 +134,7 @@ fn a_clamped_number_of_samples_is_named() {
     };
     assert_eq!(
         run(3.0),
-        ["samples is 3, outside its range: the analysis ran with 10."]
+        ["Samples: 3 is outside its range; 10 is used instead."]
     );
     assert!(run(10.0).is_empty());
 }
@@ -142,17 +143,25 @@ fn a_clamped_number_of_samples_is_named() {
 fn partial_factors_and_iterations_that_are_hardly_meant_are_named() {
     let factors = |cu: f64, variable: f64| json!({"partialFactors": {"cu": cu, "cohesion": 1, "tanPhi": 1, "variableLoad": variable}});
     for (options, path, text) in [
-        (factors(15.0, 1.0), "/options/partialFactors/cu", "cu is 15"),
-        (factors(0.1, 1.0), "/options/partialFactors/cu", "cu is 0.1"),
+        (
+            factors(15.0, 1.0),
+            "/options/partialFactors/cu",
+            "γcu is 15",
+        ),
+        (
+            factors(0.1, 1.0),
+            "/options/partialFactors/cu",
+            "γcu is 0.1",
+        ),
         (
             factors(1.0, 14.0),
             "/options/partialFactors/variableLoad",
-            "variableLoad is 14",
+            "γQ is 14",
         ),
         (
             json!({"maxIterations": 1001}),
             "/options/maxIterations",
-            "maxIterations is 1001",
+            "Maximum iterations: 1001 is more than 1000",
         ),
     ] {
         warned(simple(), with(quick(), options), path, text);
@@ -512,7 +521,7 @@ fn finite_element_settings_that_cannot_be_meant_are_refused() {
         (
             json!({"elementSize": 0.001}),
             "/options/fem/elementSize",
-            "elements: at most 250000 can be analyzed. Choose at least",
+            "elements: at most 2000000 can be analyzed. Choose at least",
         ),
         (
             k0(json!({"originalGroundLevel": 1e7})),
@@ -567,7 +576,7 @@ fn finite_element_settings_that_are_hardly_meant_are_named() {
     );
     assert!(
         fine.iter()
-            .any(|(p, m)| p == "/options/fem/elementSize" && m.contains("may take very long")),
+            .any(|(p, m)| p == "/options/fem/elementSize" && m.contains("may take minutes or more")),
         "{fine:?}"
     );
     // settings as the app offers them
@@ -598,4 +607,166 @@ fn finite_element_settings_that_are_hardly_meant_are_named() {
         .unwrap()
         .warnings;
     assert!(w[0].contains("m from the origin"), "{w:?}");
+}
+
+#[test]
+fn a_count_that_is_not_whole_is_named_when_another_is_used() {
+    let r = run(&simple(), with(quick(), json!({"slices": 30.4}))).unwrap();
+    assert_eq!(
+        said(&r, AnalysisWarningCode::OptionClamped),
+        ["Slices: 30.4 is not a whole number; 30 is used instead."]
+    );
+    // (used as given)
+    let o = with(
+        quick(),
+        json!({"iterations": 1000.5, "maxIterations": 15.5}),
+    );
+    let r = run(&simple(), o).unwrap();
+    assert!(said(&r, AnalysisWarningCode::OptionClamped).is_empty());
+}
+
+#[test]
+fn the_validation_names_too_few_iterations_as_the_result_does() {
+    let o = with(quick(), json!({"maxIterations": 2}));
+    let text = "Maximum iterations: 2 is outside its range; 6 is used instead.";
+    let r = run(&simple(), o.clone()).unwrap();
+    assert_eq!(said(&r, AnalysisWarningCode::OptionClamped), [text]);
+    let w = issues(&simple(), &o, Severity::Warning);
+    assert!(
+        w.contains(&("/options/maxIterations".into(), text.into())),
+        "{w:?}"
+    );
+}
+
+#[test]
+fn refused_options_leave_nothing_behind() {
+    let def: SlopeDefinition = serde_json::from_value(with(
+        simple(),
+        json!({
+            "waterTable": {"mode": "custom", "value": [[0, 5], [50, 5]]},
+            "rapidDrawdown": {"waterBefore": [[0, 8], [50, 8]]}
+        }),
+    ))
+    .unwrap();
+    let mut slope = build_slope(&def).unwrap();
+    let patch = |v: Value| serde_json::from_value(v).unwrap();
+    slope
+        .update_analysis_options(&patch(json!({"slices": 40})))
+        .unwrap();
+    let given = slope.options_given().clone();
+    for bad in [
+        json!({"slices": 5, "tolerance": 0}),
+        json!({"slices": 5, "maxIterations": 5000, "tolerance": 1e-9}),
+        // (a check after the counts are set)
+        json!({"slices": 5, "minSlipDepth": -1}),
+        json!({"slices": 5, "partialFactors": {"cu": -1, "cohesion": 1, "tanPhi": 1, "variableLoad": 1}}),
+    ] {
+        slope.update_analysis_options(&patch(bad)).unwrap_err();
+        assert_eq!(slope.options_given(), &given);
+        assert!(clamped_options(&slope).is_empty());
+        for s in [&slope, slope.drawdown_before().unwrap()] {
+            assert_eq!((s.slice_count(), s.max_iterations()), (40.0, 15.0));
+        }
+    }
+}
+
+#[test]
+fn points_of_the_waternet_and_the_custom_surfaces_are_counted() {
+    let line = |n: usize| vec![[1.0, 8.0]; n];
+    let net = |heads: Value, references: Value| json!({"waternet": {"headLines": heads, "referenceLines": references}});
+    let head = json!({"id": "h", "points": [[0, 8]]});
+    for (more, path) in [
+        (
+            net(json!([{"id": "h", "points": line(100_001)}]), json!([])),
+            "/waternet/headLines/0/points",
+        ),
+        (
+            net(json!([head]), json!([{"points": line(100_001)}])),
+            "/waternet/referenceLines/0/points",
+        ),
+        (
+            net(json!(vec![head.clone(); 10_001]), json!([])),
+            "/waternet/headLines",
+        ),
+        (
+            net(
+                json!([head]),
+                json!(vec![json!({"points": line(2)}); 10_001]),
+            ),
+            "/waternet/referenceLines",
+        ),
+        (
+            json!({"customSurfaces": [{"points": line(100_001)}]}),
+            "/customSurfaces/0/points",
+        ),
+    ] {
+        refused(with(simple(), more), quick(), path, "can be analyzed.");
+    }
+}
+
+/// `analyze_fem` with options of its own, as Python's `Slope.fem`.
+#[test]
+fn the_options_of_a_finite_element_analysis_have_the_same_limits() {
+    let def: SlopeDefinition = serde_json::from_value(simple()).unwrap();
+    let slope = build_slope(&def).unwrap();
+    let run = |more: Value| {
+        let o = serde_json::from_value(with(json!({"elementSize": 5}), more)).unwrap();
+        analyze_fem(&slope, &o, &mut RunCtx::default())
+            .map(|r| r.factor_of_safety)
+            .map_err(|e| e.message)
+    };
+    let nu = |v: f64| json!({"materialParameters": {"*": {"poissonsRatio": v}}});
+    for (more, text) in [
+        (json!({"initialStress": "k0", "k0": 1e4}), "K0 (k0) must be at most 5, not 10000."),
+        (json!({"adaptive": {"levels": 4}}), "The number of refinements (adaptive.levels) must be from 0 to 3, not 4."),
+        (json!({"elementSize": 0.001}), "at most 2000000 can be analyzed"),
+        (nu(0.499), "Poisson's ratio of material \"Soil\" (poissonsRatio) must be at most 0.495, not 0.499."),
+        (nu(0.6), "invalid elastic parameters for material \"Soil\""),
+    ] {
+        let e = run(more).unwrap_err();
+        assert!(e.contains(text), "{e}");
+    }
+    assert!(run(nu(0.495)).is_ok());
+}
+
+/// The default element size of a long, low model is as fine as a given one.
+#[test]
+fn the_default_element_size_is_counted_too() {
+    let long = |x: f64| {
+        json!({
+            "coordinates": [[0, 0], [0, 10], [50, 10], [60, 5], [x, 5], [x, 0]],
+            "materials": simple()["materials"]
+        })
+    };
+    let o = fem(json!({"elementSize": null}));
+    let at = "/options/fem/elementSize";
+    let find = |x: f64, s: Severity| {
+        let found = issues(&long(x), &o, s);
+        found.into_iter().find(|(p, _)| p == at).map(|(_, m)| m)
+    };
+    assert_eq!(find(400.0, Severity::Warning), None);
+    let w = find(10_000.0, Severity::Warning).unwrap();
+    assert!(
+        w.contains("a twentieth of the model's height (0.5 m), gives about 5.0e5 elements"),
+        "{w}"
+    );
+    // (2000 times the height ran in 3 minutes: not refused)
+    assert_eq!(find(20_000.0, Severity::Error), None);
+    let e = find(100_000.0, Severity::Error).unwrap();
+    assert!(e.contains("at most 2000000 can be analyzed"), "{e}");
+    let def: SlopeDefinition = serde_json::from_value(long(100_000.0)).unwrap();
+    let settings = serde_json::from_value(o["fem"].clone()).unwrap();
+    let direct = analyze_fem(
+        &build_slope(&def).unwrap(),
+        &Default::default(),
+        &mut RunCtx::default(),
+    );
+    for m in [
+        run_fem_summary(&def, &settings, &mut RunCtx::default())
+            .unwrap_err()
+            .message,
+        direct.unwrap_err().message,
+    ] {
+        assert!(m.contains("at most 2000000 can be analyzed"), "{m}");
+    }
 }

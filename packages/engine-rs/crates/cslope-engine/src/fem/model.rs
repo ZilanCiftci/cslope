@@ -66,7 +66,7 @@ use crate::fem::sparse::{nested_dissection, node_graph, SparseCholesky};
 use crate::js;
 use crate::math::interpolation::get_y_at_x;
 use crate::model::geometry_ops::{material_layer_top_at, Polyline};
-use crate::model::input_limits::{check_element_size, MAX_POISSONS_RATIO};
+use crate::model::input_limits::{check_element_size, default_element_size, MAX_POISSONS_RATIO};
 use crate::model::reinforcement::envelope_at;
 use crate::model::slope::Slope;
 use crate::types::{
@@ -755,11 +755,17 @@ pub fn build_fe_model(slope: &Slope, options: &FeModelOptions) -> Result<FeModel
     let geoms = slope.material_geometries();
 
     // Size field: the target size, at most half the thickness of a thin layer.
-    let h0 = options.element_size.unwrap_or((ymax - ymin) / 20.0);
-    if let (Some(h), None) = (options.element_size, &options.size_field) {
+    let h0 = options
+        .element_size
+        .unwrap_or(default_element_size(ymax - ymin));
+    if options.size_field.is_none() {
         let bx: Vec<f64> = bnd.iter().map(|p| p[0]).collect();
         let by: Vec<f64> = bnd.iter().map(|p| p[1]).collect();
-        check_element_size(h, polygon_area(&bx, &by).abs())?;
+        check_element_size(
+            options.element_size,
+            polygon_area(&bx, &by).abs(),
+            ymax - ymin,
+        )?;
     }
     // Thin parts of each material polygon: samples of its local thickness t
     // where t/2 is below the element size. Near such a sample the size is
@@ -1017,10 +1023,18 @@ pub fn build_fe_model(slope: &Slope, options: &FeModelOptions) -> Result<FeModel
         el_nu[e] = p.poissons_ratio.unwrap_or(DEFAULT_POISSONS_RATIO);
         el_psi[e] = (p.dilation_angle.unwrap_or(0.0) * PI) / 180.0;
         el_elastic[e] = rigid;
-        if !(el_e[e] > 0.0) || !(el_nu[e] > -1.0 && el_nu[e] <= MAX_POISSONS_RATIO) {
+        if !(el_e[e] > 0.0) || !(el_nu[e] > -1.0 && el_nu[e] < 0.5) {
             return Err(EngineError::range(format!(
                 "invalid elastic parameters for material \"{}\"",
                 m.name
+            )));
+        }
+        if el_nu[e] > MAX_POISSONS_RATIO {
+            return Err(EngineError::range(format!(
+                "Poisson's ratio of material \"{}\" (poissonsRatio) must be at most {}, not {}.",
+                m.name,
+                js::num::to_string(MAX_POISSONS_RATIO),
+                js::num::to_string(el_nu[e])
             )));
         }
         // Not in TypeScript: NaN gave a factor of safety of 0.

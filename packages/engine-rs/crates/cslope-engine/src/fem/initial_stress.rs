@@ -38,7 +38,7 @@ use crate::fem::model::{
 };
 use crate::fem::srm::{run_trial, SrmOptions, TrialSolver};
 use crate::js;
-use crate::model::input_limits::check_original_ground_level;
+use crate::model::input_limits::{check_original_ground_level, MAX_K0};
 use crate::model::slope::Slope;
 use crate::types::{InitialStress, MaterialId};
 use serde::{Deserialize, Serialize};
@@ -194,6 +194,13 @@ pub fn prepare_fe_model(
     if let Some(v) = initial.k0.filter(|v| k0 && !(v.is_finite() && *v >= 0.0)) {
         return Err(EngineError::range(format!(
             "K0 (k0) must be a finite number of 0 or more, not {}.",
+            js::num::to_string(v)
+        )));
+    }
+    if let Some(v) = initial.k0.filter(|v| k0 && *v > MAX_K0) {
+        return Err(EngineError::range(format!(
+            "K0 (k0) must be at most {}, not {}.",
+            js::num::to_string(MAX_K0),
             js::num::to_string(v)
         )));
     }

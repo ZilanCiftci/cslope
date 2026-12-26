@@ -11,12 +11,14 @@ use cslope_engine::types::validate_definition::{validate, validate_options, Issu
 use pyo3::prelude::*;
 use serde_json::Value;
 
-/// The counts the engine holds to a range and runs with: `validate` reports
-/// them, the result names the value used, and the run is not stopped.
-const CLAMPED: [&str; 3] = [
+/// The counts the engine holds to a range, and runs with when they are not
+/// whole numbers: `validate` reports them, the result names a value used that
+/// is another, and the run is not stopped.
+const COUNTS: [&str; 4] = [
     "/options/slices",
     "/options/iterations",
     "/options/refinedIterations",
+    "/options/maxIterations",
 ];
 
 /// A region without a material takes the first one: `model_to_definition`
@@ -24,9 +26,20 @@ const CLAMPED: [&str; 3] = [
 /// still run (whether to refuse them too is not decided, 2026-12-26).
 const FIRST_MATERIAL: [&str; 2] = ["unassigned-region", "missing-region-assignments"];
 
-fn stops(i: &Issue) -> bool {
-    let clamped = i.code == "range" && CLAMPED.contains(&i.path.as_str());
-    i.severity == Severity::Error && !clamped && !FIRST_MATERIAL.contains(&i.code.as_str())
+/// Whether an issue stops the run; `options` as the engine reads them.
+fn stops(i: &Issue, options: Option<&Value>) -> bool {
+    let count = || {
+        let key = i.path.strip_prefix("/options")?;
+        COUNTS.contains(&i.path.as_str()).then_some(())?;
+        options?.pointer(key)?.as_f64()
+    };
+    // (maxIterations out of range is what the engine refuses)
+    let runs = match i.code.as_str() {
+        "range" => i.path != "/options/maxIterations" && count().is_some(),
+        "type" => count().is_some(),
+        code => FIRST_MATERIAL.contains(&code),
+    };
+    i.severity == Severity::Error && !runs
 }
 
 /// `cslope.InvalidDefinition` (a ValueError) with the errors.
@@ -82,7 +95,9 @@ fn refuse_errors_with(
     let v: Value = from_py(definition, "slope definition")?;
     // (the validation divides the model into regions: Ctrl-C stops it)
     let mut errors = interruptible(|| validate(&v, options.as_ref()))?;
-    errors.retain(stops);
+    // (a document carries its options)
+    let given = options.as_ref().or_else(|| v.get("options"));
+    errors.retain(|i| stops(i, given));
     if errors.is_empty() {
         return Ok(());
     }
@@ -98,7 +113,7 @@ pub fn refuse_option_errors(
 ) -> PyResult<()> {
     let v: Value = from_py(options, "analysis options")?;
     let mut errors = validate_options(&v);
-    errors.retain(stops);
+    errors.retain(|i| stops(i, Some(&v)));
     if errors.is_empty() {
         return Ok(());
     }

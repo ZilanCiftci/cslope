@@ -183,7 +183,7 @@ Many values far outside any model were used without a word. Decided by the maint
 
 | Value | Limit | Outside it |
 |---|---|---|
-| Slices, trial and refinement surfaces, iterations, minimum entry–exit distance, reliability samples | the engine's ranges | held to the range as before, now with a warning that gives both values |
+| Slices, trial and refinement surfaces, iterations, minimum entry–exit distance, reliability samples | the engine's ranges | held to the range (slices and samples also rounded) as before, now with a warning that gives both values |
 | Tolerance | 1e-12 to 0.5 | refused (files hold 0.001 to 0.1) |
 | Iterations per surface (maxIterations) | 1 000 | warning; refused with a tolerance below 0.001 |
 | Partial factors on strength; on variable loads | 0.2 to 10; at most 10 | warning |
@@ -192,10 +192,10 @@ Many values far outside any model were used without a word. Decided by the maint
 | φ and γ of a spatial Mohr-Coulomb point | below 90°; at most 500 kN/m³ | warning (a refusal would drop an old file's earlier stage) |
 | Coordinates | 1e8 m from the origin | warning |
 | Distributed loads, line loads, reinforcement, piles (each) | 50 000 | the run is refused; the file opens |
-| Points of a line; materials, boundaries and water lines (each); custom surfaces, custom circles and region assignments (each) | 100 000; 10 000; 200 000 | the run is refused; the file opens |
-| Poisson's ratio; K0; mesh refinements | 0.495; 5; 3 | refused (files hold at most 0.49, 5 and 3) |
-| Dilation angle | 0° to 60° | warning (−90° and 90° or beyond: refused as before) |
-| Expected elements (2.5 · area / size²) | 50 000; 250 000 | warning; the run is refused |
+| Points of a line (outline, boundary, water line, waternet line, custom surface); materials, boundaries, water lines and lines of the waternet (each); custom surfaces, custom circles and region assignments (each) | 100 000; 10 000; 200 000 | the run is refused; the file opens |
+| Poisson's ratio; K0; mesh refinements | 0.495; 5; 3 | refused also in the options of `Slope.fem` (files hold at most 0.49, 5 and 3) |
+| Dilation angle | 0° to 60° | warning, although no file holds one: a negative angle has a meaning, and the tests take up to ±89.9° (−90° and 90° or beyond: refused as before) |
+| Expected elements (2.5 · area / size², also with the default size) | 50 000; 2 million | warning; the run is refused (the mesher stops at about 115 000 elements in any case) |
 | Element size | half the model's height | warning |
 | Original ground level above the model | 10 model heights; 100 km | warning; the run is refused |
 | Maximum of a random friction angle | below 90° | refused (no file holds one) |
@@ -205,7 +205,7 @@ Counts and meshes above their limits are refused although a file could hold them
 
 ### 2026-12-26: Python refuses to analyze what the validation calls an error
 
-The engine reads a definition leniently, so `cslope.analyse` ran a definition that `cslope.validate` reports as an error: with the water table's mode misspelled (`"Custom"`) the water was left out and F was 1.70 instead of 1.38. Decided by the maintainer: Python's functions that analyze (`analyse`, `fem_summary`, `reliability`, `Slope`) refuse such input with an error that names the value (`cslope.InvalidDefinition`); a warning stops nothing. The app, the browser version and the opening of project files are as before: the app analyzes half-built models, and the check is in the Python binding only (`crates/cslope-py/src/input.rs`). Two errors still run: the counts the engine holds to a range (see the entry on limits), and a region without a material, which the app gives the first material: `model_to_definition` makes such definitions of project files that open and run in the app. Validation adds about 0.03 ms to the run of a one-layer model and 3 ms to that of the largest verification models.
+The engine reads a definition leniently, so `cslope.analyse` ran a definition that `cslope.validate` reports as an error: with the water table's mode misspelled (`"Custom"`) the water was left out and F was 1.70 instead of 1.38. Decided by the maintainer: Python's functions that analyze (`analyse`, `fem_summary`, `reliability`, `Slope`) refuse such input with an error that names the value (`cslope.InvalidDefinition`); a warning stops nothing. The app, the browser version and the opening of project files are as before: the app analyzes half-built models, and the check is in the Python binding only (`crates/cslope-py/src/input.rs`). The rule is what `validate` calls an error, not what changes F: also a boundary that ends inside the model (`dangling-boundary`), two assignments in one region (`duplicate-region-assignment`), an assignment outside the model (`assignment-outside-model`) and a material named on a boundary without region assignments (`legacy-region-assignment`) stop the run, although the engine had an answer for each. A definition with only `materialBoundaries[].materialName` therefore no longer runs in Python; it needs `regionAssignments`. What still runs is a region without a material (`unassigned-region`, `missing-region-assignments`), which takes the first one as in the app, since `model_to_definition` makes such definitions of project files that open and run there; and the counts of slices, surfaces and iterations that the engine rounds or holds to a range (see the entry on limits). Turned down: an argument to run a refused definition anyway (`check=False`). Validation adds about 0.03 ms to the run of a one-layer model and 3 ms to that of the largest verification models.
 
 ### 2026-12-25: A warning when a circle left out of a Morgenstern-Price or Spencer search has a lower Bishop factor, from 1 %
 

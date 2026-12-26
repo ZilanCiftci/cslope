@@ -9,7 +9,7 @@
 use crate::error::{EngineError, Result};
 use crate::fem::model::polygon_area;
 use crate::js::num::to_string as num;
-use crate::model::slope::{AnalysisOptionsPatch, Slope};
+use crate::model::slope::{AnalysisOptionsPatch, Slope, MIN_MAX_ITERATIONS};
 use crate::types::material_models::MaterialModel;
 use crate::types::slope_definition::{material_model_of, SlopeDefinition, WaterTableValue};
 use crate::types::{FemAnalysisSettings, InitialStress};
@@ -64,6 +64,16 @@ pub fn check_tolerance(tolerance: f64, max_iterations: f64) -> Result<()> {
 /// lower limit: a small one leaves a favourable load out.
 pub const PARTIAL_FACTORS_NOTED: [f64; 2] = [0.2, 10.0];
 
+/// `maxIterations` below what the solvers need, for `validate` (its schema
+/// has no range for it; the result names it with the other counts).
+pub fn max_iterations_note(o: &AnalysisOptionsPatch) -> Option<InputNote> {
+    let asked = o.max_iterations.filter(|m| *m < MIN_MAX_ITERATIONS)?;
+    Some(InputNote {
+        path: "/maxIterations".into(),
+        message: clamped_message(MAX_ITERATIONS, asked, MIN_MAX_ITERATIONS)?,
+    })
+}
+
 /// Options that are taken as given but hardly meant.
 pub fn option_notes(o: &AnalysisOptionsPatch) -> Vec<InputNote> {
     let mut notes = Vec::new();
@@ -71,7 +81,7 @@ pub fn option_notes(o: &AnalysisOptionsPatch) -> Vec<InputNote> {
         notes.push(InputNote {
             path: "/maxIterations".into(),
             message: format!(
-                "maxIterations is {}: more than {} iterations for a surface is seldom meant (the default is 15) and can take very long.",
+                "{MAX_ITERATIONS}: {} is more than {} for a surface, which is seldom meant (the default is 15) and can take very long.",
                 num(m),
                 num(MAX_ITERATIONS_NOTED)
             ),
@@ -79,17 +89,17 @@ pub fn option_notes(o: &AnalysisOptionsPatch) -> Vec<InputNote> {
     }
     if let Some(Some(f)) = &o.partial_factors {
         let [lo, hi] = PARTIAL_FACTORS_NOTED;
-        for (key, v, lo) in [
-            ("cu", f.cu, lo),
-            ("cohesion", f.cohesion, lo),
-            ("tanPhi", f.tan_phi, lo),
-            ("variableLoad", f.variable_load, 0.0),
+        for (key, label, v, lo) in [
+            ("cu", "γcu", f.cu, lo),
+            ("cohesion", "γc'", f.cohesion, lo),
+            ("tanPhi", "γφ'", f.tan_phi, lo),
+            ("variableLoad", "γQ", f.variable_load, 0.0),
         ] {
             if v < lo || v > hi {
                 notes.push(InputNote {
                     path: format!("/partialFactors/{key}"),
                     message: format!(
-                        "The partial factor {key} is {}: design codes use 1 to about 2. Check the value.",
+                        "The partial factor {label} is {}: design codes use 1 to about 2. Check the value.",
                         num(v)
                     ),
                 });
@@ -99,41 +109,47 @@ pub fn option_notes(o: &AnalysisOptionsPatch) -> Vec<InputNote> {
     notes
 }
 
-/// A count held to its range: what was asked for and what is used.
-pub fn clamped_message(key: &str, asked: f64, used: f64) -> String {
-    format!(
-        "{key} is {}, outside its range: the analysis ran with {}.",
+/// The options as the analysis options window names them (the last one is
+/// not in the window; the assistant calls it so).
+const SLICES: &str = "Slices";
+const ITERATIONS: &str = "Iterations";
+const REFINED_ITERATIONS: &str = "Refined iterations";
+const MAX_ITERATIONS: &str = "Maximum iterations";
+
+/// A count used with another value than the one asked for (rounded, or held
+/// to its range), with both values; None when it is used as asked.
+pub fn clamped_message(label: &str, asked: f64, used: f64) -> Option<String> {
+    if asked == used {
+        return None;
+    }
+    let why = if crate::js::math::round(asked) == used {
+        "not a whole number"
+    } else {
+        "outside its range"
+    };
+    Some(format!(
+        "{label}: {} is {why}; {} is used instead.",
         num(asked),
         num(used)
-    )
+    ))
 }
 
-/// The options given that the slope holds to a range, with the value used.
+/// The options given that the slope uses with another value.
 pub fn clamped_options(slope: &Slope) -> Vec<String> {
     let given = slope.options_given();
-    let mut out = Vec::new();
-    for (key, asked, used) in [
+    let mut out: Vec<String> = [
+        (SLICES, given.slices, slope.slice_count()),
+        (ITERATIONS, given.iterations, slope.iterations()),
         (
-            "slices",
-            given.slices.map(crate::js::math::round),
-            slope.slice_count(),
-        ),
-        ("iterations", given.iterations, slope.iterations()),
-        (
-            "refinedIterations",
+            REFINED_ITERATIONS,
             given.refined_iterations,
             slope.refined_iterations(),
         ),
-        (
-            "maxIterations",
-            given.max_iterations,
-            slope.max_iterations(),
-        ),
-    ] {
-        if let Some(asked) = asked.filter(|a| *a != used) {
-            out.push(clamped_message(key, asked, used));
-        }
-    }
+        (MAX_ITERATIONS, given.max_iterations, slope.max_iterations()),
+    ]
+    .into_iter()
+    .filter_map(|(label, asked, used)| clamped_message(label, asked?, used))
+    .collect();
     let used = slope.min_failure_distance();
     if let Some(asked) = given.min_failure_dist.filter(|a| *a > used) {
         out.push(format!(
@@ -320,10 +336,11 @@ fn collect(def: &SlopeDefinition, pre: &str, say: &str, notes: &mut Vec<InputNot
 /// The most loads of a definition (distributed and line loads each): one
 /// takes about 22 kB, so 200 000 ended the process for want of memory.
 pub const MAX_LOADS: usize = 50_000;
-/// The most points of one line (the outline, a boundary, a water line):
+/// The most points of one line (the outline, a boundary, a water line, a
+/// line of the waternet, a custom surface):
 /// 100 000 take a minute or more.
 pub const MAX_LINE_POINTS: usize = 100_000;
-/// The most materials, boundaries and water lines of a definition.
+/// The most materials, boundaries, water lines and lines of the waternet.
 pub const MAX_PARTS: usize = 10_000;
 /// The most reinforcement elements, and piles.
 pub const MAX_ELEMENTS: usize = 50_000;
@@ -385,19 +402,32 @@ pub fn too_many(def: &SlopeDefinition) -> Option<InputNote> {
             MAX_LINE_POINTS,
         ));
     }
+    if let Some(w) = &def.waternet {
+        lists.push(("/waternet/headLines".into(), w.head_lines.len(), MAX_PARTS));
+        lists.push((
+            "/waternet/referenceLines".into(),
+            w.reference_lines.len(),
+            MAX_PARTS,
+        ));
+    }
     let over = |(_, n, most): &(String, usize, usize)| n > most;
     let found = lists.into_iter().find(over).or_else(|| {
-        let boundaries = def.material_boundaries.iter().flatten().enumerate();
-        let tables = def.water_tables.iter().flatten().enumerate();
-        boundaries
-            .map(|(i, b)| {
-                (
-                    format!("/materialBoundaries/{i}/coordinates"),
-                    &b.coordinates,
-                )
-            })
-            .chain(tables.map(|(i, w)| (format!("/waterTables/{i}/coordinates"), &w.coordinates)))
-            .map(|(path, c)| (path, c.len(), MAX_LINE_POINTS))
+        let boundaries = def.material_boundaries.iter().flatten();
+        let tables = def.water_tables.iter().flatten();
+        let heads = def.waternet.iter().flat_map(|w| &w.head_lines);
+        let references = def.waternet.iter().flat_map(|w| &w.reference_lines);
+        let surfaces = def.custom_surfaces.iter().flatten();
+        let boundaries = boundaries.map(|b| b.coordinates.len()).enumerate();
+        let tables = tables.map(|w| w.coordinates.len()).enumerate();
+        let heads = heads.map(|h| h.points.len()).enumerate();
+        let references = references.map(|r| r.points.len()).enumerate();
+        let surfaces = surfaces.map(|s| s.points.len()).enumerate();
+        (boundaries.map(|(i, n)| (format!("/materialBoundaries/{i}/coordinates"), n)))
+            .chain(tables.map(|(i, n)| (format!("/waterTables/{i}/coordinates"), n)))
+            .chain(heads.map(|(i, n)| (format!("/waternet/headLines/{i}/points"), n)))
+            .chain(references.map(|(i, n)| (format!("/waternet/referenceLines/{i}/points"), n)))
+            .chain(surfaces.map(|(i, n)| (format!("/customSurfaces/{i}/points"), n)))
+            .map(|(path, n)| (path, n, MAX_LINE_POINTS))
             .find(over)
     });
     if let Some((path, n, most)) = found {
@@ -415,10 +445,13 @@ pub fn too_many(def: &SlopeDefinition) -> Option<InputNote> {
 }
 
 /// Expected elements of a mesh (about 2.5 · area / size²) above which the
-/// finite element analysis is refused: 200 000 took more than 1.5 GB and no
-/// result within a minute.
-pub const MAX_FEM_ELEMENTS: f64 = 250_000.0;
-/// Expected elements that are named: 50 000 give no result within a minute.
+/// finite element analysis is refused. The mesher stops at 60 000 vertices,
+/// about 115 000 elements, so such a size is never reached; with a size of
+/// 0.08 m on a 50 m wide slope (200 000 expected) there was no result in 10
+/// minutes. With the default size a model 2000 times as long as it is high
+/// (1.5 million expected) still ran in 3 minutes, so it is not refused.
+pub const MAX_FEM_ELEMENTS: f64 = 2_000_000.0;
+/// Expected elements that are named: they take a minute or more.
 pub const FEM_ELEMENTS_NOTED: f64 = 50_000.0;
 /// An element size above this share of the model's height is named (the
 /// default is a twentieth).
@@ -429,6 +462,8 @@ pub const COARSE_SHARE: f64 = 0.5;
 pub const MAX_POISSONS_RATIO: f64 = 0.495;
 /// The largest K0 (the app's).
 pub const MAX_K0: f64 = 5.0;
+/// The most refinements of the mesh (the app's).
+pub const MAX_REFINEMENTS: f64 = 3.0;
 /// An original ground level this many model heights above the model is named.
 pub const GROUND_LEVEL_HEIGHTS: f64 = 10.0;
 /// The largest height of the original ground level above the model (m): the
@@ -439,15 +474,33 @@ fn expected_elements(area: f64, size: f64) -> f64 {
     2.5 * area / (size * size)
 }
 
-/// Refuses an element size that gives more elements than can be analysed.
-pub fn check_element_size(size: f64, area: f64) -> Result<()> {
-    let n = expected_elements(area, size);
-    if n <= MAX_FEM_ELEMENTS {
+/// The element size used when none is given: a twentieth of the height.
+pub fn default_element_size(height: f64) -> f64 {
+    height / 20.0
+}
+
+/// The element size as the messages name it.
+fn element_size_text(given: Option<f64>, height: f64) -> String {
+    match given {
+        Some(h) => format!("The element size (elementSize) {} m", num(h)),
+        None => format!(
+            "The default element size, a twentieth of the model's height ({} m),",
+            num(default_element_size(height))
+        ),
+    }
+}
+
+/// Refuses an element size, given or the default, that gives more elements
+/// than can be analysed.
+pub fn check_element_size(given: Option<f64>, area: f64, height: f64) -> Result<()> {
+    let n = expected_elements(area, given.unwrap_or(default_element_size(height)));
+    // (a model of no height is the mesher's to refuse)
+    if height <= 0.0 || n <= MAX_FEM_ELEMENTS {
         return Ok(());
     }
     Err(EngineError::range(format!(
-        "The element size (elementSize) {} m gives about {n:.1e} elements: at most {} can be analyzed. Choose at least {:.2} m.",
-        num(size),
+        "{} gives about {n:.1e} elements: at most {} can be analyzed. Choose at least {:.2} m.",
+        element_size_text(given, height),
         num(MAX_FEM_ELEMENTS),
         // (rounded up)
         ((2.5 * area / MAX_FEM_ELEMENTS).sqrt() * 100.0).ceil() / 100.0
@@ -482,19 +535,20 @@ pub fn fem_notes(
         message,
     };
     let mut notes = Vec::new();
-    if let Some(h) = fem.element_size {
-        let area = polygon_area(&x, &y).abs();
-        check_element_size(h, area).map_err(|e| note("elementSize", e.message))?;
-        let n = expected_elements(area, h);
-        if n > FEM_ELEMENTS_NOTED {
-            notes.push(note(
-                "elementSize",
-                format!(
-                    "The element size {} m gives about {n:.1e} elements: the analysis may take very long.",
-                    num(h)
-                ),
-            ));
-        }
+    let area = polygon_area(&x, &y).abs();
+    let size = fem.element_size;
+    check_element_size(size, area, height).map_err(|e| note("elementSize", e.message))?;
+    let n = expected_elements(area, size.unwrap_or(default_element_size(height)));
+    if n > FEM_ELEMENTS_NOTED {
+        notes.push(note(
+            "elementSize",
+            format!(
+                "{} gives about {n:.1e} elements: the analysis may take minutes or more.",
+                element_size_text(size, height)
+            ),
+        ));
+    }
+    if let Some(h) = size {
         if h > COARSE_SHARE * height {
             notes.push(note(
                 "elementSize",

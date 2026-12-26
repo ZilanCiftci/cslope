@@ -122,7 +122,7 @@ A material with an invalid value stops the run with its name and the problem, fo
 
 A coordinate that is not a finite number stops the run before anything is computed, with the place of the value in the model: *The value at /materialBoundaries/1/coordinates/2/0 is NaN: it must be a finite number.* is the x (0; 1 is the y) of the third point of the second material boundary, counting from 0. The windows of the app do not take such a value, so it comes from a script or a file: correct the value there.
 
-A model with more entries than can be analyzed stops the run with the list and the count, for example *udls has 200000 entries: at most 50000 can be analyzed.* An element size so small that the mesh would have more than about 250 000 elements stops the finite element analysis; the message gives the smallest size that can be used.
+A model with more entries than can be analyzed stops the run with the list and the count, for example *udls has 200000 entries: at most 50000 can be analyzed.* An element size so small that the mesh would have more than about 2 million elements stops the finite element analysis; the message gives the smallest size that can be used.
 
 ## The Taylor series does not run
 

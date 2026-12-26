@@ -149,3 +149,56 @@ def test_the_command_refuses(tmp_path, capsys):
 def test_the_excluded_materials_of_the_end_faces_are_a_list():
     with pytest.raises(cslope.InvalidDefinition, match="excludeMaterials: Expected a list"):
         cslope.analyse(examples.simple_slope(), {**QUICK, "sgi3d": {"enabled": True, "length": 10, "excludeMaterials": "Clay"}})
+
+
+def test_a_count_that_is_not_whole_runs_as_before():
+    d = examples.simple_slope()
+    o = {**QUICK, "slices": 30.4}
+    whole = cslope.analyse(d, {**QUICK, "slices": 30})
+    for r in (cslope.analyse(d, o), cslope.analyse(document(d, o))):
+        assert r["minFOS"] == whole["minFOS"]
+        assert [w["message"] for w in r["warnings"] if w["code"] == "option-clamped"] == [
+            "Slices: 30.4 is not a whole number; 30 is used instead."
+        ]
+    for more in ({"iterations": 1000.5}, {"maxIterations": 15.5}, {"refinedIterations": 10.5}):
+        r = cslope.analyse(d, {**QUICK, **more})
+        assert not [w for w in r["warnings"] if w["code"] == "option-clamped"]
+    s = cslope.Slope(d)
+    s.update_analysis_options({"slices": 30.4, "maxIterations": 15.5})
+    # (what is not a number is still refused)
+    with pytest.raises(cslope.InvalidDefinition, match="/options/slices"):
+        cslope.analyse(d, {**QUICK, "slices": True})
+
+
+def test_refused_options_leave_nothing_behind():
+    s = cslope.Slope(examples.simple_slope())
+    s.update_analysis_options(QUICK)
+    for bad in ({"slices": 5, "minSlipDepth": -1}, {"maxIterations": 5000, "tolerance": 1e-9}):
+        with pytest.raises(ValueError):
+            s.update_analysis_options(bad)
+    assert s.analysis_options == {k: v for k, v in QUICK.items()}
+    assert not [w for w in s.analyse()["warnings"] if w["code"] in ("option-clamped", "unusual-input")]
+
+
+@pytest.mark.parametrize(
+    ("more", "text"),
+    [
+        ({"initialStress": "k0", "k0": 1e4}, "K0"),
+        ({"adaptive": {"levels": 4}}, "adaptive.levels"),
+        ({"materialParameters": {"*": {"poissonsRatio": 0.499}}}, "at most 0.495, not 0.499"),
+    ],
+)
+def test_the_limits_of_slope_fem(more, text):
+    with pytest.raises(ValueError, match=text):
+        cslope.Slope(examples.simple_slope()).fem({"elementSize": 5, **more})
+
+
+def test_a_boundary_with_a_material_name_only_is_refused():
+    d = examples.simple_slope()
+    d["materialBoundaries"] = [{"coordinates": [[0, 3], [50, 3]], "materialName": d["materials"][0]["name"]}]
+    with pytest.raises(cslope.InvalidDefinition) as e:
+        cslope.analyse(d, QUICK)
+    assert "legacy-region-assignment" in {i["code"] for i in e.value.issues}
+    del d["materialBoundaries"][0]["materialName"]
+    d["regionAssignments"] = [{"point": [1, y], "materialName": d["materials"][0]["name"]} for y in (1, 5)]
+    assert cslope.analyse(d, QUICK)["minFOS"] > 0

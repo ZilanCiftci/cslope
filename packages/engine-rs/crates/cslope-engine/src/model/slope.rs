@@ -626,7 +626,7 @@ fn check_water_line(coordinates: &[Pt]) -> Result<()> {
 }
 
 /// Smallest useful inner iteration limit for the FOS solvers.
-const MIN_MAX_ITERATIONS: f64 = 6.0;
+pub(crate) const MIN_MAX_ITERATIONS: f64 = 6.0;
 
 /// The message of `assign_material` with an id that is not in the table
 /// (TypeScript: an object that is not a `Material`).
@@ -2070,7 +2070,22 @@ impl Slope {
     /// `porePressureHead`, `searchMethod` and `intersliceFunction` are made
     /// by deserialization here: they are enums.)
     pub fn update_analysis_options(&mut self, opts: &AnalysisOptionsPatch) -> Result<()> {
+        // Refused options change nothing: a call that sets several and fails
+        // on one left the others behind, also for later results' notes. The
+        // checks read the options and these two values only, so a slope
+        // without geometry answers for this one and for the one below.
+        let mut probe = Slope {
+            tolerance: self.tolerance,
+            max_iterations: self.max_iterations,
+            ..Slope::new()
+        };
+        probe.set_analysis_options(opts)?;
+        self.set_analysis_options(opts)?;
         self.options_given = self.options_given.merged(opts);
+        Ok(())
+    }
+
+    fn set_analysis_options(&mut self, opts: &AnalysisOptionsPatch) -> Result<()> {
         self.version += 1;
         // (the state before drawdown is static: no seismic load)
         if let Some(b) = self.drawdown_before.as_deref_mut() {

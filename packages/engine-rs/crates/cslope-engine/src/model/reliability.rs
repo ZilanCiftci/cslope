@@ -860,14 +860,9 @@ impl ReliabilitySteps {
             js::math::min(100000.0, js::math::round(self.ro.samples.unwrap_or(1000.0))),
         );
         self.n = n;
-        if let Some(asked) = self
-            .ro
-            .samples
-            .map(js::math::round)
-            .filter(|asked| *asked != n)
-        {
-            self.warnings.push(clamped_message("samples", asked, n));
-        }
+        let samples = self.ro.samples;
+        self.warnings
+            .extend(samples.and_then(|asked| clamped_message("Samples", asked, n)));
         let mut random = Rng::new(self.ro.seed.unwrap_or(1.0));
         let l = cholesky(&self.corr)?;
         let surface = &self.at_mean.as_ref().expect("the mean").1;

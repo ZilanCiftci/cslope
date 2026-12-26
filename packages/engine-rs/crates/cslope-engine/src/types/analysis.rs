@@ -5,7 +5,7 @@
 use crate::error::{EngineError, Result};
 use crate::js;
 use crate::model::canonical::SlopeOrientation;
-use crate::model::input_limits::{MAX_K0, MAX_POISSONS_RATIO};
+use crate::model::input_limits::{MAX_K0, MAX_POISSONS_RATIO, MAX_REFINEMENTS};
 use crate::types::material::Material;
 use crate::types::reinforcement::ReinforcementForce;
 use crate::types::sgi3d::{Sgi3dResult, Sgi3dSettings};
@@ -903,7 +903,7 @@ impl FemAnalysisSettings {
             );
         }
         // (ran as 3)
-        if self.refinement_levels > 3.0 {
+        if self.refinement_levels > MAX_REFINEMENTS {
             return bad(
                 "the number of refinements (refinementLevels)",
                 "at most 3",

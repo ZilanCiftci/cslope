@@ -28,7 +28,8 @@ use crate::model::build_slope::build_slope;
 use crate::model::canonical::to_canonical_slope_definition;
 use crate::model::geometry_ops::{keyhole_ring, polygonize_regions_detailed};
 use crate::model::input_limits::{
-    check_tolerance, definition_notes, fem_notes, option_notes, too_many, TOLERANCE_RANGE,
+    check_tolerance, definition_notes, fem_notes, max_iterations_note, option_notes, too_many,
+    TOLERANCE_RANGE,
 };
 use crate::model::result_warnings::outline_crossing_message;
 use crate::model::slope::AnalysisOptionsPatch;
@@ -293,6 +294,13 @@ fn content_checks(
         issues.push(Issue::warning(
             format!("{opt_prefix}{}", n.path),
             "unusual-value",
+            n.message,
+        ));
+    }
+    if let Some(n) = opts.as_ref().and_then(max_iterations_note) {
+        issues.push(Issue::warning(
+            format!("{opt_prefix}{}", n.path),
+            "option-clamped",
             n.message,
         ));
     }
