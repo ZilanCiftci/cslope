@@ -41,6 +41,7 @@ All notable changes to cSlope. Versions follow [semantic versioning](https://sem
 - Limit analysis bounds with Davis B's strength: the warning for a shallow slide along a cohesionless face takes the slide's factor with that strength and says so. Before, it took the higher factor without the reduction, and the warning could be missing. No factor of safety changes.
 - Reinforcement: a passive element that a slip surface crosses twice, with both ends in stable ground and its middle in the sliding mass, carries at most the pullout resistance inside the mass. Before, the resistance and the end capacity in the stable ground on the far side counted too, and the factor of safety came out too high, by 2.8 and 6.6 % in two searches on an embankment with a sheet under its berm. Elements crossed once, elements without pullout, active elements and piles give the same results as before.
 - Finite element analysis: a warning, with its number, for a reinforcement element that is left out because its midpoint is outside the model. Before, it was left out without a word, while limit equilibrium counted it. No result changes.
+- Documentation: the reinforcement page says that limit equilibrium takes the plate force of a nail or anchor as reaching the sliding mass, with a measured example against finite elements, and states what the default of the plate, the bonded length, interface friction, the moment capacity of a pile, a tension crack and the embedment of a pile mean in the analysis.
 
 ## [0.2.0] - 2026-12-20
 

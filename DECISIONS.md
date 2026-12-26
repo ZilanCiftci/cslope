@@ -159,6 +159,10 @@ The slope is used only where 0.02 < λ < 50. Used at every λ it lost V052a's up
 
 One golden value moved out of its tolerance (V055's lower bound, 1.346882 → 1.346587, −0.022 %; both lie within the search's tolerance below the root, 1.3476) and was regenerated. The maintainer accepted it, V012's new upper bounds and the changed search on 2026-12-26. The other bounds in golden/fem.json stay within the tolerance and keep their values.
 
+### 2026-12-26: The documentation states what reinforcement assumes; the behavior stays
+
+The reinforcement page says that limit equilibrium takes the plate force as reaching the sliding mass, with the measured example (a nailed slope with 50 kN plates on bare soil: 0.996 against 0.896 with finite elements), and seven conventions of the engine that were only in the code: the default of the plate in a definition, `bondedLength: 0`, interface friction per meter of slope, no surface load in its σ′v, the arm of a pile's moment capacity, an element that crosses the tension crack, and no check of a pile's embedment. Turned down: changing the defaults in the engine (it would change saved definitions).
+
 ### 2026-12-26: A reinforcement element left out of the finite element analysis gets a warning
 
 An element whose midpoint is outside the model is not in the finite element mesh, while limit equilibrium counts it. The result now says so, with the element's number, as for a pile without a diameter. No result changes. Turned down for now: clipping the element to the model's outline, as piles are (it moves results, and needs the capacity along the whole element at the cut).
