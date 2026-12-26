@@ -144,13 +144,10 @@ describe("forces on the slices", () => {
     return forcesFor({ x1: 22 - 6 * Math.sin(t), y1: -0.5 + 6 * Math.cos(t), x2: 22 + 6 * Math.sin(t), y2: -0.5 - 6 * Math.cos(t), tensileCapacity: 100, ...r });
   };
 
-  it("a passive element carries its force near the normal to the base, less the more steeply it is pushed, and nothing from 20°", () => {
-    expect(tilted(0, { application: "passive" })[0].force).toBeCloseTo(100, 12);
-    // (the slice base there is within about 1° of level: 5–7° past its normal)
-    const [part] = tilted(6, { application: "passive" });
-    expect(part.force).toBeGreaterThan(72);
-    expect(part.force).toBeLessThan(84);
-    expect(tilted(22, { application: "passive" })).toHaveLength(0);
+  it("a passive element within 2° of the normal to the base carries its force (along itself when pushed); one pushed more steeply does not", () => {
+    expect(tilted(0, { application: "passive" })).toHaveLength(1);
+    // (the slice base there is within about 1° of level)
+    expect(tilted(6, { application: "passive" })).toHaveLength(0);
   });
 
   it("an active element carries its full force along itself whatever its angle past the normal to the base", () => {

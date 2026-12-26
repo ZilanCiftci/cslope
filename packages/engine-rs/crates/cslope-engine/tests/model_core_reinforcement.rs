@@ -495,19 +495,15 @@ fn an_active_element_the_movement_would_push_carries_its_force_along_itself() {
 }
 
 #[test]
-fn a_passive_element_past_the_normal_carries_less_the_further_past_it_lies() {
+fn a_passive_element_within_2_degrees_of_the_normal_carries_its_force() {
     let at = |deg: f64| {
         let t = deg * PI / 180.0;
         forces_for(
             json!({ "x1": 22.0 - 6.0 * t.sin(), "y1": -0.5 + 6.0 * t.cos(), "x2": 22.0 + 6.0 * t.sin(), "y2": -0.5 - 6.0 * t.cos(), "tensileCapacity": 100, "application": "passive" }),
         )
     };
-    close(at(0.0)[0].force, 100.0, 12);
-    // From 2° the force falls linearly to nothing at 20° (2026-12-26; the
-    // slice base there is within about 1° of level).
-    let part = at(6.0)[0].force;
-    assert!((72.0..84.0).contains(&part), "{part}");
-    assert_eq!(at(22.0).len(), 0);
+    assert_eq!(at(0.0).len(), 1);
+    assert_eq!(at(6.0).len(), 0);
 }
 
 #[test]
@@ -578,29 +574,14 @@ fn an_active_element_past_the_normal_carries_its_full_force_along_itself() {
 }
 
 #[test]
-fn a_passive_element_past_the_normal_loses_its_force_from_2_to_20_degrees() {
-    // Full to 2°, half at 11°, a tenth at 18.2°, along the element itself
-    // whatever its force direction (2026-12-26; before, nothing beyond 2°).
-    for (deg, force) in [
-        (1.0, 100.0),
-        (1.99, 100.0),
-        (3.8, 90.0),
-        (11.0, 50.0),
-        (18.2, 10.0),
-    ] {
-        for direction in ["axial", "tangent", "bisector"] {
-            let (f, _, [ux, uy]) = pushed_by(
-                deg,
-                json!({ "application": "passive", "direction": direction }),
-            );
-            assert_eq!(f.len(), 1, "{deg}°");
-            close(f[0].force, force, 9);
-            close(f[0].fx, force * ux, 9);
-            close(f[0].fy, force * uy, 9);
-            assert!(f[0].passive);
-        }
-    }
-    for deg in [20.01, 30.0, 60.0] {
+fn a_passive_element_past_the_normal_is_dropped_beyond_2_degrees() {
+    // Unchanged by issue #143: within 2° along itself, beyond it nothing.
+    let (f, _, [ux, uy]) = pushed_by(1.0, json!({ "application": "passive" }));
+    assert_eq!(f.len(), 1);
+    close(f[0].fx, 100.0 * ux, 9);
+    close(f[0].fy, 100.0 * uy, 9);
+    assert!(f[0].passive);
+    for deg in [3.0, 10.0, 30.0] {
         assert!(
             pushed_by(deg, json!({ "application": "passive" }))
                 .0
