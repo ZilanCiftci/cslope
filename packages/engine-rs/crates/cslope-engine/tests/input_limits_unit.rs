@@ -10,6 +10,7 @@ use cslope_engine::model::build_slope::build_slope;
 use cslope_engine::model::input_limits::clamped_options;
 use cslope_engine::model::reliability::analyse_reliability;
 use cslope_engine::types::validate_definition::{validate, Severity};
+use cslope_engine::types::validation::validate_material_model;
 use cslope_engine::types::{AnalysisResult, AnalysisWarningCode, SlopeDefinition};
 use serde_json::{json, Value};
 
@@ -293,4 +294,37 @@ fn realistic_functions_give_no_note() {
         let w = issues(&def, &quick(), Severity::Warning);
         assert!(w.is_empty(), "{w:?}");
     }
+}
+
+#[test]
+fn spatial_points_that_are_hardly_meant_are_named_and_stay_valid() {
+    warned(
+        spatial(json!([[0, 0, 1, 90, 18]])),
+        quick(),
+        MODEL,
+        "Data point 1: the friction angle (φ) is 90°",
+    );
+    warned(
+        spatial(json!([[0, 0, 1, 30, 18], [5, 0, 1, 30, 500.5]])),
+        quick(),
+        MODEL,
+        "Data point 2: the unit weight (γ) is 500.5 kN/m³",
+    );
+    // not errors: the project readers drop an earlier stage's material that
+    // has any, and an old file keeps its stage (tests/earlier_stage.rs of
+    // cslope-project)
+    let model = serde_json::from_value(
+        json!({"kind": "spatial-mohr-coulomb", "unitWeight": 19, "dataPoints": [[0, 0, 1, 95, 600]]}),
+    )
+    .unwrap();
+    assert!(validate_material_model(&model).is_empty());
+    // in an earlier stage the note says so
+    let stage = spatial(json!([[0, 0, 1, 95, 18]]));
+    let def = with(simple(), json!({"earlierStage": stage}));
+    warned(
+        def,
+        quick(),
+        "/earlierStage/materials/0/model",
+        "Earlier stage: Material \"Soil\": Data point 1",
+    );
 }

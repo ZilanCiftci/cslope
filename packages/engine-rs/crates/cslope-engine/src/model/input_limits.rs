@@ -147,12 +147,34 @@ pub fn clamped_options(slope: &Slope) -> Vec<String> {
 /// to 1).
 pub const SHANSEP_EXPONENT_NOTED: [f64; 2] = [0.0, 1.5];
 
+/// The largest unit weight of a spatial data point without a note (kN/m³):
+/// the limit the other models have.
+const UNIT_WEIGHT_NOTED: f64 = 500.0;
+
 /// What is said of a material model that is valid but hardly meant.
 pub fn material_model_notes(model: &MaterialModel) -> Vec<String> {
     let mut out = Vec::new();
     match model {
         MaterialModel::AnisotropicFunction(m) => {
             modifier_notes(&m.modifier_function, "Modifier function", &mut out)
+        }
+        MaterialModel::SpatialMohrCoulomb(m) => {
+            for (i, p) in m.data_points.iter().enumerate() {
+                if p[3] >= 90.0 {
+                    out.push(format!(
+                        "Data point {}: the friction angle (φ) is {}°, a value below 90° is meant to be given.",
+                        i + 1,
+                        num(p[3])
+                    ));
+                }
+                if p[4] > UNIT_WEIGHT_NOTED {
+                    out.push(format!(
+                        "Data point {}: the unit weight (γ) is {} kN/m³, more than any soil's. Check the unit.",
+                        i + 1,
+                        num(p[4])
+                    ));
+                }
+            }
         }
         MaterialModel::Shansep(m) => {
             let [lo, hi] = SHANSEP_EXPONENT_NOTED;
