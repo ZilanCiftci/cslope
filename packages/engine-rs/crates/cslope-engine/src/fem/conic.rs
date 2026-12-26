@@ -23,6 +23,11 @@
 //!   "almost" statuses (reduced tolerances, about 1e-4) count as solved or
 //!   infeasible: far below the tolerance on F. A numerical failure is solved
 //!   again with more static regularisation within the time left.
+//! - The tolerances are 1e-7 on feasibility and 1e-6 on the duality gap,
+//!   where Clarabel's defaults are 1e-8 (PORTING.md, Decisions). A feasibility
+//!   of 1e-8 is no larger than the static regularisation (1e-8), and the last
+//!   digit is then slow to reach: the upper bound's programs took some 100
+//!   iterations instead of 20.
 //! - HiGHS (the TypeScript engine's alternative, which solves the linear
 //!   program in which each cone is replaced by the polygon inscribed in it
 //!   with p sides, Sloan 1988; Sloan & Kleeman 1995) is not ported: every
@@ -215,7 +220,7 @@ pub struct ConicSolution {
     pub detail: String,
     pub objective: f64,
     pub x: Vec<f64>,
-    /// Clarabel's dual variables of the scaled rows (equalities, nonnegative columns, cones), for diagnosis.
+    /// Clarabel's dual variables of the scaled rows (equalities, nonnegative columns, cones), for `objective_slope`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub z: Option<Vec<f64>>,
 }
@@ -237,6 +242,18 @@ fn status_name(s: SolverStatus) -> &'static str {
         SolverStatus::CallbackTerminated => "CallbackTerminated",
     }
 }
+
+/// Feasibility tolerance of the solver (scaled program): above the static regularisation.
+const FEASIBILITY_TOLERANCE: f64 = 1e-7;
+/// The largest product of the feasibility tolerance and the objective's scale.
+/// The objective is off by about three times this product: beside a very
+/// strong layer (rock) the flow rule's residual is multiplied by the rock's
+/// strength, and at 1e-7 the upper bound came out up to 7 % too low.
+const FEASIBILITY_ERROR: f64 = 1e-5;
+/// The strictest feasibility tolerance, which the solver still reaches.
+const MIN_FEASIBILITY_TOLERANCE: f64 = 1e-10;
+/// Tolerance of the solver on the duality gap (scaled program).
+const GAP_TOLERANCE: f64 = 1e-6;
 
 /// The outcome of one Clarabel run: status (None: setup error), x, objective, z, solve time (s).
 struct Run {
@@ -261,10 +278,14 @@ fn clarabel_solve(
     max_iter: u32,
     time_limit: f64,
     static_reg: f64,
+    feasibility: f64,
 ) -> Run {
     let p = CscMatrix::<f64>::zeros((n, n));
     let settings = DefaultSettingsBuilder::default()
         .verbose(false)
+        .tol_feas(feasibility)
+        .tol_gap_abs(GAP_TOLERANCE)
+        .tol_gap_rel(GAP_TOLERANCE)
         .max_iter(max_iter)
         .time_limit(time_limit)
         .static_regularization_constant(static_reg)
@@ -291,17 +312,127 @@ fn clarabel_solve(
     }
 }
 
+/// The sign that makes the objective one to minimise.
+fn sense_sign(prog: &ConicProgram) -> f64 {
+    if prog.sense == Sense::Max {
+        -1.0
+    } else {
+        1.0
+    }
+}
+
+/// The largest scaled objective coefficient (1 without an objective), by
+/// which the objective is divided for the solver.
+fn objective_scale(prog: &ConicProgram) -> f64 {
+    let mut q_max = 0.0;
+    for j in 0..prog.names.len() {
+        q_max = js::math::max(q_max, (prog.objective[j] * prog.scale[j]).abs());
+    }
+    if q_max > 0.0 {
+        q_max
+    } else {
+        1.0
+    }
+}
+
+/// The feasibility tolerance for a program whose objective is divided by `scale`.
+fn feasibility_tolerance(scale: f64) -> f64 {
+    js::math::max(
+        MIN_FEASIBILITY_TOLERANCE,
+        js::math::min(FEASIBILITY_TOLERANCE, FEASIBILITY_ERROR / scale),
+    )
+}
+
+/// The factor of equality `i` for the solver: one over its largest scaled coefficient.
+fn equality_factor(prog: &ConicProgram, i: usize) -> f64 {
+    let (cols, vals) = (&prog.eq_cols[i], &prog.eq_vals[i]);
+    let mut rmax = 0.0;
+    for k in 0..cols.len() {
+        rmax = js::math::max(rmax, (vals[k] * prog.scale[cols[k]]).abs());
+    }
+    if rmax > 0.0 {
+        1.0 / rmax
+    } else {
+        1.0
+    }
+}
+
+/// The factor of a cone for the solver, as a whole: one over its largest
+/// scaled coefficient or constant.
+fn cone_factor(prog: &ConicProgram, k: &Cone) -> f64 {
+    let mut cmax = 0.0;
+    for a in [&k.t, &k.u1, &k.u2] {
+        cmax = js::math::max(cmax, a.c.abs());
+        for i in 0..a.cols.len() {
+            cmax = js::math::max(cmax, (a.vals[i] * prog.scale[a.cols[i]]).abs());
+        }
+    }
+    if cmax > 0.0 {
+        1.0 / cmax
+    } else {
+        1.0
+    }
+}
+
+/// The derivative of the optimal objective of `prog` with the parameter it
+/// was built for, by the envelope theorem: the derivative of the Lagrangian
+/// at the solution `sol` with x and the dual variables held (e.g. Boyd &
+/// Vandenberghe 2004, Convex Optimization, § 5.6.3). `next` is the program
+/// at the parameter + `step`, with the same columns, rows and cones, and
+/// gives the derivatives of the coefficients. NaN without dual variables.
+///
+/// No term for the factors of the rows, which change with the parameter too:
+/// an equality has no residual, and a cone's row is orthogonal to its dual.
+pub fn objective_slope(
+    prog: &ConicProgram,
+    next: &ConicProgram,
+    sol: &ConicSolution,
+    step: f64,
+) -> f64 {
+    let Some(z) = &sol.z else {
+        return f64::NAN;
+    };
+    let x = &sol.x;
+    let value = |cols: &[usize], vals: &[f64]| -> f64 {
+        let mut v = 0.0;
+        for k in 0..cols.len() {
+            v += vals[k] * x[cols[k]];
+        }
+        v
+    };
+    // the change of the Lagrangian qᵀx + zᵀ(A x − b), as scaled for the solver
+    let mut change = 0.0;
+    for j in 0..x.len() {
+        change += (next.objective[j] - prog.objective[j]) * x[j];
+    }
+    change *= sense_sign(prog) / objective_scale(prog);
+    let neq = prog.eq_rhs.len();
+    for i in 0..neq {
+        let before = value(&prog.eq_cols[i], &prog.eq_vals[i]) - prog.eq_rhs[i];
+        let after = value(&next.eq_cols[i], &next.eq_vals[i]) - next.eq_rhs[i];
+        change += z[i] * equality_factor(prog, i) * (after - before);
+    }
+    // (the nonnegative columns' rows do not change)
+    let mut row = neq + prog.nonneg.iter().filter(|&&nonneg| nonneg).count();
+    for (k, k_next) in prog.cones.iter().zip(&next.cones) {
+        let w = cone_factor(prog, k);
+        for (a, a_next) in [(&k.t, &k_next.t), (&k.u1, &k_next.u1), (&k.u2, &k_next.u2)] {
+            let before = value(&a.cols, &a.vals) + a.c;
+            let after = value(&a_next.cols, &a_next.vals) + a_next.c;
+            change -= z[row] * w * (after - before);
+            row += 1;
+        }
+    }
+    sense_sign(prog) * objective_scale(prog) * change / step
+}
+
 /// Solve the program by Clarabel, scaled (see the header). `time_limit` in seconds.
 pub fn solve_clarabel(prog: &ConicProgram, time_limit: f64) -> ConicSolution {
     let n = prog.names.len();
     let s = &prog.scale;
     // objective, minimised, in scaled columns
-    let sign = if prog.sense == Sense::Max { -1.0 } else { 1.0 };
-    let mut q_max = 0.0;
-    for j in 0..n {
-        q_max = js::math::max(q_max, (prog.objective[j] * s[j]).abs());
-    }
-    let qs = if q_max > 0.0 { q_max } else { 1.0 };
+    let sign = sense_sign(prog);
+    let qs = objective_scale(prog);
     // rows: equalities (zero cone), nonnegative columns, cones (3 rows each); s = b − A x
     let mut rows_of: Vec<Vec<usize>> = vec![Vec::new(); n];
     let mut vals_of: Vec<Vec<f64>> = vec![Vec::new(); n];
@@ -312,11 +443,7 @@ pub fn solve_clarabel(prog: &ConicProgram, time_limit: f64) -> ConicSolution {
         let cols = &prog.eq_cols[i];
         let vals = &prog.eq_vals[i];
         // each equality divided by its largest scaled coefficient
-        let mut rmax = 0.0;
-        for k in 0..cols.len() {
-            rmax = js::math::max(rmax, (vals[k] * s[cols[k]]).abs());
-        }
-        let w = if rmax > 0.0 { 1.0 / rmax } else { 1.0 };
+        let w = equality_factor(prog, i);
         for k in 0..cols.len() {
             rows_of[cols[k]].push(m);
             vals_of[cols[k]].push(vals[k] * s[cols[k]] * w);
@@ -336,14 +463,7 @@ pub fn solve_clarabel(prog: &ConicProgram, time_limit: f64) -> ConicSolution {
     }
     for k in &prog.cones {
         // the cone scaled as a whole by its largest coefficient
-        let mut cmax = 0.0;
-        for a in [&k.t, &k.u1, &k.u2] {
-            cmax = js::math::max(cmax, a.c.abs());
-            for i in 0..a.cols.len() {
-                cmax = js::math::max(cmax, (a.vals[i] * s[a.cols[i]]).abs());
-            }
-        }
-        let w = if cmax > 0.0 { 1.0 / cmax } else { 1.0 };
+        let w = cone_factor(prog, k);
         for a in [&k.t, &k.u1, &k.u2] {
             for i in 0..a.cols.len() {
                 rows_of[a.cols[i]].push(m);
@@ -386,6 +506,7 @@ pub fn solve_clarabel(prog: &ConicProgram, time_limit: f64) -> ConicSolution {
     }
     let a = CscMatrix::new(m, n, colptr, rowval, nzval);
 
+    let feasibility = feasibility_tolerance(qs);
     let mut run = clarabel_solve(
         n,
         m,
@@ -396,6 +517,7 @@ pub fn solve_clarabel(prog: &ConicProgram, time_limit: f64) -> ConicSolution {
         400,
         js::math::max(0.1, time_limit),
         1e-8,
+        feasibility,
     );
     // A numerical failure is solved again with more static regularisation
     // (Clarabel's default 1e-8; 1e-6 solved V067's lower bound, whose rigid
@@ -408,7 +530,7 @@ pub fn solve_clarabel(prog: &ConicProgram, time_limit: f64) -> ConicSolution {
         Some(SolverStatus::NumericalError | SolverStatus::InsufficientProgress)
     ) && left > 0.1
     {
-        run = clarabel_solve(n, m, &q, &a, &b, &cone_list, 400, left, 1e-6);
+        run = clarabel_solve(n, m, &q, &a, &b, &cone_list, 400, left, 1e-6, feasibility);
     }
     let x: Vec<f64> = (0..n).map(|j| run.x[j] * s[j]).collect();
     let detail = match run.status {

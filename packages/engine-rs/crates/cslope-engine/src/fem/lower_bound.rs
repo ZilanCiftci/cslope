@@ -22,16 +22,17 @@
 //! pressure and surface loads). The factor of safety on strength is the
 //! reduction F at which λ(F) = 1: for φ = 0 everywhere λ(F) = λ(F0)·F0/F, so
 //! F = λ(F0)·F0 from one program at the first reduction tried F0 (1 by
-//! default); otherwise F is found by the secant method on
-//! log λ (Kim, Salgado & Lee 2002, J. Geotech. Geoenviron. Eng. 128(7),
-//! 546–557, fig. 3: iterate until the reference load is carried).
+//! default); otherwise F is found by iteration on log λ until the reference
+//! load is carried (Kim, Salgado & Lee 2002, J. Geotech. Geoenviron. Eng.
+//! 128(7), 546–557, fig. 3), with dλ/dF from the program's dual variables.
 //!
-//! Implementation choices (not from the literature): p = 24 sides; the
-//! secant method on log λ with trials tol/2 below its root, safeguarded by
-//! bisection of the bracket between the largest F that carries the loads
-//! and the smallest that does not, returning the largest evaluated F with
-//! λ(F) ≥ 1 once it lies within 0.002 of the root or of the bracket's other
-//! end (only such an F is a lower bound); fans of elements spanning at
+//! Implementation choices (not from the literature): p = 24 sides; the root
+//! of log λ over log F estimated from the last two trials and their slopes
+//! (`estimated_root`), with trials tol/2 below it, safeguarded by bisection
+//! of the bracket between the largest F that carries the loads and the
+//! smallest that does not, returning the largest evaluated F with λ(F) ≥ 1
+//! once it lies within 0.002 of the root or of the bracket's other end (only
+//! such an F is a lower bound); fans of elements spanning at
 //! most 30° within an element size of each corner and load's end of the
 //! ground surface (lower_bound_problem); the load factor on every load, weight
 //! included, as the strength reduction applies; a line load spread over the
@@ -48,8 +49,8 @@
 use crate::api::ctx::RunCtx;
 use crate::error::Result;
 use crate::fem::conic::{
-    affine, solve_clarabel, Cone, ConicProgram, ConicSolution, ConicStatus, Polygon,
-    ProgramBuilder, Sense,
+    affine, objective_slope, solve_clarabel, Cone, ConicProgram, ConicSolution, ConicStatus,
+    Polygon, ProgramBuilder, Sense,
 };
 use crate::fem::limit_common::{
     mean_unit_weight, pore_pressure_at, reduced_strength, strength_at, surface_line_loads,
@@ -61,7 +62,7 @@ use crate::model::geometry_ops::Polyline;
 use crate::model::slope::Slope;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::f64::consts::PI;
+use std::f64::consts::{LN_2, PI};
 
 /// Sectors per element at a singular point of the ground surface (see `lower_bound_problem`).
 const FAN_SECTORS: usize = 4;
@@ -1019,6 +1020,69 @@ pub fn lower_bound_problem(slope: &Slope, options: &LowerBoundOptions) -> Result
     })
 }
 
+/// Range of λ in which a trial's slope steers the search. Farther from 1 the
+/// slope says little of the root: a cohesionless soil makes λ jump (V052a's
+/// upper bound came out 15 % too high with the slopes used at every λ).
+const SLOPE_RANGE: (f64, f64) = (0.02, 50.0);
+/// Step in F, relative, over which the programs' coefficients are differenced
+/// for the slope.
+const SLOPE_STEP: f64 = 1e-6;
+
+/// A trial of the search on logarithmic axes: ln F, ln λ and d ln λ/d ln F.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LogTrial {
+    ln_f: f64,
+    ln_lambda: f64,
+    slope: f64,
+}
+
+impl LogTrial {
+    /// None where the slope is not to steer the search: λ outside
+    /// SLOPE_RANGE, or not falling with F.
+    fn new(f: f64, lambda: f64, dlambda_df: f64) -> Option<LogTrial> {
+        let slope = (dlambda_df * f) / lambda;
+        (lambda > SLOPE_RANGE.0 && lambda < SLOPE_RANGE.1 && slope < -1e-6).then(|| LogTrial {
+            ln_f: js::math::log(f),
+            ln_lambda: js::math::log(lambda),
+            slope,
+        })
+    }
+
+    /// Whether the root estimated from this trial and the one before may end
+    /// the search: both near λ = 1, not across a jump.
+    pub(crate) fn decides_with(&self, previous: Option<LogTrial>) -> bool {
+        let near = |t: &LogTrial| t.ln_lambda.abs() < LN_2;
+        near(self) && previous.is_some_and(|p| near(&p))
+    }
+
+    /// The F at which λ = 1 on the tangent at this trial (Newton's step).
+    pub(crate) fn newton_root(&self) -> f64 {
+        js::math::exp(self.ln_f - self.ln_lambda / self.slope)
+    }
+}
+
+/// The F at which λ = 1, estimated from the last two trials: cubic Hermite
+/// interpolation of ln F as a function of ln λ through both with their
+/// slopes; Newton's step from the last one, `b`, where the other has no slope
+/// to use or where λ = 1 lies far outside the two.
+pub(crate) fn estimated_root(a: Option<LogTrial>, b: LogTrial) -> f64 {
+    let Some(a) = a else {
+        return b.newton_root();
+    };
+    let h = b.ln_lambda - a.ln_lambda;
+    let u = -a.ln_lambda / h; // where ln λ = 0, from 0 at a to 1 at b
+    if h.abs() < 1e-14 || !(-0.5..=1.5).contains(&u) {
+        return b.newton_root();
+    }
+    let (u2, u3) = (u * u, u * u * u);
+    js::math::exp(
+        (2.0 * u3 - 3.0 * u2 + 1.0) * a.ln_f
+            + ((u3 - 2.0 * u2 + u) * h) / a.slope
+            + (3.0 * u2 - 2.0 * u3) * b.ln_f
+            + ((u3 - u2) * h) / b.slope,
+    )
+}
+
 /// The time and the programs of one bound's search (`lambdaAt`'s closure state).
 pub(crate) struct BoundSearch<'o> {
     options: &'o LowerBoundOptions,
@@ -1026,6 +1090,8 @@ pub(crate) struct BoundSearch<'o> {
     out_of_time: bool,
     pub(crate) trials: Vec<BoundTrial>,
     pub(crate) warnings: Vec<String>,
+    /// The last program solved, with its slope (None: not one to steer by).
+    pub(crate) last: Option<LogTrial>,
 }
 
 impl<'o> BoundSearch<'o> {
@@ -1036,6 +1102,7 @@ impl<'o> BoundSearch<'o> {
             out_of_time: false,
             trials: Vec::new(),
             warnings,
+            last: None,
         }
     }
 
@@ -1045,7 +1112,7 @@ impl<'o> BoundSearch<'o> {
         &mut self,
         ctx: &RunCtx,
         f: f64,
-        program: impl FnOnce(f64) -> ConicProgram,
+        program: impl Fn(f64) -> ConicProgram,
         sides: f64,
     ) -> Result<Option<(ConicSolution, f64)>> {
         ctx.check_cancelled()?;
@@ -1064,11 +1131,19 @@ impl<'o> BoundSearch<'o> {
             self.out_of_time = true;
             return Ok(None);
         }
+        let prog = program(f);
         let r = bound_solve(
-            &program(f),
+            &prog,
             sides,
             js::math::min(self.options.time_limit.unwrap_or(300.0), remaining),
         );
+        self.last = if r.status == ConicStatus::Optimal {
+            let step = SLOPE_STEP * f;
+            let slope = objective_slope(&prog, &program(f + step), &r, step);
+            LogTrial::new(f, r.objective, slope)
+        } else {
+            None
+        };
         Ok(Some((r, t0)))
     }
 
@@ -1216,45 +1291,35 @@ pub fn lower_bound(
                 *failed = js::math::min(*failed, f);
             }
         };
-        // Secant on g(F) = log λ(F), decreasing, root where λ = 1. The next
-        // trial is placed tol/2 below the secant's root, so that it lands on
-        // the admissible side; the search stops when a certified F lies within
-        // tol of the root estimate, or of a reduction that fails. A trial off
-        // the bracket between them, or after λ = 0 or ∞ (a cohesionless soil
-        // at the ground surface makes λ jump there: on V012 from 1.6 to 0 at
-        // its embankment's face, tan φ′/tan β = 0.80), bisects it.
-        let mut fa = f0;
-        let mut la = l1;
-        let mut fb = f0
-            * if l1 > 1.0 {
-                js::math::min(l1, 1.5)
-            } else {
-                js::math::max(l1, 0.67)
-            };
-        let mut lb = lambda_at(&mut search, fb)?;
-        certify(&mut best, &mut failed, fb, lb);
+        // log λ(F) is decreasing. Its root, where λ = 1, is estimated from the
+        // last two trials and their slopes. The next trial is placed tol/2
+        // below the estimate, so that it lands on the admissible side; the
+        // search stops when a certified F lies within tol of the estimate, or
+        // of a reduction that fails. A trial off the bracket between them, or
+        // after a λ far from 1 (a cohesionless soil at the ground surface
+        // makes λ jump: on V012 from 1.2 to 0 at F = 0.80), bisects it.
+        let mut previous = search.last;
+        let mut f = match previous {
+            Some(t) => {
+                js::math::min(2.0 * f0, js::math::max(f0 / 2.0, t.newton_root())) - tol / 2.0
+            }
+            None if l1 > 1.0 => f0 * js::math::min(l1, 1.5),
+            None => f0 * js::math::max(l1, 0.67),
+        };
+        let mut l = lambda_at(&mut search, f)?;
+        certify(&mut best, &mut failed, f, l);
         let mut reached = false;
         let mut root = f64::NAN;
-        let near = |l: f64| l > 0.5 && l < 2.0;
         let mut it = 0;
-        while it < 25 && !lb.is_nan() {
+        while it < 25 && !l.is_nan() {
             if best > 0.0 && failed - best <= tol {
                 reached = true;
                 break;
             }
             let mut next = f64::NAN;
-            if la > 0.0
-                && lb > 0.0
-                && la.is_finite()
-                && lb.is_finite()
-                && (js::math::log(lb) - js::math::log(la)).abs() >= 1e-14
-            {
-                root = js::math::max(
-                    0.05,
-                    fb - (js::math::log(lb) * (fb - fa)) / (js::math::log(lb) - js::math::log(la)),
-                );
-                // (the secant's root decides only from trials near λ = 1, not across a jump)
-                if best > 0.0 && best >= root - tol && near(la) && near(lb) {
+            if let Some(last) = search.last {
+                root = js::math::max(0.05, estimated_root(previous, last));
+                if (best - root).abs() <= tol && last.decides_with(previous) {
                     reached = true;
                     break;
                 }
@@ -1272,11 +1337,10 @@ pub fn lower_bound(
             if next < 0.05 || next > 100.0 {
                 break;
             }
-            fa = fb;
-            la = lb;
-            fb = next;
-            lb = lambda_at(&mut search, fb)?;
-            certify(&mut best, &mut failed, fb, lb);
+            previous = search.last;
+            f = next;
+            l = lambda_at(&mut search, f)?;
+            certify(&mut best, &mut failed, f, l);
             it += 1;
         }
         if !(best > 0.0) {

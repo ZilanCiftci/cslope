@@ -477,8 +477,11 @@ porters. Each names where it lives.
   `cargo build --target wasm32-unknown-unknown` builds. Same settings as the
   TypeScript module: verbose off, max_iter 400, time limit max(0.1, limit),
   static regularisation 1e-8, then 1e-6 after NumericalError or
-  InsufficientProgress; other settings (tolerances, equilibration, presolve)
-  are Clarabel's defaults on both sides. The engine reads no clock here:
+  InsufficientProgress; other settings (equilibration, presolve, the
+  reduced tolerances of the "Almost" statuses) are Clarabel's defaults on
+  both sides. The tolerances were too until 2026-12-25; since then they are
+  1e-7 on feasibility and 1e-6 on the gap, no longer TypeScript's 1e-8
+  ("The bounds' tolerances and search" below). The engine reads no clock here:
   the time left for the retry is the limit minus Clarabel's own
   `solve_time` (TypeScript reads `performance.now` around the call); both
   only matter when a limit is reached. Native and WebAssembly Clarabel gave
@@ -1114,6 +1117,17 @@ porters. Each names where it lives.
   loader (`solvers`) and its "could not be loaded" warning have no
   counterpart (Clarabel is linked in). The coarsened bound mesh is
   `SizeField::Scaled { factor: 2 }`.
+- **The bounds' tolerances and search (decided 2026-12-25, a deviation from
+  TypeScript)**: DECISIONS.md has the reasons and the measured moves. The
+  conic solver stops at a feasibility of 1e-7 and a gap of 1e-6 (conic.rs).
+  The search for λ(F) = 1 takes dλ/dF from the dual variables of each
+  program (`conic::objective_slope`, `lower_bound::estimated_root`) where
+  0.02 < λ < 50, in place of TypeScript's secant, and bisects after any
+  other λ. An estimated root ends the search only when the bound found lies
+  within the tolerance on both sides of it; TypeScript accepted a bound
+  anywhere on the far side, and so stopped across a jump of λ (V012's
+  Davis B upper bound 0.936, now 0.699). The comparisons with TypeScript
+  below were made before this.
 - **Exact ties of the lower bound's fans (accepted, not allowlisted
   values)**: the fans bisect, in an element near a singular point, its edge
   spanning the widest angle from it. Where the element has an edge on a
