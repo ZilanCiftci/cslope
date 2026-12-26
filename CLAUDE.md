@@ -6,6 +6,7 @@
 - No names of other programs in tracked files (`bun packages/website/scripts/check-names.ts --repo`).
 - Never skip, disable or loosen a test to get green; never edit a golden verification value to pass.
 - Keep the change to what was asked: no drive-by refactors of untouched code.
+- Every method, criterion and limit in the engine that can move analysis results rests on a source that was read: published research, a standard, or the manual of an established program, cited in the code and in DECISIONS.md. A threshold found by our own measurements, or thought out, is not a source. Where a problem has no sourced solution, report it and offer what the sources do offer (a warning, or a setting that the user chooses); never a quiet rule of our own. Say which sources were read in the original and which only as quoted elsewhere.
 - When unsure, stop and ask; do not guess. Above all for anything that can move analysis results, a default that changes existing models, or the file format.
 
 ## How work flows
