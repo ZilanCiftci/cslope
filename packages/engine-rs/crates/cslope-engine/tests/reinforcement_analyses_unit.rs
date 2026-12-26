@@ -14,12 +14,9 @@ use cslope_engine::api::ctx::RunCtx;
 use cslope_engine::api::run_analysis::run_analysis;
 use cslope_engine::model::canonical::to_canonical_slope_definition;
 use cslope_engine::model::reinforcement::apply_reinforcement;
-use cslope_engine::model::result_warnings::analysis_warnings;
 use cslope_engine::model::slices::{get_slices, SliceScratch};
 use cslope_engine::model::slope::{AnalysisOptionsPatch, Slope};
-use cslope_engine::types::{
-    AnalysisWarningCode, Pile, Reinforcement, ReinforcementForce, SlopeDefinition,
-};
+use cslope_engine::types::{Pile, Reinforcement, ReinforcementForce, SlopeDefinition};
 use model_core_support::{close, layered, material, mc, su};
 use serde_json::{json, Value};
 use solvers_support::run_verification;
@@ -347,15 +344,13 @@ fn axial_tangent_and_bisector_directions_on_the_slices() {
 }
 
 #[test]
-fn a_passive_element_the_movement_would_push_carries_its_force_one_that_misses_carries_nothing() {
+fn a_passive_element_the_movement_would_push_misses_the_surface_or_has_no_length_carries_nothing() {
     let passive = |v: Value| with(&v, json!({ "application": "passive" }));
-    // Pointing down-slope out of the mass: no angle limit (2026-12-26).
-    let f = forces_for(passive(
-        json!({ "x1": 20, "y1": 3.33, "x2": 34, "y2": -6, "tensileCapacity": 100 }),
-    ));
-    assert_eq!(f.len(), 1);
-    close(f[0].force, 100.0, 12);
-    close(f[0].fy / f[0].fx, -9.33 / 14.0, 9);
+    // Pointing down-slope out of the mass: compressed by the movement.
+    assert!(forces_for(passive(
+        json!({ "x1": 20, "y1": 3.33, "x2": 34, "y2": -6, "tensileCapacity": 100 })
+    ))
+    .is_empty());
     assert!(forces_for(passive(
         json!({ "x1": 35, "y1": -1, "x2": 38, "y2": -3, "tensileCapacity": 100 })
     ))
@@ -388,7 +383,7 @@ fn an_active_element_the_movement_would_push_carries_its_force_one_that_misses_c
 }
 
 #[test]
-fn an_element_carries_its_force_whatever_its_angle_to_the_base() {
+fn an_element_past_the_normal_to_the_base_carries_less_when_it_is_passive() {
     // the circle's lowest point is (22, −0.5), its base level there
     let at = |deg: f64, application: &str| {
         let t = deg * std::f64::consts::PI / 180.0;
@@ -399,9 +394,13 @@ fn an_element_carries_its_force_whatever_its_angle_to_the_base() {
             "application": application,
         }))
     };
-    assert_eq!(at(0.0, "passive").len(), 1);
-    // (the slice base there is within about 1° of level)
-    assert_eq!(at(6.0, "passive").len(), 1);
+    close(at(0.0, "passive")[0].force, 100.0, 12);
+    // From 2° the force falls linearly to nothing at 20° (2026-12-26; the
+    // slice base there is within about 1° of level).
+    let part = at(6.0, "passive")[0].force;
+    assert!((72.0..84.0).contains(&part), "{part}");
+    assert_eq!(at(22.0, "passive").len(), 0);
+    // Active: carried at both (issue #143).
     assert_eq!(at(0.0, "active").len(), 1);
     assert_eq!(at(6.0, "active").len(), 1);
 }
@@ -654,6 +653,52 @@ fn an_element_crossed_four_times_is_limited_on_each_side() {
 }
 
 #[test]
+fn a_reduced_force_at_one_crossing_limits_the_other() {
+    // The surface leaves the ground at 79° or so: a level element is a few
+    // degrees past the normal there and carries part of its force, 2 m of
+    // bond in front. At the other crossing it carries at most that part and
+    // the bond inside the mass.
+    let of = |past: f64, pullout: Value| {
+        let surface = json!({
+            "customSearchPlanes": [],
+            "customSurfaces": [{ "points": [[-2, 0], [-2.0 + 3.0 * past.to_radians().tan(), -3], [8, -2], [14, 5]] }],
+        });
+        let bar = sheet(json!({ "x1": -4, "x2": 34, "tensileCapacity": 5, "pullout": pullout }));
+        f_and_forces(clay_slope(json!([bar]), surface), "Janbu").1
+    };
+    for (past, share) in [(1.0, 1.0), (6.5, 0.75), (11.0, 0.5), (15.5, 0.25)] {
+        let forces = of(past, json!({ "kind": "bond", "strength": 0.2 }));
+        assert_eq!(forces.len(), 2, "{forces:?}");
+        let (a, b) = (forces[0][0], forces[1][0]);
+        close(forces[0][2], share * 0.2 * (a + 4.0), 9);
+        close(forces[1][2], share * 0.2 * (a + 4.0) + 0.2 * (b - a), 9);
+        // without pullout the bond has no limit
+        let forces = of(past, Value::Null);
+        close(forces[0][2], share * 5.0, 9);
+        close(forces[1][2], 5.0, 9);
+    }
+    // nothing at the first beyond 20°: the bond inside the mass
+    let forces = of(25.0, json!({ "kind": "bond", "strength": 0.2 }));
+    assert_eq!(forces.len(), 1, "{forces:?}");
+    let a = -2.0 + 0.5 * 25f64.to_radians().tan();
+    close(forces[0][2], 0.2 * (forces[0][0] - a), 9);
+}
+
+#[test]
+fn a_pushed_passive_sheet_does_not_draw_the_search_to_a_low_factor() {
+    // A sheet that ends inside the mass, in front of the toe: small surfaces
+    // around its end are pushed by it. With its full force there the search
+    // found factors far below the slope's own (2026-12-26).
+    let search = json!({ "customSearchPlanes": [], "customPlanesOnly": false });
+    let bare = f_and_forces(clay_slope(json!([]), search.clone()), "Bishop").0;
+    for x2 in [2.0, 5.0, 8.0] {
+        let bar = sheet(json!({ "x2": x2, "tensileCapacity": 200 }));
+        let f = f_and_forces(clay_slope(json!([bar]), search.clone()), "Bishop").0;
+        assert!(f > 0.99 * bare, "ends at {x2}: {f}, without {bare}");
+    }
+}
+
+#[test]
 fn an_element_pulled_at_both_crossings_keeps_its_force_at_both() {
     // The surface leaves the ground steeply at the toe (80.5°): an element at
     // 20° is pulled there and at the crest side, in tension all the way.
@@ -714,23 +759,18 @@ fn an_active_anchor_past_the_normal_gives_hoeks_plane_failure_solution() {
 }
 
 #[test]
-fn a_passive_anchor_past_the_normal_gives_the_plane_failure_with_its_force_divided_by_f() {
-    // As above with T/F: F W sin ψ + T sin δ = cL + (W cos ψ + T cos δ / F) tan φ,
-    // a quadratic in F. No angle limit (2026-12-26).
-    let t = 100.0;
-    let warned = |deg: f64| {
-        let d = block(json!([anchor_past_normal(
-            deg,
-            json!({ "application": "passive" })
-        )]));
-        let (_, slope) = run_verification(d, "Janbu", json!({}));
-        analysis_warnings(&slope, None)
-            .unwrap()
-            .into_iter()
-            .find(|w| w.code == AnalysisWarningCode::ReinforcementPastNormal)
-            .map(|w| w.message)
-    };
-    for deg in [1.0, 3.0, 10.0, 19.0, 21.0, 30.0] {
+fn a_passive_anchor_past_the_normal_gives_the_plane_failure_with_its_reduced_force() {
+    // As above with T/F, and T falling from its full value at 2° past the
+    // normal to nothing at 20° (2026-12-26):
+    // F W sin ψ + T sin δ = cL + (W cos ψ + T cos δ / F) tan φ, a quadratic in F.
+    for (deg, t) in [
+        (1.0, 100.0),
+        (3.8, 90.0),
+        (11.0, 50.0),
+        (18.2, 10.0),
+        (21.0, 0.0),
+        (30.0, 0.0),
+    ] {
         let d = f64::to_radians(deg);
         let (a, b) = (
             W * psi().sin(),
@@ -742,20 +782,7 @@ fn a_passive_anchor_past_the_normal_gives_the_plane_failure_with_its_force_divid
             let e = anchor_past_normal(deg, json!({ "application": "passive" }));
             close(fos(block(json!([e])), m, o.clone()), exact, digits);
         }
-        assert_eq!(warned(deg).is_some(), deg > 20.0, "{deg}°");
     }
-    let message = warned(30.0).unwrap();
-    assert!(
-        message.starts_with("Reinforcement 1 (30.0°) is more than 20° past the normal"),
-        "{message}"
-    );
-    // an active anchor is a known force: no warning
-    let d = block(json!([anchor_past_normal(30.0, json!({}))]));
-    let (_, slope) = run_verification(d, "Janbu", json!({}));
-    assert!(analysis_warnings(&slope, None)
-        .unwrap()
-        .iter()
-        .all(|w| w.code != AnalysisWarningCode::ReinforcementPastNormal));
 }
 
 /// The circles of the wall model: centre (34, cy), 0.3 m below the toe
@@ -845,7 +872,7 @@ fn angle_past_normal(cy: f64, ([px, py], [ux, uy]): Line) -> (f64, usize) {
 }
 
 #[test]
-fn f_is_continuous_across_the_old_2_degree_threshold() {
+fn f_is_continuous_across_2_degrees_past_the_normal() {
     // Issue #143: an anchor through the steep part of a circle behind the
     // wall, 1.9° past the normal to the base it crosses (on the pushed
     // side), and a neighbouring circle (its centre 0.1–0.3 m lower) on which
@@ -896,7 +923,7 @@ fn f_is_continuous_across_the_old_2_degree_threshold() {
         "active {a1} {a2}, bare {b1} {b2}"
     );
     assert!(a2 > 1.05 * b2, "active {a2} bare {b2}");
-    // The passive anchor too, since 2026-12-26.
+    // The passive anchor too, since 2026-12-26 (before, it was dropped there).
     let (p1, p2) = (
         wall_fos(c1, Some((line, "passive"))),
         wall_fos(c2, Some((line, "passive"))),

@@ -438,16 +438,15 @@ fn axial_tangent_and_bisector_directions_the_bisector_halves_the_angle() {
 }
 
 #[test]
-fn a_passive_element_the_movement_would_push_carries_its_force_along_itself() {
-    // (no angle limit since 2026-12-26; before, it carried nothing)
+fn a_passive_element_the_movement_would_push_carries_nothing() {
+    // (issue #143: the rule is for passive elements; these were the default,
+    // active, before)
     let passive = json!({ "application": "passive" });
-    let pushed = forces_for(with(
+    assert!(forces_for(with(
         &json!({ "x1": 20, "y1": 3.33, "x2": 34, "y2": -6, "tensileCapacity": 100 }),
-        passive.clone(),
-    ));
-    assert_eq!(pushed.len(), 1);
-    close(pushed[0].fx, 1400.0 / 14f64.hypot(9.33), 9);
-    close(pushed[0].fy, -933.0 / 14f64.hypot(9.33), 9);
+        passive.clone()
+    ))
+    .is_empty());
     assert!(forces_for(with(
         &json!({ "x1": 35, "y1": -1, "x2": 38, "y2": -3, "tensileCapacity": 100 }),
         passive.clone()
@@ -496,16 +495,19 @@ fn an_active_element_the_movement_would_push_carries_its_force_along_itself() {
 }
 
 #[test]
-fn a_passive_element_carries_its_force_whatever_its_angle_past_the_normal() {
+fn a_passive_element_past_the_normal_carries_less_the_further_past_it_lies() {
     let at = |deg: f64| {
         let t = deg * PI / 180.0;
         forces_for(
             json!({ "x1": 22.0 - 6.0 * t.sin(), "y1": -0.5 + 6.0 * t.cos(), "x2": 22.0 + 6.0 * t.sin(), "y2": -0.5 - 6.0 * t.cos(), "tensileCapacity": 100, "application": "passive" }),
         )
     };
-    assert_eq!(at(0.0).len(), 1);
-    assert_eq!(at(6.0).len(), 1);
-    close(at(6.0)[0].force, 100.0, 12);
+    close(at(0.0)[0].force, 100.0, 12);
+    // From 2° the force falls linearly to nothing at 20° (2026-12-26; the
+    // slice base there is within about 1° of level).
+    let part = at(6.0)[0].force;
+    assert!((72.0..84.0).contains(&part), "{part}");
+    assert_eq!(at(22.0).len(), 0);
 }
 
 #[test]
@@ -576,20 +578,35 @@ fn an_active_element_past_the_normal_carries_its_full_force_along_itself() {
 }
 
 #[test]
-fn a_passive_element_past_the_normal_carries_its_full_force_along_itself() {
-    // No angle limit (2026-12-26; before, nothing beyond 2°), and as an
-    // active element whatever its force direction.
-    for deg in [1.0, 3.0, 10.0, 30.0, 60.0] {
+fn a_passive_element_past_the_normal_loses_its_force_from_2_to_20_degrees() {
+    // Full to 2°, half at 11°, a tenth at 18.2°, along the element itself
+    // whatever its force direction (2026-12-26; before, nothing beyond 2°).
+    for (deg, force) in [
+        (1.0, 100.0),
+        (1.99, 100.0),
+        (3.8, 90.0),
+        (11.0, 50.0),
+        (18.2, 10.0),
+    ] {
         for direction in ["axial", "tangent", "bisector"] {
             let (f, _, [ux, uy]) = pushed_by(
                 deg,
                 json!({ "application": "passive", "direction": direction }),
             );
             assert_eq!(f.len(), 1, "{deg}°");
-            close(f[0].fx, 100.0 * ux, 9);
-            close(f[0].fy, 100.0 * uy, 9);
+            close(f[0].force, force, 9);
+            close(f[0].fx, force * ux, 9);
+            close(f[0].fy, force * uy, 9);
             assert!(f[0].passive);
         }
+    }
+    for deg in [20.01, 30.0, 60.0] {
+        assert!(
+            pushed_by(deg, json!({ "application": "passive" }))
+                .0
+                .is_empty(),
+            "{deg}°"
+        );
     }
 }
 

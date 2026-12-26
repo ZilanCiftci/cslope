@@ -419,7 +419,6 @@ export type AnalysisWarningCode =
   | "local-surface"
   | "outline-crosses-itself"
   | "lower-bishop-factor"
-  | "reinforcement-past-normal"
   | "option-clamped"
   | "unusual-input";
 

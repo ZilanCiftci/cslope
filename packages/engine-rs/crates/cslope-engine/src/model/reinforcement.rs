@@ -14,9 +14,9 @@
 //!
 //! A slip surface can cross an element more than once (a sheet or bar that
 //! passes through the sliding mass and out on the far side). A passive
-//! element that is pulled at one of them carries no force where the movement
-//! pushes it, and what it carries at the other crossings is then limited by
-//! the pullout between them (`limit_between_crossings`).
+//! element carries less, or nothing, at a crossing where the movement pushes
+//! it (`tension_share`), and what it carries at the other crossings is then
+//! limited by that and the pullout between them (`limit_between_crossings`).
 
 use crate::error::{EngineError, Result};
 use crate::js;
@@ -202,12 +202,23 @@ pub fn effective_vertical_stress_with_loads(slope: &Slope, x: f64, y: f64) -> f6
     base + q
 }
 
-/// cos 88°: the movement's component along a passive element beyond which
-/// it counts as pushed (2° past the normal to the base, cSlope's own
-/// tolerance) when the surface crosses it more than once; see
-/// `apply_reinforcement`.
-fn near_normal() -> f64 {
-    js::math::cos((88.0 * PI) / 180.0)
+/// Angles (degrees) past the normal to the base, on the side the movement
+/// pushes, up to which a passive element carries its full force and from
+/// which it carries nothing (decided 2026-12-26, DECISIONS.md).
+const FULL_FORCE_TO_DEG: f64 = 2.0;
+const NO_FORCE_FROM_DEG: f64 = 20.0;
+
+/// Share of its force that a passive element carries where the movement has
+/// the component `along` on its unit vector into the stable ground: 1 where
+/// the element is pulled and up to FULL_FORCE_TO_DEG past the normal, then
+/// falling linearly with the angle to 0 at NO_FORCE_FROM_DEG.
+fn tension_share(along: f64) -> f64 {
+    if along <= 0.0 {
+        return 1.0;
+    }
+    let past = (js::math::asin(js::math::min(along, 1.0)) * 180.0) / PI;
+    let share = (NO_FORCE_FROM_DEG - past) / (NO_FORCE_FROM_DEG - FULL_FORCE_TO_DEG);
+    js::math::min(1.0, js::math::max(0.0, share))
 }
 
 /// Whether a point lies below the ground surface.
@@ -415,8 +426,8 @@ pub fn envelope_at(env: &ReinforcementEnvelope, s: f64) -> f64 {
 }
 
 /// Pullout (per element) that the element can develop between two points
-/// at distances s0 and s from end 1, for its force to grow from 0 at s0 to
-/// that at s. The capacities of the ends are not in it.
+/// at distances s0 and s from end 1, for its force to grow from that at
+/// s0 to that at s. The capacities of the ends are not in it.
 fn pullout_between(env: &ReinforcementEnvelope, s0: f64, s: f64) -> f64 {
     if env.anchored {
         // Without pullout the bond has no limit: Tmax everywhere.
@@ -439,16 +450,17 @@ fn pullout_between(env: &ReinforcementEnvelope, s0: f64, s: f64) -> f64 {
 }
 
 /// Limit of the force (per element) at distance s from end 1 from the
-/// crossings of the same element, at the distances `free`, where it carries
-/// nothing. Between two crossings the element is held by the soil alone, so
-/// equilibrium of the piece between them gives |T(s) − T(s0)| ≤ ∫ r: with
-/// T(s0) = 0 the force at s is at most the pullout between the two. Pullout
-/// resistance and end capacity beyond s0 cannot reach s without tension at
-/// s0. (Where the element carries a force at every crossing, `envelope_at`
-/// already meets this condition between them.)
-fn limit_between_crossings(env: &ReinforcementEnvelope, s: f64, free: &[f64]) -> f64 {
-    free.iter().fold(f64::INFINITY, |limit, &s0| {
-        js::math::min(limit, pullout_between(env, s0, s))
+/// crossings of the same element where it carries less than its capacity,
+/// given as (distance from end 1, force there). Between two crossings the
+/// element is held by the soil alone, so equilibrium of the piece between
+/// them gives |T(s) − T(s0)| ≤ ∫ r: the force at s is at most the force at s0
+/// and the pullout between the two. Pullout resistance and end capacity
+/// beyond s0 cannot reach s without that tension at s0. (Where the element
+/// carries its capacity at every crossing, `envelope_at` already meets this
+/// condition between them.)
+fn limit_between_crossings(env: &ReinforcementEnvelope, s: f64, reduced: &[(f64, f64)]) -> f64 {
+    reduced.iter().fold(f64::INFINITY, |limit, &(s0, t0)| {
+        js::math::min(limit, t0 + pullout_between(env, s0, s))
     })
 }
 
@@ -545,14 +557,14 @@ fn add_force(s: &mut Slice, force: ReinforcementForce, cx: f64, cy: f64, at: Opt
 /// Apply the reinforcement forces to the slices of a slip surface: where
 /// an element crosses a slice base, its force acts on that slice at the
 /// crossing. The force pulls the sliding mass towards the part of the
-/// element in stable ground, whatever its angle to the base (the rules and
-/// their sources are in the loop). Only a passive element crossed more than
-/// once, and pulled at one of the crossings, carries nothing where the
-/// movement pushes it more than 2° past the normal to the base, and at its
-/// other crossings no more than the pullout between them (when it goes on in
-/// stable ground beyond the first). (cx, cy) is the centre / axis point for
-/// moments, the solvers' convention: driving moment of a force
-/// (Fx, Fdown) at (x, y) is Fdown·(cx − x) + Fx·(cy − y).
+/// element in stable ground. A passive element that the movement would
+/// push (compress) carries its full force up to 2° past the normal to the
+/// base, less beyond and nothing from 20° (`tension_share`), and at its other
+/// crossings no more than that and the pullout between them (when it goes on
+/// in stable ground beyond the first); an active element always carries its
+/// force (the rules and their sources are in the loop). (cx, cy) is the
+/// centre / axis point for moments, the solvers' convention: driving moment
+/// of a force (Fx, Fdown) at (x, y) is Fdown·(cx − x) + Fx·(cy − y).
 ///
 /// Returns the applied forces.
 pub fn apply_reinforcement(
@@ -571,7 +583,6 @@ pub fn apply_reinforcement(
     } else {
         &[]
     };
-    let near_normal = near_normal();
     // Where the slip surface leaves the ground (the mass moves towards +x).
     let last = &slices[slices.len() - 1];
     let exit = [last.x_right, last.y1_bottom];
@@ -594,13 +605,19 @@ pub fn apply_reinforcement(
                 (ax, ay)
             }
         };
-        // The crossings where the movement pushes a passive element.
-        let pushed = |c: &Crossing| {
+        // Share of the force at a crossing: less than 1 where the movement
+        // pushes a passive element (below).
+        let share = |c: &Crossing| {
             let (dx, dy) = stable(c);
-            passive && dx * c.tx + dy * c.ty >= near_normal
+            if passive {
+                tension_share(dx * c.tx + dy * c.ty)
+            } else {
+                1.0
+            }
         };
-        // Whether the element goes on in stable ground beyond a crossing. An end on the slip surface has nothing beyond it, and where
-        // the surface leaves the ground the element is out of the soil: the
+        // Whether the element goes on in stable ground beyond a crossing.
+        // An end on the slip surface has nothing beyond it, and where the
+        // surface leaves the ground the element is out of the soil: the
         // capacity of that end (a plate) then holds the sliding mass, as it
         // does for a surface that passes just outside it.
         let goes_on = |c: &Crossing| {
@@ -613,17 +630,19 @@ pub fn apply_reinforcement(
             };
             beyond > ON_SURFACE && js::math::hypot(&[c.px - exit[0], c.py - exit[1]]) > ON_SURFACE
         };
-        // An element crossed more than once, held in stable ground beyond a
-        // crossing where it is pulled, carries nothing where it is pushed:
-        // with its force at both, the two would cancel, although the soil
-        // inside the mass holds on to it.
-        let held = found.iter().any(|c| !pushed(c) && goes_on(c));
-        let slack = |c: &Crossing| held && pushed(c);
-        let free: Vec<f64> = found
-            .iter()
-            .filter(|c| slack(c) && goes_on(c))
-            .map(|c| c.t * env.length)
-            .collect();
+        // The crossings with less than the capacity that limit the others.
+        let reduced: Vec<(f64, f64)> = if found.len() > 1 {
+            found
+                .iter()
+                .filter(|c| share(c) < 1.0 && goes_on(c))
+                .map(|c| {
+                    let s = c.t * env.length;
+                    (s, share(c) * envelope_at(env, s))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         for c in &found {
             let (dx, dy) = stable(c);
             let &Crossing {
@@ -638,14 +657,14 @@ pub fn apply_reinforcement(
             // side, the movement would shorten it; it is asin(along) past the
             // normal to the base.
             //
-            // Passive elements (application "passive", divided by F) carry their
-            // force along themselves there, whatever the angle (decided
-            // 2026-12-26, DECISIONS.md). A real nail goes into compression as
-            // the angle grows (Recommendations Clouterre 1991, §2.2.3 and
-            // §3.2.2.3: still in tension up to 10–20° past the normal, the
-            // tension falling gradually), so the result warns beyond
-            // PAST_NORMAL_WARNING_DEG (result_warnings.rs). At a crossing where
-            // an element crossed more than once is `free` it carries nothing.
+            // Passive elements (application "passive", divided by F) act in
+            // tension only: compression in a nail is not counted (Recommendations
+            // Clouterre 1991, §3.2.2.3, pp. 124–126; nails steeper than about
+            // 40–45° may be in compression, FHWA GEC 7, Lazarte et al. 2015,
+            // §6.3.3c, p. 149). Clouterre finds a nail still in tension up to
+            // 10–20° past the normal, the tension falling gradually (§2.2.3):
+            // cSlope lets it fall linearly from 2° to 20° (`tension_share`;
+            // the straight line is its own), along the element itself.
             //
             // Active elements (application "active" or absent, not divided by F:
             // prestressed anchors) are known external forces whatever the
@@ -657,13 +676,10 @@ pub fn apply_reinforcement(
             // anchor (Practical Rock Engineering), which takes the anchor at its
             // real angle to the normal.
             let along = dx * tx + dy * ty;
-            if slack(c) {
-                continue;
-            }
             let s = t * env.length;
-            let mut capacity = envelope_at(env, s);
-            if !free.is_empty() {
-                capacity = js::math::min(capacity, limit_between_crossings(env, s, &free));
+            let mut capacity = share(c) * envelope_at(env, s);
+            if !reduced.is_empty() {
+                capacity = js::math::min(capacity, limit_between_crossings(env, s, &reduced));
             }
             let magnitude = capacity / r.spacing.unwrap_or(1.0);
             if !(magnitude > 0.0) {
