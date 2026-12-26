@@ -366,3 +366,28 @@ fn a_count_that_cannot_be_analysed_is_refused() {
         refused(with(simple(), more), quick(), path, text);
     }
 }
+
+// ── far coordinates, loads, water ─────────────────────────────────
+
+fn shifted(d: f64) -> Value {
+    let mut def = simple();
+    for p in def["coordinates"].as_array_mut().unwrap() {
+        p[0] = json!(p[0].as_f64().unwrap() + d);
+    }
+    def
+}
+
+#[test]
+fn coordinates_far_from_the_origin_are_named() {
+    for d in [6.5e9, -1e9] {
+        warned(
+            shifted(d),
+            quick(),
+            "/coordinates",
+            "m from the origin: beyond 1e8 m",
+        );
+    }
+    // a national grid in metres
+    let r = run(&shifted(6.5e6), quick()).unwrap();
+    assert!(said(&r, AnalysisWarningCode::UnusualInput).is_empty());
+}

@@ -248,6 +248,12 @@ fn modifier_notes(points: &[[f64; 2]], what: &str, out: &mut Vec<String>) {
     }
 }
 
+/// A coordinate beyond this (m) costs digits: up to 1e7 m the factors of the
+/// verification problems keep within 0.2 %, at 1e9 m they move by up to
+/// 1.2 %, at 1e12 m they are wrong. National grids reach about 1e7 m; one
+/// read in millimetres is beyond.
+pub const FAR_COORDINATE: f64 = 1e8;
+
 /// Values of a definition that are used as given but hardly meant, the
 /// earlier stage's included. The messages hold for the model as given and
 /// for its canonical (mirrored) form.
@@ -261,6 +267,19 @@ pub fn definition_notes(def: &SlopeDefinition) -> Vec<InputNote> {
 }
 
 fn collect(def: &SlopeDefinition, pre: &str, say: &str, notes: &mut Vec<InputNote>) {
+    let far = def
+        .coordinates
+        .iter()
+        .flatten()
+        .fold(0.0, |m, v| crate::js::math::max(m, v.abs()));
+    if far > FAR_COORDINATE {
+        notes.push(InputNote {
+            path: format!("{pre}/coordinates"),
+            message: format!(
+                "{say}The model's coordinates reach {far:.3e} m from the origin: beyond {FAR_COORDINATE:.0e} m the factor of safety loses digits. Check the unit (metres), or move the model closer to the origin."
+            ),
+        });
+    }
     for (i, m) in def.materials.iter().enumerate() {
         let Ok(model) = material_model_of(m) else {
             continue;
