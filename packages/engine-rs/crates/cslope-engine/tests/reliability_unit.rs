@@ -106,6 +106,80 @@ fn input_checks() {
         json!({ "method": "taylor" })
     )
     .contains("no material 4"));
+    // a range that holds no value, a count or a seed that is not a number
+    let mc = |extra: Value| {
+        let mut ro = json!({ "method": "monte-carlo", "samples": 10 });
+        for (k, x) in extra.as_object().unwrap() {
+            ro[k] = x.clone();
+        }
+        ro
+    };
+    assert_eq!(
+        err(json!([sv(json!({ "min": 45, "max": 35 }))]), mc(json!({}))),
+        "Random variable 1 (undrainedShearStrength): the minimum 45 is above the maximum 35."
+    );
+    assert!(err(json!([sv(json!({ "min": "NaN" }))]), mc(json!({})))
+        .contains("the minimum and the maximum must be numbers"));
+    assert!(err(json!([sv(json!({ "max": "NaN" }))]), mc(json!({})))
+        .contains("the minimum and the maximum must be numbers"));
+    for samples in [
+        json!(0),
+        json!(-1),
+        json!("NaN"),
+        json!("Infinity"),
+        json!(0.4),
+    ] {
+        let e = err(json!([sv(json!({}))]), mc(json!({ "samples": samples })));
+        assert!(
+            e.starts_with("The number of samples must be a number of at least 1, not "),
+            "{e}"
+        );
+    }
+    assert_eq!(
+        err(json!([sv(json!({}))]), mc(json!({ "seed": "NaN" }))),
+        "The seed must be a finite number, not NaN."
+    );
+    // a limit given alone is held against the default of the other
+    assert_eq!(
+        err(json!([sv(json!({ "max": -1 }))]), mc(json!({}))),
+        "Random variable 1 (undrainedShearStrength): the minimum 0 is above the maximum -1."
+    );
+    let sand = slope(
+        json!({ "kind": "mohr-coulomb", "unitWeight": 18, "cohesion": 5, "frictionAngle": 30 }),
+        None,
+    );
+    assert_eq!(
+        run(
+            &sand,
+            &options(),
+            json!([{ "material": 0, "field": "frictionAngle", "sd": 2, "min": 90 }]),
+            mc(json!({}))
+        )
+        .unwrap_err(),
+        "Random variable 1 (frictionAngle): the minimum 90 is above the maximum 89.9."
+    );
+    // a variable held at one value, and the smallest count (raised to 10)
+    let held = json!([sv(json!({ "min": 40, "max": 40 }))]);
+    assert!(run(&clay(), &options(), held, mc(json!({}))).is_ok());
+    let least = mc(json!({ "samples": 1 }));
+    let r = run(&clay(), &options(), json!([sv(json!({}))]), least).unwrap();
+    assert_eq!(r.samples.map(|s| s.len()), Some(10));
+    // the Taylor method reads none of them, and runs as before
+    let taylor = |vars: Value, extra: Value| {
+        let mut ro = json!({ "method": "taylor", "search": false });
+        for (k, x) in extra.as_object().unwrap() {
+            ro[k] = x.clone();
+        }
+        run(&clay(), &options(), vars, ro).unwrap()
+    };
+    assert_eq!(
+        taylor(
+            json!([sv(json!({ "min": 45, "max": 35 }))]),
+            json!({ "samples": 0, "seed": "NaN" })
+        )
+        .beta_lognormal,
+        taylor(json!([sv(json!({}))]), json!({})).beta_lognormal
+    );
     let mut missing = clay();
     missing["customSearchPlanes"] = json!([{ "cx": 22, "cy": 60, "radius": 5 }]);
     assert!(run(

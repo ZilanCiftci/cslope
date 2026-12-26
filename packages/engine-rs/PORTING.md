@@ -287,7 +287,9 @@ porters. Each names where it lives.
   - *Errors*: `ErrorKind::Type` (`EngineError::type_error`, a JavaScript
     TypeError across the boundary) for TypeScript's own TypeErrors that the
     port reproduces (`aboveWater: null`, `intersliceDataPoints: null`,
-    `blockActiveAngle: true`: "r is not iterable").
+    `blockActiveAngle: true`), with a message that names the option and
+    the value where TypeScript's named its own variable ("r is not
+    iterable").
   - *Analysis options* (`AnalysisOptionsPatch`): a number that is `null` or
     of another type is NaN (`present_num`), so TypeScript's check gives its
     message ("Analysis option slices must be a finite number."); `method`,
@@ -648,6 +650,14 @@ porters. Each names where it lives.
   `build_slope` with "The model needs at least one material." (was a serde
   error).
 
+- **Input refused that TypeScript ran**: a value that cannot be meant is an
+  error with the option and the value named, where TypeScript gave a
+  meaningless result or never ended: the finite element settings
+  (`FemAnalysisSettings::check`, and the same limits in `build_fe_model` and
+  `prepare_fe_model` for a call with its own options), the range, the count
+  and the seed of a Monte Carlo analysis (`check_monte_carlo`; the Taylor
+  method does not read them) and a negative `minFailureDist`.
+
 ### Model core (model/slope.rs, composite.rs, surface.rs, reinforcement.rs, search.rs, build_slope.rs)
 
 - **Material table** (slope.rs): `Slope.materials` is the table every
@@ -698,8 +708,8 @@ porters. Each names where it lives.
   budgets and iteration counts are `f64` as in TypeScript. `pileForce`'s
   default profile argument is `pile_force_with_profile`.
 - **build_slope**: a legacy top-region assignment on a first boundary
-  without points reproduces TypeScript's TypeError message ("Cannot read
-  properties of undefined (reading '0')").
+  without points is an error where TypeScript threw a TypeError; the
+  message names the boundary.
 - **Region split errors** (geometry_ops.rs, slope.rs):
   `polygonize_regions(_detailed)` return `Result` where TypeScript throws:
   `gf.createLinearRing` of the outline, outside the function's try blocks

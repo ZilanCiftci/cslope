@@ -400,8 +400,8 @@ fn partial_factors_patch<'de, D: serde::Deserializer<'de>>(
 /// `updateAnalysisOptions` reads it: `null` (no range), or TypeScript's
 /// `const [lo, hi] = r`: the first two values of a list or a string
 /// (missing ones and values that are not numbers are NaN, which the range
-/// check rejects), and TypeScript's TypeError "r is not iterable" on any
-/// other value.
+/// check rejects), and a TypeError that names the option and the value on
+/// any other value (TypeScript's was "r is not iterable").
 #[derive(Debug, Clone, PartialEq)]
 pub enum AngleRangePatch {
     Null,
@@ -2078,6 +2078,12 @@ impl Slope {
                 )));
             }
         }
+        if let Some(d) = opts.min_failure_dist.filter(|d| *d < 0.0) {
+            return Err(EngineError::new(format!(
+                "Analysis option minFailureDist must be 0 or more, not {}.",
+                js::num::to_string(d)
+            )));
+        }
         if matches!(opts.tolerance, Some(t) if !(t > 0.0)) {
             return Err(EngineError::new(
                 "Analysis option tolerance must be positive.",
@@ -2204,8 +2210,10 @@ impl Slope {
             let [lo, hi] = match r {
                 AngleRangePatch::Null => return Ok(None),
                 AngleRangePatch::Range(r) => *r,
-                AngleRangePatch::NotIterable(_) => {
-                    return Err(EngineError::type_error("r is not iterable"))
+                AngleRangePatch::NotIterable(v) => {
+                    return Err(EngineError::type_error(format!(
+                        "{name} must be a range [min, max] of angles or null, not {v}"
+                    )))
                 }
             };
             if !(lo.is_finite() && hi.is_finite() && lo > 0.0 && hi < 90.0 && lo <= hi) {
@@ -2265,12 +2273,9 @@ impl Slope {
             }
             // `opts.intersliceDataPoints.filter(…)` on a value that is not a list
             Some(IntersliceDataPointsPatch::NotAList(v)) => {
-                return Err(EngineError::type_error(match v {
-                    serde_json::Value::Null => {
-                        "Cannot read properties of null (reading 'filter')".to_string()
-                    }
-                    _ => "opts.intersliceDataPoints.filter is not a function".to_string(),
-                }));
+                return Err(EngineError::type_error(format!(
+                    "intersliceDataPoints must be a list of points [x, f], not {v}"
+                )));
             }
         }
         self.reset_results();

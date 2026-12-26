@@ -75,7 +75,10 @@ class InputWarning(UserWarning):
 def _number(value: Any, what: str) -> float:
     if isinstance(value, bool) or not isinstance(value, numbers.Real):
         raise TypeError("{} must be a number, not {!r}".format(what, value))
-    v = float(value)
+    try:
+        v = float(value)
+    except OverflowError:  # a whole number beyond the largest float
+        raise ValueError("{} must be a finite number, not {!r}".format(what, value)) from None
     if not math.isfinite(v):
         raise ValueError("{} must be a finite number, not {!r}".format(what, value))
     return v

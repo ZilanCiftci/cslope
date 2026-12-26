@@ -3,9 +3,14 @@
 //! analysis runs on the slope mirrored to slide to the right).
 
 use cslope_engine::api::ctx::RunCtx;
-use cslope_engine::fem::summary::run_fem_summary;
+use cslope_engine::fem::analysis::{analyze_fem, FemAnalysisOptions};
+use cslope_engine::fem::initial_stress::prepare_fe_model;
+use cslope_engine::fem::srm::SrmOptions;
+use cslope_engine::fem::summary::{fem_analysis_options, run_fem_summary};
 use cslope_engine::js::math as jsm;
-use cslope_engine::types::{FemAnalysisSettings, FemResultSummary, SlopeDefinition};
+use cslope_engine::model::build_slope::build_slope;
+use cslope_engine::model::canonical::to_canonical_slope_definition;
+use cslope_engine::types::{FemAnalysisSettings, FemResultSummary, InitialStress, SlopeDefinition};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -131,4 +136,156 @@ fn a_left_facing_slope_gives_its_mesh_and_plastic_zone_where_it_is_drawn() {
             "plastic zone centred above the ground at ({cx}, {cy})"
         );
     }
+}
+
+/// Settings that cannot be meant are refused before the mesh is made, with
+/// the value named (an element size of 0 or less never ended).
+#[test]
+fn settings_that_cannot_be_meant_are_refused() {
+    let def = definition(true, None);
+    let refused = |change: &dyn Fn(&mut FemAnalysisSettings), text: &str| {
+        let mut s = settings();
+        change(&mut s);
+        let e = run_fem_summary(&def, &s, &mut RunCtx::default()).expect_err(text);
+        assert!(e.message.contains(text), "{}: {}", text, e.message);
+    };
+    refused(
+        &|s| s.element_size = Some(0.0),
+        "the element size (elementSize) must be a positive number of metres, not 0.",
+    );
+    refused(&|s| s.element_size = Some(-1.0), "elementSize");
+    refused(&|s| s.element_size = Some(f64::NAN), "elementSize");
+    refused(&|s| s.element_size = Some(f64::INFINITY), "elementSize");
+    refused(&|s| s.dilation_angle = f64::NAN, "dilationAngle");
+    refused(
+        &|s| s.dilation_angle = 90.0,
+        "the dilation angle (dilationAngle) must be between −90° and 90°, not 90.",
+    );
+    refused(&|s| s.dilation_angle = -90.0, "dilationAngle");
+    refused(&|s| s.dilation_angle = -1e300, "dilationAngle");
+    refused(&|s| s.refinement_levels = -1.0, "refinementLevels");
+    refused(&|s| s.refinement_levels = f64::NAN, "refinementLevels");
+    let k0 = |s: &mut FemAnalysisSettings| s.initial_stress = Some(InitialStress::K0);
+    refused(
+        &|s| {
+            k0(s);
+            s.k0 = Some(Some(-0.5));
+        },
+        "K0 (k0) must be a finite number of 0 or more, not -0.5.",
+    );
+    refused(
+        &|s| {
+            k0(s);
+            s.k0 = Some(Some(f64::INFINITY));
+        },
+        "k0",
+    );
+    refused(
+        &|s| {
+            k0(s);
+            s.original_ground_level = Some(Some(f64::INFINITY));
+        },
+        "originalGroundLevel",
+    );
+    refused(
+        &|s| s.material_stages = Some([("Soil".to_string(), f64::NAN)].into_iter().collect()),
+        "materialStages",
+    );
+
+    // the values next to the limits are accepted, and K0 and the original
+    // ground level are not read without the K0 procedure
+    let accepted = |change: &dyn Fn(&mut FemAnalysisSettings)| {
+        let mut s = settings();
+        change(&mut s);
+        s.check().unwrap();
+    };
+    accepted(&|_| ());
+    accepted(&|s| s.dilation_angle = 89.9);
+    accepted(&|s| s.dilation_angle = -89.9);
+    accepted(&|s| {
+        k0(s);
+        s.k0 = Some(Some(0.0));
+        s.original_ground_level = Some(Some(-5.0));
+    });
+    accepted(&|s| {
+        s.k0 = Some(Some(-0.5));
+        s.original_ground_level = Some(Some(f64::NAN));
+    });
+}
+
+/// The same values are refused where the finite element analysis is called on
+/// a slope with its own options, without the settings of a definition.
+#[test]
+fn options_that_cannot_be_meant_are_refused() {
+    let slope = build_slope(&to_canonical_slope_definition(&definition(true, None), None).unwrap())
+        .unwrap();
+    let refused = |change: &dyn Fn(&mut FemAnalysisOptions), text: &str| {
+        let mut o = fem_analysis_options(&settings());
+        change(&mut o);
+        let e = analyze_fem(&slope, &o, &mut RunCtx::default()).expect_err(text);
+        assert!(e.message.contains(text), "{}: {}", text, e.message);
+    };
+    for h in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        refused(
+            &|o| o.model.element_size = Some(h),
+            "The element size (elementSize) must be a positive number of metres, not ",
+        );
+    }
+    for psi in [90.0, -90.0, f64::NAN, -1e300] {
+        refused(
+            &|o| {
+                for p in o.model.material_parameters.iter_mut().flatten() {
+                    p.1.dilation_angle = Some(psi);
+                }
+            },
+            "must be between −90° and 90°, not ",
+        );
+    }
+    let k0 = |o: &mut FemAnalysisOptions| o.initial.initial_stress = Some(InitialStress::K0);
+    for v in [-0.5, f64::NAN, f64::INFINITY] {
+        refused(
+            &|o| {
+                k0(o);
+                o.initial.k0 = Some(v);
+            },
+            "K0 (k0) must be a finite number of 0 or more, not ",
+        );
+    }
+    refused(
+        &|o| {
+            k0(o);
+            o.initial.original_ground_level = Some(f64::INFINITY);
+        },
+        "The original ground level (originalGroundLevel) must be a finite number, not Infinity.",
+    );
+
+    refused(
+        &|o| {
+            o.initial.material_stages =
+                Some([("Soil".to_string(), f64::NAN)].into_iter().collect());
+        },
+        "The construction stage of \"Soil\" (materialStages) must be a finite number, not NaN.",
+    );
+
+    // next to the limits the model is built
+    let accepted = |change: &dyn Fn(&mut FemAnalysisOptions)| {
+        let mut o = fem_analysis_options(&settings());
+        change(&mut o);
+        let trials = SrmOptions::default();
+        if let Err(e) = prepare_fe_model(&slope, &o.model, &o.initial, &trials) {
+            panic!("{}", e.message);
+        }
+    };
+    for psi in [89.9, -89.9] {
+        accepted(&|o| {
+            for p in o.model.material_parameters.iter_mut().flatten() {
+                p.1.dilation_angle = Some(psi);
+            }
+        });
+    }
+    accepted(&|o| {
+        k0(o);
+        o.initial.k0 = Some(0.0);
+    });
+    accepted(&|o| o.initial.k0 = Some(-0.5));
 }
