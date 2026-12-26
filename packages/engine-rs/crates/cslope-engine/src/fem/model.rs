@@ -66,6 +66,7 @@ use crate::fem::sparse::{nested_dissection, node_graph, SparseCholesky};
 use crate::js;
 use crate::math::interpolation::get_y_at_x;
 use crate::model::geometry_ops::{material_layer_top_at, Polyline};
+use crate::model::input_limits::{check_element_size, MAX_POISSONS_RATIO};
 use crate::model::reinforcement::envelope_at;
 use crate::model::slope::Slope;
 use crate::types::{
@@ -539,7 +540,7 @@ fn dist_to_polyline(px: f64, py: f64, lx: &[f64], ly: &[f64]) -> f64 {
     best
 }
 
-fn polygon_area(px: &[f64], py: &[f64]) -> f64 {
+pub(crate) fn polygon_area(px: &[f64], py: &[f64]) -> f64 {
     let mut a = 0.0;
     let n = px.len();
     let mut j = n.wrapping_sub(1);
@@ -755,6 +756,11 @@ pub fn build_fe_model(slope: &Slope, options: &FeModelOptions) -> Result<FeModel
 
     // Size field: the target size, at most half the thickness of a thin layer.
     let h0 = options.element_size.unwrap_or((ymax - ymin) / 20.0);
+    if let (Some(h), None) = (options.element_size, &options.size_field) {
+        let bx: Vec<f64> = bnd.iter().map(|p| p[0]).collect();
+        let by: Vec<f64> = bnd.iter().map(|p| p[1]).collect();
+        check_element_size(h, polygon_area(&bx, &by).abs())?;
+    }
     // Thin parts of each material polygon: samples of its local thickness t
     // where t/2 is below the element size. Near such a sample the size is
     // t/2 (at least h0/8), growing by half the distance beyond t from it, so
@@ -1011,7 +1017,7 @@ pub fn build_fe_model(slope: &Slope, options: &FeModelOptions) -> Result<FeModel
         el_nu[e] = p.poissons_ratio.unwrap_or(DEFAULT_POISSONS_RATIO);
         el_psi[e] = (p.dilation_angle.unwrap_or(0.0) * PI) / 180.0;
         el_elastic[e] = rigid;
-        if !(el_e[e] > 0.0) || !(el_nu[e] > -1.0 && el_nu[e] < 0.5) {
+        if !(el_e[e] > 0.0) || !(el_nu[e] > -1.0 && el_nu[e] <= MAX_POISSONS_RATIO) {
             return Err(EngineError::range(format!(
                 "invalid elastic parameters for material \"{}\"",
                 m.name

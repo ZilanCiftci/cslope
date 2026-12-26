@@ -227,6 +227,12 @@ types, data and docs and calls the engine), and the steps below apply to
 Non-obvious choices made while porting, for the integrator and later
 porters. Each names where it lives.
 
+- **Input limits, not in TypeScript** (model/input_limits.rs, 2026-12-26):
+  `build_slope` refuses lists that cannot be analysed and keeps the notes on
+  values that are hardly meant (`Slope::input_notes`), which come with the
+  result as `unusual-input`; an option held to its range gives
+  `option-clamped`. The values themselves are used as in TypeScript. The
+  table of limits is in DECISIONS.md.
 - **Material references** (types/material.rs, types/geometry.rs): as
   ARCHITECTURE.md §1. `MaterialId(u32)` (defined in types/material.rs) is
   the index into the slope's material table; `GeometryWithMaterial.material`

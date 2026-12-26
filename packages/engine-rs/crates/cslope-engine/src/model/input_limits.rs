@@ -7,10 +7,12 @@
 //! outside any realistic model.
 
 use crate::error::{EngineError, Result};
+use crate::fem::model::polygon_area;
 use crate::js::num::to_string as num;
 use crate::model::slope::{AnalysisOptionsPatch, Slope};
 use crate::types::material_models::MaterialModel;
 use crate::types::slope_definition::{material_model_of, SlopeDefinition, WaterTableValue};
+use crate::types::{FemAnalysisSettings, InitialStress};
 
 /// A value worth a second look: where it is and what is said of it.
 #[derive(Debug, Clone, PartialEq)]
@@ -410,4 +412,125 @@ pub fn too_many(def: &SlopeDefinition) -> Option<InputNote> {
         path: format!("/earlierStage{}", stage.path),
         message: format!("Earlier stage: {}", stage.message),
     })
+}
+
+/// Expected elements of a mesh (about 2.5 · area / size²) above which the
+/// finite element analysis is refused: 200 000 took more than 1.5 GB and no
+/// result within a minute.
+pub const MAX_FEM_ELEMENTS: f64 = 250_000.0;
+/// Expected elements that are named: 50 000 give no result within a minute.
+pub const FEM_ELEMENTS_NOTED: f64 = 50_000.0;
+/// An element size above this share of the model's height is named (the
+/// default is a twentieth).
+pub const COARSE_SHARE: f64 = 0.5;
+/// The largest Poisson's ratio of the finite element analysis: at 0.499 the
+/// factor of safety fell from 1.61 to 0.42 without a warning (locking).
+/// The app takes up to 0.49.
+pub const MAX_POISSONS_RATIO: f64 = 0.495;
+/// The largest K0 (the app's).
+pub const MAX_K0: f64 = 5.0;
+/// An original ground level this many model heights above the model is named.
+pub const GROUND_LEVEL_HEIGHTS: f64 = 10.0;
+/// The largest height of the original ground level above the model (m): the
+/// analysis takes longer the higher it is, and never ended at 1e7 m.
+pub const MAX_OVERBURDEN: f64 = 1e5;
+
+fn expected_elements(area: f64, size: f64) -> f64 {
+    2.5 * area / (size * size)
+}
+
+/// Refuses an element size that gives more elements than can be analysed.
+pub fn check_element_size(size: f64, area: f64) -> Result<()> {
+    let n = expected_elements(area, size);
+    if n <= MAX_FEM_ELEMENTS {
+        return Ok(());
+    }
+    Err(EngineError::range(format!(
+        "The element size (elementSize) {} m gives about {n:.1e} elements: at most {} can be analyzed. Choose at least {:.2} m.",
+        num(size),
+        num(MAX_FEM_ELEMENTS),
+        // (rounded up)
+        ((2.5 * area / MAX_FEM_ELEMENTS).sqrt() * 100.0).ceil() / 100.0
+    )))
+}
+
+/// Refuses an original ground level too far above the model.
+pub fn check_original_ground_level(level: f64, top: f64) -> Result<()> {
+    if level - top <= MAX_OVERBURDEN {
+        return Ok(());
+    }
+    Err(EngineError::range(format!(
+        "The original ground level (originalGroundLevel) {} m is more than {} m above the model.",
+        num(level),
+        num(MAX_OVERBURDEN)
+    )))
+}
+
+/// What the finite element settings mean for this model: the error that
+/// stops the analysis, or the values that are used but hardly meant. The
+/// paths are those of the settings.
+pub fn fem_notes(
+    outline: &[[f64; 2]],
+    fem: &FemAnalysisSettings,
+) -> std::result::Result<Vec<InputNote>, InputNote> {
+    let x: Vec<f64> = outline.iter().map(|p| p[0]).collect();
+    let y: Vec<f64> = outline.iter().map(|p| p[1]).collect();
+    let (base, top) = (crate::js::math::min_of(&y), crate::js::math::max_of(&y));
+    let height = top - base;
+    let note = |key: &str, message: String| InputNote {
+        path: format!("/{key}"),
+        message,
+    };
+    let mut notes = Vec::new();
+    if let Some(h) = fem.element_size {
+        let area = polygon_area(&x, &y).abs();
+        check_element_size(h, area).map_err(|e| note("elementSize", e.message))?;
+        let n = expected_elements(area, h);
+        if n > FEM_ELEMENTS_NOTED {
+            notes.push(note(
+                "elementSize",
+                format!(
+                    "The element size {} m gives about {n:.1e} elements: the analysis may take very long.",
+                    num(h)
+                ),
+            ));
+        }
+        if h > COARSE_SHARE * height {
+            notes.push(note(
+                "elementSize",
+                format!(
+                    "The element size {} m is more than half the model's height ({} m): the mesh is too coarse for a reliable factor of safety.",
+                    num(h),
+                    num(height)
+                ),
+            ));
+        }
+    }
+    let psi = fem.dilation_angle;
+    if !(0.0..=60.0).contains(&psi) {
+        notes.push(note(
+            "dilationAngle",
+            format!(
+                "The dilation angle {}° is outside 0° to 60°: check that it is meant.",
+                num(psi)
+            ),
+        ));
+    }
+    let k0 = fem.initial_stress == Some(InitialStress::K0);
+    if let Some(level) = fem.original_ground_level.flatten().filter(|_| k0) {
+        check_original_ground_level(level, top)
+            .map_err(|e| note("originalGroundLevel", e.message))?;
+        if level - top > GROUND_LEVEL_HEIGHTS * height {
+            notes.push(note(
+                "originalGroundLevel",
+                format!(
+                    "The original ground level {} m is more than {} times the model's height above the ground (highest point {} m): check that it is an elevation in metres.",
+                    num(level),
+                    num(GROUND_LEVEL_HEIGHTS),
+                    num(top)
+                ),
+            ));
+        }
+    }
+    Ok(notes)
 }

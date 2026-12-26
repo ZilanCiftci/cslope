@@ -28,7 +28,7 @@ use crate::model::build_slope::build_slope;
 use crate::model::canonical::to_canonical_slope_definition;
 use crate::model::geometry_ops::{keyhole_ring, polygonize_regions_detailed};
 use crate::model::input_limits::{
-    check_tolerance, definition_notes, option_notes, too_many, TOLERANCE_RANGE,
+    check_tolerance, definition_notes, fem_notes, option_notes, too_many, TOLERANCE_RANGE,
 };
 use crate::model::result_warnings::outline_crossing_message;
 use crate::model::slope::AnalysisOptionsPatch;
@@ -380,6 +380,28 @@ fn content_checks(
             n.message,
         ));
         return issues;
+    }
+    // What the finite element settings mean for this model (settings that are
+    // refused as they are, are named above).
+    if let Some(fem) = opts
+        .as_ref()
+        .and_then(|o| o.fem.as_ref())
+        .filter(|f| f.enabled && f.check().is_ok() && def.coordinates.len() >= 3)
+    {
+        match fem_notes(&def.coordinates, fem) {
+            Err(n) => issues.push(Issue::error(
+                format!("{opt_prefix}/fem{}", n.path),
+                "fem-settings",
+                n.message,
+            )),
+            Ok(notes) => issues.extend(notes.into_iter().map(|n| {
+                Issue::warning(
+                    format!("{opt_prefix}/fem{}", n.path),
+                    "unusual-value",
+                    n.message,
+                )
+            })),
+        }
     }
     // A minimum entry–exit distance longer than the engine uses.
     if let Some(d) = opts.as_ref().and_then(|o| o.min_failure_dist) {

@@ -38,6 +38,7 @@ use crate::fem::model::{
 };
 use crate::fem::srm::{run_trial, SrmOptions, TrialSolver};
 use crate::js;
+use crate::model::input_limits::check_original_ground_level;
 use crate::model::slope::Slope;
 use crate::types::{InitialStress, MaterialId};
 use serde::{Deserialize, Serialize};
@@ -204,6 +205,10 @@ pub fn prepare_fe_model(
             "The original ground level (originalGroundLevel) must be a finite number, not {}.",
             js::num::to_string(y)
         )));
+    }
+    if let Some(y) = initial.original_ground_level.filter(|_| k0) {
+        let (_, ext_y) = slope.external_boundary_xy();
+        check_original_ground_level(y, js::math::max_of(ext_y))?;
     }
     for (name, stage) in initial.material_stages.iter().flatten() {
         if !stage.is_finite() {

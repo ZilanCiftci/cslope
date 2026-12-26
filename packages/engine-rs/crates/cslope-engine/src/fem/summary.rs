@@ -9,7 +9,7 @@
 //! counterpart; `onTrial` is the run's progress; time is the run's clock.
 
 use crate::api::ctx::RunCtx;
-use crate::error::{ErrorKind, Result};
+use crate::error::{EngineError, ErrorKind, Result};
 use crate::fem::analysis::{analyze_fem, FemAdaptiveOptions, FemAnalysisOptions};
 use crate::fem::bound_adapt::{adaptive_bounds, AdaptiveBoundsOptions};
 use crate::fem::initial_stress::InitialStressOptions;
@@ -22,6 +22,7 @@ use crate::model::build_slope::build_slope;
 use crate::model::canonical::{
     get_domain_x, resolve_orientation, to_canonical_slope_definition, SlopeOrientation,
 };
+use crate::model::input_limits::fem_notes;
 use crate::model::slope::Slope;
 use crate::types::{
     FemAnalysisSettings, FemBounds, FemConvergence, FemCurvePoint, FemDavisBounds, FemLevel,
@@ -262,6 +263,12 @@ fn fem_analysis(
     settings.check()?;
     let t0 = ctx.clock.now_ms();
     let slope = build_slope(&to_canonical_slope_definition(definition, None)?)?;
+    // Values that are used as given but hardly meant, before the analysis's own warnings.
+    let mut warnings: Vec<String> = slope.input_notes().to_vec();
+    match fem_notes(&definition.coordinates, settings) {
+        Ok(notes) => warnings.extend(notes.into_iter().map(|n| n.message)),
+        Err(n) => return Err(EngineError::range(n.message)),
+    }
     let r = analyze_fem(&slope, &fem_analysis_options(settings), ctx)?;
     // The analysis runs on the slope as it slides to the right; mirror back.
     let rtl = resolve_orientation(definition.orientation, &definition.coordinates)
@@ -301,7 +308,7 @@ fn fem_analysis(
                 fos: l.factor_of_safety,
             })
             .collect(),
-        warnings: r.warnings.clone(),
+        warnings: [warnings, r.warnings.clone()].concat(),
         elapsed_ms: ctx.clock.now_ms() - t0,
         x,
         y,

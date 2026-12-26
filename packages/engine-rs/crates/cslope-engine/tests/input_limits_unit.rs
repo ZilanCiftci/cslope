@@ -6,6 +6,7 @@
 
 use cslope_engine::api::ctx::RunCtx;
 use cslope_engine::api::run_analysis::run_analysis;
+use cslope_engine::fem::summary::run_fem_summary;
 use cslope_engine::model::build_slope::build_slope;
 use cslope_engine::model::input_limits::clamped_options;
 use cslope_engine::model::reliability::analyse_reliability;
@@ -467,4 +468,134 @@ fn a_sampled_friction_angle_stays_below_90_degrees() {
         "Random variable 1 (frictionAngle): the maximum must be less than 90°, not 95."
     );
     assert!(run(89.9).is_ok());
+}
+
+// ── finite element settings ───────────────────────────────────────
+
+fn fem(more: Value) -> Value {
+    let settings = with(
+        json!({"enabled": true, "flowRule": "davis-b", "youngsModulus": 1e5, "poissonsRatio": 0.3,
+               "dilationAngle": 0, "tensionCutoff": true, "refinementLevels": 0, "elementSize": 5}),
+        more,
+    );
+    with(quick(), json!({ "fem": settings }))
+}
+
+/// The analysis with these settings: its warnings or its error.
+fn run_fem(options: &Value) -> Result<Vec<String>, String> {
+    let def: SlopeDefinition = serde_json::from_value(simple()).unwrap();
+    let settings = serde_json::from_value(options["fem"].clone()).unwrap();
+    run_fem_summary(&def, &settings, &mut RunCtx::default())
+        .map(|r| r.warnings)
+        .map_err(|e| e.message)
+}
+
+#[test]
+fn finite_element_settings_that_cannot_be_meant_are_refused() {
+    let k0 = |more: Value| with(json!({"initialStress": "k0"}), more);
+    for (more, path, text) in [
+        (
+            json!({"refinementLevels": 4}),
+            "/options/fem",
+            "must be at most 3, not 4",
+        ),
+        (
+            json!({"poissonsRatio": 0.499}),
+            "/options/fem",
+            "must be at most 0.495, not 0.499",
+        ),
+        (
+            k0(json!({"k0": 1e7})),
+            "/options/fem",
+            "K0 (k0) must be at most 5, not 10000000",
+        ),
+        (
+            json!({"elementSize": 0.001}),
+            "/options/fem/elementSize",
+            "elements: at most 250000 can be analyzed. Choose at least",
+        ),
+        (
+            k0(json!({"originalGroundLevel": 1e7})),
+            "/options/fem/originalGroundLevel",
+            "10000000 m is more than 100000 m above the model",
+        ),
+    ] {
+        let o = fem(more);
+        let found = issues(&simple(), &o, Severity::Error);
+        assert!(
+            found.iter().any(|(p, m)| p == path && m.contains(text)),
+            "{found:?}"
+        );
+        let e = run_fem(&o).unwrap_err();
+        assert!(e.contains(text), "{e}");
+    }
+}
+
+#[test]
+fn finite_element_settings_that_are_hardly_meant_are_named() {
+    for (more, path, text) in [
+        (
+            json!({"elementSize": 100}),
+            "/options/fem/elementSize",
+            "is more than half the model's height",
+        ),
+        (
+            json!({"dilationAngle": -20}),
+            "/options/fem/dilationAngle",
+            "-20° is outside 0° to 60°",
+        ),
+        (
+            json!({"initialStress": "k0", "originalGroundLevel": 1000}),
+            "/options/fem/originalGroundLevel",
+            "1000 m is more than 10 times the model's height above the ground",
+        ),
+    ] {
+        let o = fem(more);
+        let found = issues(&simple(), &o, Severity::Warning);
+        assert!(
+            found.iter().any(|(p, m)| p == path && m.contains(text)),
+            "{found:?}"
+        );
+        let w = run_fem(&o).unwrap();
+        assert!(w.iter().any(|m| m.contains(text)), "{w:?}");
+    }
+    // a fine mesh is only named by the validation here: it takes minutes
+    let fine = issues(
+        &simple(),
+        &fem(json!({"elementSize": 0.12})),
+        Severity::Warning,
+    );
+    assert!(
+        fine.iter()
+            .any(|(p, m)| p == "/options/fem/elementSize" && m.contains("may take very long")),
+        "{fine:?}"
+    );
+    // settings as the app offers them
+    for more in [
+        json!({}),
+        json!({"elementSize": 0.5}),
+        json!({"elementSize": null}),
+        json!({"poissonsRatio": 0.49, "dilationAngle": 60, "refinementLevels": 3}),
+        json!({"initialStress": "k0", "k0": 5, "originalGroundLevel": 40}),
+    ] {
+        let o = fem(more);
+        for severity in [Severity::Error, Severity::Warning] {
+            let found = issues(&simple(), &o, severity);
+            assert!(
+                !found.iter().any(|(p, _)| p.starts_with("/options/fem")),
+                "{found:?}"
+            );
+        }
+    }
+    // an unusual value of the definition is named with this result too
+    let mut def = simple();
+    for p in def["coordinates"].as_array_mut().unwrap() {
+        p[0] = json!(p[0].as_f64().unwrap() + 2e8);
+    }
+    let def: SlopeDefinition = serde_json::from_value(def).unwrap();
+    let settings = serde_json::from_value(fem(json!({}))["fem"].clone()).unwrap();
+    let w = run_fem_summary(&def, &settings, &mut RunCtx::default())
+        .unwrap()
+        .warnings;
+    assert!(w[0].contains("m from the origin"), "{w:?}");
 }

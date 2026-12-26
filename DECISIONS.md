@@ -177,6 +177,32 @@ The sparse Cholesky factorisation worked column by column, as the earlier TypeSc
 
 One analysis, V049 with Davis B and three adaptive levels, has a factor that depends on rounding in the last bit of the input, before this change and after it (issue #287); the change alters which value a given rounding lands on, not the spread. Turned down: a cache of the elastic stiffness between strength reduction trials, which saved little once the tangent was formed once per iteration and needed four checks against a stale cache.
 
+### 2026-12-26: Limits for input that cannot be meant: a warning where a project file may hold the value, else a refusal
+
+Many values far outside any model were used without a word. Decided by the maintainer: where a project file may hold the value, it gets a warning, so that the file opens and the value is used as before; elsewhere it is refused with an error that names it. No result of a realistic model changes, and no verification problem gets any of the notes. The numbers, chosen while building, for the maintainer to confirm (`model/input_limits.rs`; the checks run in `validate` and in the engine, so the notes come with the result in the app too):
+
+| Value | Limit | Outside it |
+|---|---|---|
+| Slices, trial and refinement surfaces, iterations, minimum entry–exit distance, reliability samples | the engine's ranges | held to the range as before, now with a warning that gives both values |
+| Tolerance | 1e-12 to 0.5 | refused (files hold 0.001 to 0.1) |
+| Iterations per surface (maxIterations) | 1 000 | warning; refused with a tolerance below 0.001 |
+| Partial factors on strength; on variable loads | 0.2 to 10; at most 10 | warning |
+| Angles of an anisotropy or modifier function | −90° to 90°, in order, one factor at each | warning |
+| SHANSEP exponent; OCR by elevation; su by stress | 0 to 1.5; above 0; 0 or more | warning |
+| φ and γ of a spatial Mohr-Coulomb point | below 90°; at most 500 kN/m³ | warning (a refusal would drop an old file's earlier stage) |
+| Coordinates | 1e8 m from the origin | warning |
+| Distributed loads, line loads, reinforcement, piles (each) | 50 000 | the run is refused; the file opens |
+| Points of a line; materials, boundaries and water lines (each); custom surfaces, custom circles and region assignments (each) | 100 000; 10 000; 200 000 | the run is refused; the file opens |
+| Poisson's ratio; K0; mesh refinements | 0.495; 5; 3 | refused (files hold at most 0.49, 5 and 3) |
+| Dilation angle | 0° to 60° | warning (−90° and 90° or beyond: refused as before) |
+| Expected elements (2.5 · area / size²) | 50 000; 250 000 | warning; the run is refused |
+| Element size | half the model's height | warning |
+| Original ground level above the model | 10 model heights; 100 km | warning; the run is refused |
+| Maximum of a random friction angle | below 90° | refused (no file holds one) |
+| Browser form: strength, its increase, load | 10 000 kPa, 1 000 kPa/m, 1 000 kPa | refused in the form |
+
+Counts and meshes above their limits are refused although a file could hold them, because the run would end for want of memory or not at all. Opening a project also says when an earlier stage's material was left out because it is not valid. Turned down: changing the clamping of options, which would change results.
+
 ### 2026-12-26: Python refuses to analyze what the validation calls an error
 
 The engine reads a definition leniently, so `cslope.analyse` ran a definition that `cslope.validate` reports as an error: with the water table's mode misspelled (`"Custom"`) the water was left out and F was 1.70 instead of 1.38. Decided by the maintainer: Python's functions that analyze (`analyse`, `fem_summary`, `reliability`, `Slope`) refuse such input with an error that names the value (`cslope.InvalidDefinition`); a warning stops nothing. The app, the browser version and the opening of project files are as before: the app analyzes half-built models, and the check is in the Python binding only (`crates/cslope-py/src/input.rs`). Two errors still run: the counts the engine holds to a range (see the entry on limits), and a region without a material, which the app gives the first material: `model_to_definition` makes such definitions of project files that open and run in the app. Validation adds about 0.03 ms to the run of a one-layer model and 3 ms to that of the largest verification models.
