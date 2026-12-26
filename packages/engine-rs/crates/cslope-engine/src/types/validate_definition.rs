@@ -27,9 +27,14 @@ use crate::math::polygon::{point_in_ring, point_on_ring};
 use crate::model::build_slope::build_slope;
 use crate::model::canonical::to_canonical_slope_definition;
 use crate::model::geometry_ops::{keyhole_ring, polygonize_regions_detailed};
+use crate::model::input_limits::{
+    check_tolerance, definition_notes, fem_notes, max_iterations_note, option_notes, too_many,
+    TOLERANCE_RANGE,
+};
 use crate::model::result_warnings::outline_crossing_message;
 use crate::model::slope::AnalysisOptionsPatch;
 use crate::model::waternet::Waternet;
+use crate::types::analysis::default_analysis_options;
 use crate::types::material_models::MaterialModel;
 use crate::types::slope_definition::{
     material_model_of, SlopeDefinition, WaterTableMode, WaterTableValue,
@@ -96,6 +101,18 @@ pub fn is_document(v: &Value) -> bool {
 /// takes them.
 pub fn validate(doc_or_definition: &Value, options: Option<&Value>) -> Vec<Issue> {
     validate_with(doc_or_definition, options, &StrictReader)
+}
+
+/// Validate analysis options alone (steps 1 and 2; paths under `/options`).
+pub fn validate_options(options: &Value) -> Vec<Issue> {
+    let mut issues = SchemaCheck::run(
+        super::schema::document_schema(),
+        &serde_json::json!({ "$ref": "#/$defs/AnalysisOptionsPatch" }),
+        options,
+        "/options",
+    );
+    StrictReader.options(options, "/options", &mut issues);
+    dedupe(issues)
 }
 
 /// How step 2 reads the definition and the options as the engine's types.
@@ -273,6 +290,41 @@ fn content_checks(
             ));
         }
     }
+    for n in opts.as_ref().map(option_notes).unwrap_or_default() {
+        issues.push(Issue::warning(
+            format!("{opt_prefix}{}", n.path),
+            "unusual-value",
+            n.message,
+        ));
+    }
+    if let Some(n) = opts.as_ref().and_then(max_iterations_note) {
+        issues.push(Issue::warning(
+            format!("{opt_prefix}{}", n.path),
+            "option-clamped",
+            n.message,
+        ));
+    }
+    if let Some(o) = opts.as_ref() {
+        let defaults = default_analysis_options();
+        let tolerance = o.tolerance.unwrap_or(defaults.tolerance);
+        let m = o.max_iterations.unwrap_or(defaults.max_iterations);
+        // (one that is not positive is the engine's own error, below)
+        if tolerance > 0.0 {
+            if let Err(e) = check_tolerance(tolerance, m) {
+                let [lo, hi] = TOLERANCE_RANGE;
+                let key = if (lo..=hi).contains(&tolerance) {
+                    "maxIterations"
+                } else {
+                    "tolerance"
+                };
+                issues.push(Issue::error(
+                    format!("{opt_prefix}/{key}"),
+                    "range",
+                    e.message,
+                ));
+            }
+        }
+    }
     // The interslice function by data points: points that make no function.
     if let Some(o) = opts.as_ref() {
         use crate::model::slope::IntersliceDataPointsPatch;
@@ -328,6 +380,37 @@ fn content_checks(
     let Some(def) = def else {
         return issues;
     };
+    if let Some(n) = too_many(&def) {
+        // (the rules below would take minutes)
+        issues.push(Issue::error(
+            format!("{def_prefix}{}", n.path),
+            "too-many",
+            n.message,
+        ));
+        return issues;
+    }
+    // What the finite element settings mean for this model (settings that are
+    // refused as they are, are named above).
+    if let Some(fem) = opts
+        .as_ref()
+        .and_then(|o| o.fem.as_ref())
+        .filter(|f| f.enabled && f.check().is_ok() && def.coordinates.len() >= 3)
+    {
+        match fem_notes(&def.coordinates, fem) {
+            Err(n) => issues.push(Issue::error(
+                format!("{opt_prefix}/fem{}", n.path),
+                "fem-settings",
+                n.message,
+            )),
+            Ok(notes) => issues.extend(notes.into_iter().map(|n| {
+                Issue::warning(
+                    format!("{opt_prefix}/fem{}", n.path),
+                    "unusual-value",
+                    n.message,
+                )
+            })),
+        }
+    }
     // A minimum entry–exit distance longer than the engine uses.
     if let Some(d) = opts.as_ref().and_then(|o| o.min_failure_dist) {
         let xs = def
@@ -353,6 +436,13 @@ fn content_checks(
     }
     model_rules(&def, def_prefix, &mut issues);
     earlier_stage_rules(&def, def_prefix, &mut issues);
+    for n in definition_notes(&def) {
+        issues.push(Issue::warning(
+            format!("{def_prefix}{}", n.path),
+            "unusual-value",
+            n.message,
+        ));
+    }
     let blocked = blocked || issues.iter().any(|i| i.severity == Severity::Error);
     if !blocked {
         if let Some(opts) = opts {
@@ -1346,6 +1436,38 @@ fn model_rules(def: &SlopeDefinition, pre: &str, out: &mut Vec<Issue>) {
             check_line(&rd.water_before, &p, &outside, x_min, x_max, &range, out);
         }
     }
+    // A drawdown lowers the water: a line before that lies lower is another
+    // line, or the two are exchanged.
+    if let (Some(rd), Some(after)) = (&def.rapid_drawdown, &main_line) {
+        let before = &rd.water_before;
+        if before.len() >= 2 {
+            let y_min = coords
+                .iter()
+                .map(|p| p[1])
+                .fold(f64::INFINITY, crate::js::math::min);
+            let slack = 0.01 * (y_max - y_min);
+            let lower = before
+                .iter()
+                .chain(after)
+                .filter(|p| !outside(p[0]))
+                .find_map(|p| {
+                    let (b, a) = (line_y(before, p[0])?, line_y(after, p[0])?);
+                    (b < a - slack).then_some((p[0], b, a))
+                });
+            if let Some((x, b, a)) = lower {
+                out.push(Issue::warning(
+                    format!("{pre}/rapidDrawdown/waterBefore"),
+                    "water-before-below-after",
+                    format!(
+                        "The water before the drawdown lies below the water after it (at x = {}: y = {} before, {} after): check that the two lines are not exchanged.",
+                        fmt(x),
+                        fmt(b),
+                        fmt(a)
+                    ),
+                ));
+            }
+        }
+    }
     if let Some(wn) = &def.waternet {
         waternet_rules(wn, pre, out);
     }
@@ -1593,6 +1715,17 @@ fn waternet_rules(wn: &Waternet, pre: &str, out: &mut Vec<Issue>) {
             })
     };
     for (i, h) in wn.head_lines.iter().enumerate() {
+        if h.points.len() == 1 && used(&h.id) {
+            out.push(Issue::warning(
+                format!("{p}/headLines/{i}/points"),
+                "one-point-head-line",
+                format!(
+                    "Head line \"{}\" has one point: its head, {} m, is taken as constant. Give at least 2 points for a line that varies.",
+                    h.id,
+                    fmt(h.points[0][1])
+                ),
+            ));
+        }
         if h.points.is_empty() && used(&h.id) {
             out.push(Issue::warning(
                 format!("{p}/headLines/{i}/points"),

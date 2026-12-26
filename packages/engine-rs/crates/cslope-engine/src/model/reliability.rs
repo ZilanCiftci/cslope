@@ -37,6 +37,7 @@ use crate::js;
 use crate::model::build_slope::build_slope;
 use crate::model::canonical::SlopeOrientation;
 use crate::model::canonical::{get_domain_x, mirror_point, mirror_x, resolve_orientation};
+use crate::model::input_limits::{clamped_message, clamped_options, option_notes};
 use crate::model::property_helpers::Rng;
 use crate::model::slope::{AnalysisOptionsPatch, Slope};
 use crate::model::solvers::analyse_slope;
@@ -203,6 +204,10 @@ pub struct ReliabilityResult {
     pub surface: CriticalSurface,
     /// Evaluations without a FOS.
     pub failed: usize,
+    /// Not in TypeScript: options held to their range and values hardly
+    /// meant, in English for display (left out when there are none).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 /// Fields that cannot be negative (strengths and unit weights); rates and reference levels can.
@@ -630,6 +635,8 @@ pub struct ReliabilitySteps {
     progress: Option<f64>,
     /// The definition of the analysis out (TypeScript's `step.def`).
     analysed: Option<SlopeDefinition>,
+    /// The result's warnings.
+    warnings: Vec<String>,
 }
 
 impl ReliabilitySteps {
@@ -658,6 +665,7 @@ impl ReliabilitySteps {
             n: 0.0,
             progress: None,
             analysed: None,
+            warnings: Vec::new(),
         }
     }
 
@@ -699,7 +707,15 @@ impl ReliabilitySteps {
 
     /// Starts an analysis of a definition (TypeScript's `critical`).
     fn analyse(&mut self, def: &SlopeDefinition) -> Result<ReliabilityStep> {
-        self.slope = Some(build(def, &self.options)?);
+        let slope = build(def, &self.options)?;
+        if self.analysed.is_none() {
+            // (the first analysis, at the means)
+            self.warnings.extend(clamped_options(&slope));
+            self.warnings.extend_from_slice(slope.input_notes());
+            self.warnings
+                .extend(option_notes(&self.options).into_iter().map(|n| n.message));
+        }
+        self.slope = Some(slope);
         self.analysed = Some(def.clone());
         Ok(ReliabilityStep::Analyse)
     }
@@ -779,6 +795,7 @@ impl ReliabilitySteps {
             terms: Some(std::mem::take(&mut self.terms)),
             surface,
             failed: 0,
+            warnings: std::mem::take(&mut self.warnings),
         })))
     }
 
@@ -794,6 +811,15 @@ impl ReliabilitySteps {
                     "Random variable {} ({}): the minimum and the maximum must be numbers.",
                     i + 1,
                     v.field
+                )));
+            }
+            // (the samples skip the material checks; no project file holds a maximum)
+            if v.field == "frictionAngle" && max >= 90.0 {
+                return Err(EngineError::new(format!(
+                    "Random variable {} ({}): the maximum must be less than 90°, not {}.",
+                    i + 1,
+                    v.field,
+                    js::num::to_string(max)
                 )));
             }
             if min > max {
@@ -834,6 +860,9 @@ impl ReliabilitySteps {
             js::math::min(100000.0, js::math::round(self.ro.samples.unwrap_or(1000.0))),
         );
         self.n = n;
+        let samples = self.ro.samples;
+        self.warnings
+            .extend(samples.and_then(|asked| clamped_message("Samples", asked, n)));
         let mut random = Rng::new(self.ro.seed.unwrap_or(1.0));
         let l = cholesky(&self.corr)?;
         let surface = &self.at_mean.as_ref().expect("the mean").1;
@@ -967,6 +996,7 @@ impl ReliabilitySteps {
             terms: None,
             surface,
             failed,
+            warnings: std::mem::take(&mut self.warnings),
         })))
     }
 

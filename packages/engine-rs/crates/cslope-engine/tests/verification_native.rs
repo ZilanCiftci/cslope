@@ -352,3 +352,57 @@ fn searches_match_golden() {
         failures.join("\n")
     );
 }
+
+/// Adds `dx` to every x of the definition of V005 and V052a.
+fn shifted(definition: &Value, dx: f64) -> Value {
+    let mut d = definition.clone();
+    let move_x = |x: &mut Value| *x = Value::from(num(x) + dx);
+    let points = |list: &mut Value| {
+        for p in list.as_array_mut().unwrap() {
+            move_x(&mut p[0]);
+        }
+    };
+    points(&mut d["coordinates"]);
+    for b in d["materialBoundaries"].as_array_mut().unwrap() {
+        points(&mut b["coordinates"]);
+    }
+    for r in d["regionAssignments"].as_array_mut().unwrap() {
+        move_x(&mut r["point"][0]);
+    }
+    if let Some(limits) = d.get_mut("analysisLimits") {
+        for x in limits.as_object_mut().unwrap().values_mut() {
+            move_x(x);
+        }
+    }
+    d
+}
+
+/// On a planar cohesionless face similar circles have the same factor in
+/// exact arithmetic, so rounding ranks them and decides which the search
+/// refines (issue #297). The minimum may then move with the last digits of
+/// the input, by up to 1.0e-3 when this was written; this holds it to 0.002.
+#[test]
+fn a_search_on_a_cohesionless_face_is_reproducible_to_0_002_under_a_shift_of_x() {
+    for (id, method) in [("V005", "Bishop"), ("V052a", "Janbu")] {
+        let case = data().cases.iter().find(|c| c["id"] == id).unwrap();
+        let checks = case["checks"].as_array().unwrap();
+        let check = checks.iter().find(|k| k["method"] == method).unwrap();
+        let fos = |k: i32| {
+            let run = run_one(&Job {
+                key: format!("{id} {method}, x + {k}e-9"),
+                definition: shifted(&case["definition"], f64::from(k) * 1e-9),
+                options: check["options"].clone(),
+            });
+            run.fos.unwrap_or_else(|| panic!("{id}: {:?}", run.error))
+        };
+        let base = fos(0);
+        for k in [-1, 1, 2, 3] {
+            let f = fos(k);
+            println!("{id} {method}: x + {k}e-9 m gives F {f}, {:+.2e}", f - base);
+            assert!(
+                (f - base).abs() < 0.002,
+                "{id}, x + {k}e-9 m: {f}, not {base}"
+            );
+        }
+    }
+}

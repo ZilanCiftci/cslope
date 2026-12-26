@@ -5,6 +5,7 @@
 use crate::error::{EngineError, Result};
 use crate::js;
 use crate::model::canonical::SlopeOrientation;
+use crate::model::input_limits::{MAX_K0, MAX_POISSONS_RATIO, MAX_REFINEMENTS};
 use crate::types::material::Material;
 use crate::types::reinforcement::ReinforcementForce;
 use crate::types::sgi3d::{Sgi3dResult, Sgi3dSettings};
@@ -707,6 +708,10 @@ pub enum AnalysisWarningCode {
     LocalSurface,
     OutlineCrossesItself,
     LowerBishopFactor,
+    /// Not in TypeScript: an option the engine held to its range.
+    OptionClamped,
+    /// Not in TypeScript: a value that is hardly meant (model/input_limits.rs).
+    UnusualInput,
 }
 
 /// Something about the input or the critical surface that the factor of
@@ -852,10 +857,11 @@ impl FemAnalysisSettings {
     /// Settings that cannot be meant are refused before the analysis, with
     /// the value named: a dilation angle that is not a number or not between
     /// −90° and 90°, an element size that is not positive (the mesher never
-    /// ended on a size of 0), a number of refinements that is negative, and
+    /// ended on a size of 0), a number of refinements outside 0 to 3
+    /// (above 3 ran as 3), a Poisson's ratio above 0.495, and
     /// either of them or a construction stage that is not a finite number;
-    /// with the K0 procedure, which alone reads them, also a K0 that is
-    /// negative and a K0 or original ground level that is not a finite
+    /// with the K0 procedure, which alone reads them, also a K0 outside
+    /// 0 to 5 and an original ground level that is not a finite
     /// number. The dilation angle is held to its range with every flow rule
     /// (associated flow does not read it): the model is built with it. Young's modulus and Poisson's ratio are checked per material
     /// when the model is built.
@@ -882,6 +888,13 @@ impl FemAnalysisSettings {
                 );
             }
         }
+        if self.poissons_ratio > MAX_POISSONS_RATIO {
+            return bad(
+                "Poisson's ratio (poissonsRatio)",
+                "at most 0.495",
+                self.poissons_ratio,
+            );
+        }
         if !(self.refinement_levels.is_finite() && self.refinement_levels >= 0.0) {
             return bad(
                 "the number of refinements (refinementLevels)",
@@ -889,10 +902,21 @@ impl FemAnalysisSettings {
                 self.refinement_levels,
             );
         }
+        // (ran as 3)
+        if self.refinement_levels > MAX_REFINEMENTS {
+            return bad(
+                "the number of refinements (refinementLevels)",
+                "at most 3",
+                self.refinement_levels,
+            );
+        }
         let k0_procedure = self.initial_stress == Some(InitialStress::K0);
         if let Some(k0) = self.k0.flatten().filter(|_| k0_procedure) {
             if !(k0.is_finite() && k0 >= 0.0) {
                 return bad("K0 (k0)", "a finite number of 0 or more", k0);
+            }
+            if k0 > MAX_K0 {
+                return bad("K0 (k0)", "at most 5", k0);
             }
         }
         if let Some(y) = self

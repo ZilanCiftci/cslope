@@ -197,9 +197,21 @@ outline, loads and water within the model, `unitWeightSat` below the water).
 Deprecated: `waterTable.followBoundary` (use `freeWater`, its opposite) and
 `materialBoundaries[].materialName` (use `regionAssignments`).
 
-`analyse`, `fem_summary`, `reliability` and `Slope` do not run `validate`,
-but they refuse a coordinate that is not a finite number (`math.nan`,
-`math.inf`) before anything is computed, with a `cslope.EngineError` that
+`analyse`, `fem_summary`, `reliability` and `Slope` run `validate` first and
+refuse what it calls an error, with a `cslope.InvalidDefinition` (a
+`ValueError`; `issues` lists them) that names the value by its path:
+`/waterTable/mode: The water table's mode "Custom" is not "height", "depth"
+or "custom": the engine leaves it out.` Warnings stop nothing. Two errors
+still run: `slices`, `iterations` and `refinedIterations` outside their range
+are moved to its nearest end and a number of slices that is not whole is
+rounded (the result's warnings give the value used), and a region without a
+material takes the first one, as in the app. **Changed:** earlier versions
+ran on what the engine could read. A definition that names its materials with
+`materialBoundaries[].materialName` only no longer runs: leave `materialName`
+out and give `regionAssignments` instead, a point inside each region and its
+material, for example `"regionAssignments": [{"point": [1, 8], "materialName":
+"Sand"}, {"point": [1, 2], "materialName": "Clay"}]`. A coordinate that is not a finite number (`math.nan`,
+`math.inf`) is refused before anything else, with a `cslope.EngineError` that
 names the value by the same path: `The value at
 /waternet/headLines/0/points/2/0 is NaN: it must be a finite number.` This
 holds for the outline, the material boundaries, the region assignments, the

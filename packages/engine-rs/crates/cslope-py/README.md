@@ -90,6 +90,13 @@ Notes:
   markers come from the JSON schemas: `bun packages/engine-rs/tools/schema.ts`
   writes both, CI checks they are fresh (`--check`).
 
+- **What `validate` calls an error is refused** (src/input.rs, decided
+  2026-12-26): `analyse`, `fem_summary`, `reliability`, `Slope` and
+  `Slope.update_analysis_options` raise `cslope.InvalidDefinition` with the
+  issues. Where the engine itself refuses the input, its own error is raised
+  as before. The counts the engine clamps, and a region that takes the first
+  material, still run. The app, the WebAssembly engine and `build_slope`
+  read leniently as before.
 - **Data**: dicts in the TypeScript engine's JSON shapes (camelCase keys),
   read and written by pythonize, as the app's JSON is read (unknown keys
   ignored, NaN and the infinities kept; the engine then refuses one in a

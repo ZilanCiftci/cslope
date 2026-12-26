@@ -41,6 +41,7 @@ use crate::fem::srm::{
 };
 use crate::fem::transfer::transfer_state;
 use crate::js;
+use crate::model::input_limits::MAX_REFINEMENTS;
 use crate::model::slope::Slope;
 use crate::model::surface_slide::{frictional_surface_slide, surface_slide_message};
 use crate::types::FlowRule;
@@ -290,6 +291,15 @@ impl<'a> FemSearch<'a> {
         options: &FemAnalysisOptions,
         clock: &'a dyn Clock,
     ) -> Result<Self> {
+        // (as FemAnalysisSettings::check, for the options given directly)
+        let levels = options.adaptive.as_ref().and_then(|a| a.levels);
+        if let Some(n) = levels.filter(|n| !(0.0..=MAX_REFINEMENTS).contains(n)) {
+            return Err(EngineError::range(format!(
+                "The number of refinements (adaptive.levels) must be from 0 to {}, not {}.",
+                js::num::to_string(MAX_REFINEMENTS),
+                js::num::to_string(n)
+            )));
+        }
         let t0 = clock.now_ms();
         let mut warnings: Vec<String> = Vec::new();
         let flow_rule = options.srm.flow_rule.unwrap_or(FlowRule::DavisB);

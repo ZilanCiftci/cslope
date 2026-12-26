@@ -94,6 +94,8 @@ export interface ReliabilityResult {
   surface: CriticalSurface;
   /** Evaluations without a FOS. */
   failed: number;
+  /** Options held to their range and values hardly meant, in English for display; absent when there are none. */
+  warnings?: string[];
 }
 
 /**

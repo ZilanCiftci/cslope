@@ -3,6 +3,7 @@ import { useAppStore } from "../../../store/app-store";
 import { isElectron } from "../../../utils/is-electron";
 import { confirmUnsavedChanges } from "../../project/unsavedGuard";
 import { adoptProjectAssets, isProjectFileName, readProject } from "../../project/cslp";
+import { tellOpeningNotes } from "../../project/openingNotes";
 import { readFileBytes } from "../../project/useProjectActions";
 
 /**
@@ -20,6 +21,7 @@ async function openProjectBytes(bytes: Uint8Array | null): Promise<void> {
     useAppStore.getState().loadProject(read.file);
     useAppStore.temporal.getState().clear();
     if (isElectron) window.cslope.confirmFileOpened();
+    tellOpeningNotes(read.file);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unknown error";
     window.alert(`Unable to open project: ${msg}`);

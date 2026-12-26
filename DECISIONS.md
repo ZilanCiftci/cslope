@@ -159,11 +159,53 @@ The slope is used only where 0.02 < λ < 50. Used at every λ it lost V052a's up
 
 One golden value moved out of its tolerance (V055's lower bound, 1.346882 → 1.346587, −0.022 %; both lie within the search's tolerance below the root, 1.3476) and was regenerated. The maintainer accepted it, V012's new upper bounds and the changed search on 2026-12-26. The other bounds in golden/fem.json stay within the tolerance and keep their values.
 
+### 2026-12-26: The documentation states what reinforcement assumes; the behavior stays
+
+The reinforcement page says that limit equilibrium takes the plate force as reaching the sliding mass, with the measured example (a nailed slope with 50 kN plates on bare soil: 0.996 against 0.896 with finite elements), and seven conventions of the engine that were only in the code: the default of the plate in a definition, `bondedLength: 0`, interface friction per meter of slope, no surface load in its σ′v, the arm of a pile's moment capacity, an element that crosses the tension crack, and no check of a pile's embedment. Turned down: changing the defaults in the engine (it would change saved definitions).
+
+### 2026-12-26: A reinforcement element left out of the finite element analysis gets a warning
+
+An element whose midpoint is outside the model is not in the finite element mesh, while limit equilibrium counts it. The result now says so, with the element's number, as for a pile without a diameter. No result changes. Turned down for now: clipping the element to the model's outline, as piles are (it moves results, and needs the capacity along the whole element at the cut).
+
+### 2026-12-26: A passive element crossed more than once carries at most the pullout inside the sliding mass
+
+A slip surface can cross an element twice (a sheet that runs under an embankment and on under its berm). A passive element carries nothing at the crossing where the movement pushes it; at the other crossing its capacity still counted the pullout resistance and the end capacity in the stable ground beyond the first. The force now also has the limit that equilibrium of the piece between the crossings gives: with no force at one crossing, the force at the other is at most the pullout between them (`limit_between_crossings` in `model/reinforcement.rs`). The same rule covers more than two crossings: every crossing without force limits every other one. In an undrained slope where moment equilibrium gives F by hand, 34.28 kN/m instead of 50 kN/m and F 1.9508 instead of 2.0277 (bond 5 kN/m), 13.71 instead of 29.14 and 1.8504 instead of 1.9258 (2 kN/m). In a search on an embankment with a berm F was 2.8 % and 6.6 % too high. Without pullout, or with both development lengths 0, the bond has no limit by definition and nothing changes; with a development length of 0 at the end beyond the crossing without force, the other end's length gives the rate, because the anchorage at that end cannot reach the mass. A pushed crossing counts only when the element goes on in stable ground beyond it: an end within 1 cm of the slip surface, or a crossing where the surface leaves the ground, limits nothing, so a head drawn at the toe keeps its plate for a surface through the toe, as it does for the surfaces beside it (without this, rounding decided it and F fell by up to 12 % in an example). Active elements keep +T and −T at the two crossings, and piles and elements crossed once are as before. Turned down: today's force with a warning that the element is crossed twice (the force has no equilibrium).
+
 ### 2026-12-25: The finite element equations are factorised in dense blocks (supernodal Cholesky); results agree within rounding, no longer bit for bit
 
 The sparse Cholesky factorisation worked column by column, as the earlier TypeScript engine did, and took most of the time of an analysis with a symmetric stiffness (Davis B, associated flow, the elastic steps). Decided by the maintainer: columns with the same rows below them are factorised and solved together as dense blocks (fem/sparse.rs), and Newton's method forms the tangent once per iteration instead of in every line search evaluation. The second change is bit-identical. The first changes the order of the floating point operations: in 105 analyses (the 22 golden finite element cases, 13 of them forced to Newton, 35 verification problems with Davis B, 35 with their own settings) the factor of safety is the same in every one, and displacements and strains differ in the last digits. The factor uses about 11 % more memory (209 MB against 188 MB on a mesh of 71 000 elements). Analyses with a symmetric stiffness take about a third of the time on fine meshes.
 
 One analysis, V049 with Davis B and three adaptive levels, has a factor that depends on rounding in the last bit of the input, before this change and after it (issue #287); the change alters which value a given rounding lands on, not the spread. Turned down: a cache of the elastic stiffness between strength reduction trials, which saved little once the tangent was formed once per iteration and needed four checks against a stale cache.
+
+### 2026-12-26: Limits for input that cannot be meant: a warning where a project file may hold the value, else a refusal
+
+Many values far outside any model were used without a word. Decided by the maintainer: where a project file may hold the value, it gets a warning, so that the file opens and the value is used as before; elsewhere it is refused with an error that names it. No result of a realistic model changes, and no verification problem gets any of the notes. The numbers, chosen while building, for the maintainer to confirm (`model/input_limits.rs`; the checks run in `validate` and in the engine, so the notes come with the result in the app too):
+
+| Value | Limit | Outside it |
+|---|---|---|
+| Slices, trial and refinement surfaces, iterations, minimum entry–exit distance, reliability samples | the engine's ranges | held to the range (slices and samples also rounded) as before, now with a warning that gives both values |
+| Tolerance | 1e-12 to 0.5 | refused (files hold 0.001 to 0.1) |
+| Iterations per surface (maxIterations) | 1 000 | warning; refused with a tolerance below 0.001 |
+| Partial factors on strength; on variable loads | 0.2 to 10; at most 10 | warning |
+| Angles of an anisotropy or modifier function | −90° to 90°, in order, one factor at each | warning |
+| SHANSEP exponent; OCR by elevation; su by stress | 0 to 1.5; above 0; 0 or more | warning |
+| φ and γ of a spatial Mohr-Coulomb point | below 90°; at most 500 kN/m³ | warning (a refusal would drop an old file's earlier stage) |
+| Coordinates | 1e8 m from the origin | warning |
+| Distributed loads, line loads, reinforcement, piles (each) | 50 000 | the run is refused; the file opens |
+| Points of a line (outline, boundary, water line, waternet line, custom surface); materials, boundaries, water lines and lines of the waternet (each); custom surfaces, custom circles and region assignments (each) | 100 000; 10 000; 200 000 | the run is refused; the file opens |
+| Poisson's ratio; K0; mesh refinements | 0.495; 5; 3 | refused also in the options of `Slope.fem` (files hold at most 0.49, 5 and 3) |
+| Dilation angle | 0° to 60° | warning, although no file holds one: a negative angle has a meaning, and the tests take up to ±89.9° (−90° and 90° or beyond: refused as before) |
+| Expected elements (2.5 · area / size², also with the default size) | 50 000; 2 million | warning; the run is refused (the mesher stops at about 115 000 elements in any case) |
+| Element size | half the model's height | warning |
+| Original ground level above the model | 10 model heights; 100 km | warning; the run is refused |
+| Maximum of a random friction angle | below 90° | refused (no file holds one) |
+| Browser form: strength, its increase, load | 10 000 kPa, 1 000 kPa/m, 1 000 kPa | refused in the form |
+
+Counts and meshes above their limits are refused although a file could hold them, because the run would end for want of memory or not at all. Opening a project also says when an earlier stage's material was left out because it is not valid. Turned down: changing the clamping of options, which would change results.
+
+### 2026-12-26: Python refuses to analyze what the validation calls an error
+
+The engine reads a definition leniently, so `cslope.analyse` ran a definition that `cslope.validate` reports as an error: with the water table's mode misspelled (`"Custom"`) the water was left out and F was 1.70 instead of 1.38. Decided by the maintainer: Python's functions that analyze (`analyse`, `fem_summary`, `reliability`, `Slope`) refuse such input with an error that names the value (`cslope.InvalidDefinition`); a warning stops nothing. The app, the browser version and the opening of project files are as before: the app analyzes half-built models, and the check is in the Python binding only (`crates/cslope-py/src/input.rs`). The rule is what `validate` calls an error, not what changes F: also a boundary that ends inside the model (`dangling-boundary`), two assignments in one region (`duplicate-region-assignment`), an assignment outside the model (`assignment-outside-model`) and a material named on a boundary without region assignments (`legacy-region-assignment`) stop the run, although the engine had an answer for each. A definition with only `materialBoundaries[].materialName` therefore no longer runs in Python; it needs `regionAssignments`. What still runs is a region without a material (`unassigned-region`, `missing-region-assignments`), which takes the first one as in the app, since `model_to_definition` makes such definitions of project files that open and run there; and the counts of slices, surfaces and iterations that the engine rounds or holds to a range (see the entry on limits). Turned down: an argument to run a refused definition anyway (`check=False`). Validation adds about 0.03 ms to the run of a one-layer model and 3 ms to that of the largest verification models.
 
 ### 2026-12-25: A warning when a circle left out of a Morgenstern-Price or Spencer search has a lower Bishop factor, from 1 %
 
@@ -268,3 +310,11 @@ A slice of a circle stands on the straight chord between its two base points, th
 ### 2026-11: A slip surface may not leave through the model's side
 
 With "Both" directions and no search limits, a surface could exit through a vertical side of the model. `VERTICAL_SIDE_SLOPE` in `geometry_ops.rs` rejects it; the verification results did not move.
+
+### 2026-12-26: The shallow-slide warning of the Davis B bounds takes Davis B's strength (issue #296)
+
+The warning compares the infinite-slope factor of a cohesionless face with the upper bound. For the bounds with Davis B's strength the factor is now the F at which tan φ′/q_B(F, φ′, ψ) = tan β, not tan φ′/tan β (ψ = 0: √((tan φ′/tan β)² − tan² φ′), and 0 from β = 45° on), and the message names the strength. The face with the lowest factor is sought with that strength.
+
+### 2026-12-26: A search on a planar cohesionless face is reproducible to about 0.001 (issue #297)
+
+Similar circles have the same factor on such a face, so rounding ranks them and decides which are refined. The search stays as it is; the documentation states the precision, and a test holds the minimum of V005 and V052a to 0.002 when x moves by a few 1e-9 m. Turned down for now: a rule for ties in `choose_seeds` (it moves golden results).

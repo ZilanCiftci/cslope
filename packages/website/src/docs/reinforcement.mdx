@@ -9,7 +9,7 @@ Reinforcement and piles are **experimental**: they have not yet been tested as t
 
 Open **Model › Loads & support › Reinforcement**. The window has two tables: **reinforcement** (elements that act in tension) and **piles and sheet piles** (elements that act in shear).
 
-The forces of an element are per element. cSlope divides them by the out-of-plane spacing **S** to get the force per meter run of the slope. For a geosynthetic sheet that covers the whole slope, use S = 1; for a sheet that covers a fraction A of the slope, enter T × A with S = 1.
+The forces of an element are per element. cSlope divides them by the out-of-plane spacing **S** to get the force per meter run of the slope. (Interface friction is the exception: it is per meter of slope from the start, see [Pullout](#pullout).) For a geosynthetic sheet that covers the whole slope, use S = 1; for a sheet that covers a fraction A of the slope, enter T × A with S = 1.
 
 ## Reinforcement
 
@@ -33,11 +33,32 @@ These are starting values: changing the type of an element applies the new type'
 Where the slip surface crosses the element, the force it can carry is the smallest of its tensile capacity and its pullout resistance on either side of the crossing.
 
 - **None (ends fully anchored)**: the element is held at both ends; only T limits the force.
-- **Bond strength along the element**: a pullout resistance per meter of element, **Bond strength (kN/m)**, acting over the **Bonded length, end 2 (m)** (0 means the whole element, as for a soil nail).
-- **Interface friction (overburden)**: for a geosynthetic, the resistance per meter is $r = 2\,(a + \sigma'_v \tan\delta)$, with the **Adhesion a (kPa)**, the **Interface friction δ (°)** and the vertical effective stress at the element.
+- **Bond strength along the element**: a pullout resistance per meter of element, **Bond strength (kN/m)**, acting over the **Bonded length, end 2 (m)** (0 means the whole element, as for a soil nail). In a definition written for Python or as JSON, leave out `bondedLength` for the whole element: `0` there means no bond at all.
+- **Interface friction (overburden)**: for a geosynthetic, the resistance per meter is $r = 2\,(a + \sigma'_v \tan\delta)$, with the **Adhesion a (kPa)**, the **Interface friction δ (°)** and the vertical effective stress at the element. This resistance is per meter of slope and is not divided by S; T, the plate and the anchorage are. The app takes contact over the full width: for a sheet that covers a fraction A of the slope, reduce a and tan δ by the same fraction (a definition has `coverage` for this). $\sigma'_v$ is the weight of the soil and of water standing on the ground above the element, less the pore pressure. A surface load above the element does not raise it, which is on the safe side.
 - **Development length from each end**: the tensile capacity develops linearly from each end over **Development length, end 1 (m)** and **Development length, end 2 (m)**; 0 means that end is fully anchored.
 
-With pullout, **Plate / connection, end 1 (kN)** and **Anchorage, end 2 (kN)** limit the force that the ends can take.
+With pullout, **Plate / connection, end 1 (kN)** and **Anchorage, end 2 (kN)** limit the force that the ends can take. Where the slip surface crosses the free length of a tieback, between the head and the bonded length, the plate is all that holds the head: with **Plate / connection, end 1 (kN)** at 0 the element carries nothing on such a surface. The app starts a grouted tieback with the plate equal to T; in a definition `end1Capacity` is 0 when it is left out.
+
+cSlope applies the force where the element crosses the base of the slip surface. An element that crosses the [tension crack](/docs/analysis#tension-crack) instead carries nothing on that surface, so the factor of safety can drop when a crack becomes deep enough to reach an anchor near the crest.
+
+#### An element crossed more than once
+
+A sheet or bar can pass through the sliding mass and out on the far side, for example a sheet under an embankment that continues under a berm. The slip surface then crosses it twice. For a **passive** element the movement usually pushes on it at one of the crossings, where it carries nothing (see [Direction of movement](#direction-of-movement)). At the other crossing it carries at most the pullout resistance between the two, that is, inside the sliding mass, besides the limits above; resistance and end capacities in the stable ground beyond the first crossing do not count. With pullout **None**, or with both development lengths 0, the limit is T; with a length of 0 only at the end beyond the first crossing, the other length gives the resistance. An element with its end on the slip surface (within 1 cm), for example a head at the toe of the slope, has no stable ground beyond that end, so the capacity of the end counts as usual. An element that is pulled at both crossings carries its force at both, and so does an **active** element (in opposite directions when the force acts along the element).
+
+#### The plate and the face
+
+Limit equilibrium assumes that the plate force reaches the sliding mass: that a facing or a wall holds the soil between the heads. It checks neither the facing nor the soil at the head. The same holds for an element with pullout **None**, which counts T up to the head. With small plates on bare soil, the soil can come out between the heads, and the limit equilibrium result is then on the unsafe side.
+
+The finite element analysis has no plate and no facing. The head is one point of the soil mesh and carries what the soil there can take. An example, a 10 m slope at 2.5:1 (vertical to horizontal) with c′ = 5 kPa, φ′ = 30° and three rows of soil nails (Spencer's method, and finite elements with associated flow):
+
+| Head of the nails | F, limit equilibrium | F, finite elements | Limit equilibrium higher by |
+| --- | --- | --- | --- |
+| No plate (0 kN) | 0.751 | 0.753 | −0.2 % |
+| Plate 50 kN, bare soil | 0.996 | 0.896 | 11 % |
+| Pullout **None** (ends fully anchored), bare soil | 1.059 | 0.896 | 18 % |
+| Plate 50 kN, a strong facing in the model | 0.995 | 0.985 | 1 % |
+
+For nails or anchors without a facing, enter only the plate force that the soil at the head can carry, or 0. To compare with finite elements where there is a facing, model the facing as a strong material along the face. The difference depends on the model: the plate counts only where the critical surface crosses the element so close to the head that the bond in front of the crossing alone gives less than T and less than the resistance behind it.
 
 ### Force direction
 
@@ -63,6 +84,10 @@ The rule looks at the element itself, not at its force direction: a geosynthetic
 
 An element with a bonded length at end 2 has a **Lock-off load (kN, FE)**: the prestress of its free length in the finite element analysis, per element. There the free length is joined to the soil only at its ends. Limit equilibrium does not use it: it takes an active element's force as its capacity.
 
+### Elements outside the model (finite elements)
+
+The finite element analysis leaves out an element whose midpoint is outside the model, for example an anchor drawn far past the model's side, and says so in a warning. Limit equilibrium counts the element wherever a slip surface crosses it. Extend the model, or end the element inside it, to have it in both.
+
 ## Piles and sheet piles
 
 A pile row or a sheet pile wall resists the sliding mass in shear where the slip surface crosses it. Click **+ Add pile row** or **+ Add sheet pile wall** under the table. A new pile is vertical and 10 m long, from the ground at the middle of the model.
@@ -81,6 +106,10 @@ The table lists each pile with its **#**, **Type**, **End 1 x, y (m)** (the top)
 The **Pile row** starts with Ito & Matsui, D = 0.6 m and S = 2 m, tangent and passive. The **Sheet pile wall** starts with a given force of 100 kN, S = 1 m, active and horizontal.
 
 With Ito & Matsui the soil presses on the pile from its head (or the ground) down to the slip surface. The force acts at the resultant of that pressure, by default, so that its moment is the moment of the pressure; **Force acts at** in the pile's details can put it at the slip surface instead, as Cai & Ugai (2000) apply it, which gives it the longest arm and a slightly higher factor of safety. A given force acts at the slip surface.
+
+The moment capacity limits the force to Mcap divided by an arm. For a given force the arm is a third of the height from the pile head (or the ground, if that is lower) to the slip surface. With Ito & Matsui it is the height of the pressure's resultant above the slip surface.
+
+cSlope does not check that the pile reaches deep enough below the slip surface. In limit equilibrium a pile carries its full force on every surface that crosses it, also just above its tip. Check the embedment yourself.
 
 **Bending stiffness EI (kNm², FE; 0 = concrete)** is the bending stiffness per pile in the finite element analysis, where the pile is a beam joined to the soil by springs that let the soil flow between the piles. 0 (the default) means a solid concrete circle of the pile's diameter (E = 30 GPa). For a sheet pile wall, enter EI per meter with a spacing of 1.
 

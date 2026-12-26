@@ -36,6 +36,8 @@ There is no three-dimensional analysis. The only 3D effect cSlope computes is th
 
 Reinforcement (anchors, tiebacks, nails, geosynthetics) and piles are **experimental**: not yet tested as thoroughly as the rest of the limit equilibrium analysis, and their results may change between versions. The Reinforcement window and the notes of a result mark them so ([Reinforcement and piles](/docs/reinforcement)). Check such a result independently.
 
+Limit equilibrium does not check the facing or the soil at the head of a nail or anchor, nor the embedment of a pile below the slip surface ([The plate and the face](/docs/reinforcement#the-plate-and-the-face)).
+
 ## Finite elements
 
 The finite element analyses (limit analysis bounds, Davis B and strength reduction) are **experimental**: still under development, with fewer verification problems than limit equilibrium; their results are not verified for design and may change between versions. The options, the result panel and the canvas mark them so. Some inputs are not taken: rᵤ and B̄, and the anisotropy of the undrained strength is taken at α = 0. Base the design on the limit equilibrium result ([Finite elements](/docs/analysis#finite-elements-experimental)).

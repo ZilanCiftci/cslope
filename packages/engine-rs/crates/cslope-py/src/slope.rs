@@ -2,6 +2,7 @@
 //! scripting below the one-call `analyse` (ARCHITECTURE.md §4).
 
 use crate::errors::IntoPyResult;
+use crate::input::{refuse_errors, refuse_option_errors};
 use crate::run::{from_py, interruptible, run, to_py, PyCancelToken, RunArgs};
 use cslope_engine::api::run_analysis::{analysis_result, display_points};
 use cslope_engine::fem::analysis::{analyze_fem, FemAnalysisOptions};
@@ -67,6 +68,8 @@ impl PySlope {
         let def: SlopeDefinition = from_py(definition, "slope definition")?;
         let canonical = to_canonical_slope_definition(&def, None).py()?;
         let slope = interruptible(|| build_slope(&canonical))?.py()?;
+        // (the engine has taken it: what is left is what it would leave out)
+        refuse_errors(definition, None, || Ok(()))?;
         Ok(PySlope {
             slope,
             canonical,
@@ -80,6 +83,9 @@ impl PySlope {
     /// ``{"method": "Bishop", "slices": 50}``); earlier options are kept.
     fn update_analysis_options(&mut self, options: &Bound<'_, PyAny>) -> PyResult<()> {
         let patch: AnalysisOptionsPatch = from_py(options, "analysis options")?;
+        refuse_option_errors(options, || {
+            self.slope.clone().update_analysis_options(&patch)
+        })?;
         self.slope.update_analysis_options(&patch).py()?;
         self.options = self.options.merged(&patch);
         self.analysed = false;

@@ -66,7 +66,9 @@ use crate::fem::model::{build_fe_model, ignored_input_warnings, PorePressureSour
 use crate::fem::upper_bound::{upper_bound, upper_bound_problem};
 use crate::js;
 use crate::model::slope::Slope;
-use crate::model::surface_slide::{frictional_surface_slide, surface_slide_message};
+use crate::model::surface_slide::{
+    frictional_surface_slide, frictional_surface_slide_davis_b, surface_slide_message,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -398,6 +400,15 @@ pub fn adaptive_bounds(
     // a face in frictional soil with a lower infinite-slope factor (not with seepage pore pressures)
     let slide = if options.bounds.model.pore_pressure == Some(PorePressureSource::Seepage) {
         None
+    } else if options.bounds.strength_rule == Some(StrengthRule::DavisB) {
+        // with the strength of the bounds it is compared with
+        let parameters = options.bounds.model.material_parameters.as_ref();
+        frictional_surface_slide_davis_b(slope, false, &|name| {
+            parameters
+                .and_then(|p| p.get(name).or_else(|| p.get("*")))
+                .and_then(|p| p.dilation_angle)
+                .unwrap_or(0.0)
+        })?
     } else {
         frictional_surface_slide(slope, false)?
     };

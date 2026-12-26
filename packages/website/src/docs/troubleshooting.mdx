@@ -68,6 +68,8 @@ The warning is given when the critical surface is shorter from entry to exit tha
 
 In a soil with c′ = 0 the factor of safety falls as the surface gets shallower, toward tan φ′/tan β of the face, so the search ends at a thin slide at the surface. With partial factors the warning gives the design value ("design φ′"). The first warning comes when the critical surface's base lies on average less than 1 m (or a tenth of the ground relief around it) below the ground, with half its base or more in cohesionless soil. The second comes when a face of the ground surface in such soil has a lower infinite-slope factor than the critical surface: the face governs, and the slices cannot represent a slide that thin.
 
+The finite element analyses give the second warning too. For the limit analysis bounds with Davis B's strength it gives the slide's factor with that strength, F = … with Davis B's reduced strength (dilation angle …°), which is lower than tan φ′/tan β: without dilation it is √((tan φ′/tan β)² − tan² φ′).
+
 The face's factor may be the answer sought. When the stability of the slope as a whole is, set **Min. slip depth**, **Min. slip area** or **Min. entry–exit distance** ([Shallow surfaces](/docs/search#shallow-surfaces)).
 
 ## Warnings about the slices of the critical surface
@@ -119,6 +121,8 @@ An expression in a coordinate, a material property or a load refers to a paramet
 A material with an invalid value stops the run with its name and the problem, for example *Material "Rock": σci must be > 0.* The Materials window lists the same problems in red under the form.
 
 A coordinate that is not a finite number stops the run before anything is computed, with the place of the value in the model: *The value at /materialBoundaries/1/coordinates/2/0 is NaN: it must be a finite number.* is the x (0; 1 is the y) of the third point of the second material boundary, counting from 0. The windows of the app do not take such a value, so it comes from a script or a file: correct the value there.
+
+A model with more entries than can be analyzed stops the run with the list and the count, for example *udls has 200000 entries: at most 50000 can be analyzed.* An element size so small that the mesh would have more than about 2 million elements stops the finite element analysis; the message gives the smallest size that can be used.
 
 ## The Taylor series does not run
 

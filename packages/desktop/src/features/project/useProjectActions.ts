@@ -32,6 +32,7 @@ import {
   saveProjectInElectron,
   withUnsavedChangesCheck,
 } from "./unsavedGuard";
+import { tellOpeningNotes } from "./openingNotes";
 import { projectThumbnail } from "./thumbnail";
 
 export interface ProjectActions {
@@ -115,6 +116,7 @@ export function useProjectActions(defaultBaseName: string): ProjectActions {
         useAppStore.getState().loadProject(read.file);
         useAppStore.temporal.getState().clear();
         window.cslope.confirmFileOpened();
+        tellOpeningNotes(read.file);
         return;
       }
       // Browser path – trigger the hidden file input.
@@ -193,6 +195,7 @@ export function useProjectActions(defaultBaseName: string): ProjectActions {
         useAppStore.getState().loadProject(read.file);
         useAppStore.temporal.getState().clear();
         setFileName(stripProjectExt(file.name));
+        tellOpeningNotes(read.file);
       })
       .catch((err: unknown) => alertFailure("open project", err));
   };

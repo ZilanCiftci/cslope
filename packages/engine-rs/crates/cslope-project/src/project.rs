@@ -23,7 +23,7 @@
 use crate::canonical::canonical_json;
 use crate::hash::{input_hash, sha256_hex};
 use crate::model::{from_json_typed, ModelEntry};
-use crate::normalize::{read_model, ReadOptions};
+use crate::normalize::{read_model, read_model_with_notes, ReadOptions};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -1126,8 +1126,13 @@ impl Project {
             if let Some(o) = raw.as_object_mut() {
                 o.insert("id".into(), json!(id));
             }
-            let mut model = read_model(&raw, &read_options)
+            let (mut model, notes) = read_model_with_notes(&raw, &read_options)
                 .map_err(|e| format!("models/{id}/model.json: {}", e.0))?;
+            warnings.extend(
+                notes
+                    .into_iter()
+                    .map(|n| format!("Model \"{}\": {n}", model.name)),
+            );
             // A result.json is read leniently: one this reader cannot read
             // (damaged, or with a member a newer cSlope added) is dropped
             // with a warning, and the model opens without its result.

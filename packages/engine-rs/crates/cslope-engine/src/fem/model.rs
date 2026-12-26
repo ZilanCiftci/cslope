@@ -66,6 +66,7 @@ use crate::fem::sparse::{nested_dissection, node_graph, SparseCholesky};
 use crate::js;
 use crate::math::interpolation::get_y_at_x;
 use crate::model::geometry_ops::{material_layer_top_at, Polyline};
+use crate::model::input_limits::{check_element_size, default_element_size, MAX_POISSONS_RATIO};
 use crate::model::reinforcement::envelope_at;
 use crate::model::slope::Slope;
 use crate::types::{
@@ -539,7 +540,7 @@ fn dist_to_polyline(px: f64, py: f64, lx: &[f64], ly: &[f64]) -> f64 {
     best
 }
 
-fn polygon_area(px: &[f64], py: &[f64]) -> f64 {
+pub(crate) fn polygon_area(px: &[f64], py: &[f64]) -> f64 {
     let mut a = 0.0;
     let n = px.len();
     let mut j = n.wrapping_sub(1);
@@ -754,7 +755,18 @@ pub fn build_fe_model(slope: &Slope, options: &FeModelOptions) -> Result<FeModel
     let geoms = slope.material_geometries();
 
     // Size field: the target size, at most half the thickness of a thin layer.
-    let h0 = options.element_size.unwrap_or((ymax - ymin) / 20.0);
+    let h0 = options
+        .element_size
+        .unwrap_or(default_element_size(ymax - ymin));
+    if options.size_field.is_none() {
+        let bx: Vec<f64> = bnd.iter().map(|p| p[0]).collect();
+        let by: Vec<f64> = bnd.iter().map(|p| p[1]).collect();
+        check_element_size(
+            options.element_size,
+            polygon_area(&bx, &by).abs(),
+            ymax - ymin,
+        )?;
+    }
     // Thin parts of each material polygon: samples of its local thickness t
     // where t/2 is below the element size. Near such a sample the size is
     // t/2 (at least h0/8), growing by half the distance beyond t from it, so
@@ -1015,6 +1027,14 @@ pub fn build_fe_model(slope: &Slope, options: &FeModelOptions) -> Result<FeModel
             return Err(EngineError::range(format!(
                 "invalid elastic parameters for material \"{}\"",
                 m.name
+            )));
+        }
+        if el_nu[e] > MAX_POISSONS_RATIO {
+            return Err(EngineError::range(format!(
+                "Poisson's ratio of material \"{}\" (poissonsRatio) must be at most {}, not {}.",
+                m.name,
+                js::num::to_string(MAX_POISSONS_RATIO),
+                js::num::to_string(el_nu[e])
             )));
         }
         // Not in TypeScript: NaN gave a factor of safety of 0.
@@ -1321,6 +1341,16 @@ pub fn build_fe_model(slope: &Slope, options: &FeModelOptions) -> Result<FeModel
         piles = built.piles;
         springs = Some(built.springs);
         pile_warnings.extend(built.warnings);
+    }
+
+    // An element whose midpoint is outside the model is not in `reinf`: say so
+    // (limit equilibrium counts it where a slip surface crosses it).
+    if !without_reinforcement {
+        for (i, r) in slope.reinforcements().iter().enumerate() {
+            if !reinf.contains(&i) && js::math::hypot(&[r.x2 - r.x1, r.y2 - r.y1]) > 0.0 {
+                bar_warnings.push(format!("Reinforcement {} has its midpoint outside the model and is not included in the finite element analysis.", i + 1));
+            }
+        }
     }
 
     // Reinforcement bars along the element edges on each line.

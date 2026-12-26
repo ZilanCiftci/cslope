@@ -23,6 +23,7 @@ use crate::model::geometry_ops::{
     clip_line_to_surface, create_geometry_with_material, get_surface_line, keyhole_ring,
     polygonize_regions_detailed, polyline_y_at_side, Polyline, Side,
 };
+use crate::model::input_limits::check_tolerance;
 use crate::model::reinforcement::{
     build_envelope, build_pile_profile, PileProfile, ReinforcementEnvelope,
 };
@@ -625,7 +626,7 @@ fn check_water_line(coordinates: &[Pt]) -> Result<()> {
 }
 
 /// Smallest useful inner iteration limit for the FOS solvers.
-const MIN_MAX_ITERATIONS: f64 = 6.0;
+pub(crate) const MIN_MAX_ITERATIONS: f64 = 6.0;
 
 /// The message of `assign_material` with an id that is not in the table
 /// (TypeScript: an object that is not a `Material`).
@@ -693,6 +694,8 @@ pub struct Slope {
     earlier_stage: Option<Box<Slope>>,
     /// The analysis options given so far (for the model before drawdown).
     options_given: AnalysisOptionsPatch,
+    /// What the result says of the definition's values (input_limits.rs).
+    input_notes: Vec<String>,
     seismic_horizontal: f64,
     seismic_vertical: f64,
     /// Unit weight of water γw (kN/m³).
@@ -792,6 +795,7 @@ impl Slope {
             waternet: None,
             earlier_stage: None,
             options_given: AnalysisOptionsPatch::default(),
+            input_notes: Vec::new(),
             seismic_horizontal: d.seismic_horizontal.unwrap_or(0.0),
             seismic_vertical: d.seismic_vertical.unwrap_or(0.0),
             water_unit_weight: d.water_unit_weight.unwrap_or(WATER_UNIT_WEIGHT),
@@ -1005,6 +1009,20 @@ impl Slope {
 
     pub fn line_loads(&self) -> &[LineLoad] {
         &self.lls
+    }
+
+    /// Values of the definition that are hardly meant, for the result.
+    pub fn input_notes(&self) -> &[String] {
+        &self.input_notes
+    }
+
+    pub(crate) fn set_input_notes(&mut self, notes: Vec<String>) {
+        self.input_notes = notes;
+    }
+
+    /// The analysis options given so far.
+    pub fn options_given(&self) -> &AnalysisOptionsPatch {
+        &self.options_given
     }
 
     pub fn slice_count(&self) -> f64 {
@@ -2052,7 +2070,22 @@ impl Slope {
     /// `porePressureHead`, `searchMethod` and `intersliceFunction` are made
     /// by deserialization here: they are enums.)
     pub fn update_analysis_options(&mut self, opts: &AnalysisOptionsPatch) -> Result<()> {
+        // Refused options change nothing: a call that sets several and fails
+        // on one left the others behind, also for later results' notes. The
+        // checks read the options and these two values only, so a slope
+        // without geometry answers for this one and for the one below.
+        let mut probe = Slope {
+            tolerance: self.tolerance,
+            max_iterations: self.max_iterations,
+            ..Slope::new()
+        };
+        probe.set_analysis_options(opts)?;
+        self.set_analysis_options(opts)?;
         self.options_given = self.options_given.merged(opts);
+        Ok(())
+    }
+
+    fn set_analysis_options(&mut self, opts: &AnalysisOptionsPatch) -> Result<()> {
         self.version += 1;
         // (the state before drawdown is static: no seismic load)
         if let Some(b) = self.drawdown_before.as_deref_mut() {
@@ -2089,6 +2122,11 @@ impl Slope {
                 "Analysis option tolerance must be positive.",
             ));
         }
+        let effective = |given: Option<f64>, own: f64| given.unwrap_or(own);
+        check_tolerance(
+            effective(opts.tolerance, self.tolerance),
+            effective(opts.max_iterations, self.max_iterations),
+        )?;
         if let Some(m) = &opts.method {
             let OrOther::Known(m) = m else {
                 return Err(EngineError::new(

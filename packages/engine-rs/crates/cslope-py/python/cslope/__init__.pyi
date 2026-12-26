@@ -114,7 +114,7 @@ class AnalysisWarning(TypedDict):
     count: NotRequired[Optional[int]]
     message: str
 
-AnalysisWarningCode = Literal["dangling-boundary", "negative-effective-normal", "low-m-alpha", "bishop-non-circular", "frictional-surface-slide", "shallow-cohesionless-surface", "steep-entry-no-equilibrium", "steep-entry-tension", "search-edge", "model-edge", "local-surface", "outline-crosses-itself", "lower-bishop-factor"]
+AnalysisWarningCode = Literal["dangling-boundary", "negative-effective-normal", "low-m-alpha", "bishop-non-circular", "frictional-surface-slide", "shallow-cohesionless-surface", "steep-entry-no-equilibrium", "steep-entry-tension", "search-edge", "model-edge", "local-surface", "outline-crosses-itself", "lower-bishop-factor", "option-clamped", "unusual-input"]
 
 AngleRange = Optional[Tuple[float, float]]
 
@@ -889,6 +889,7 @@ class ReliabilityResult(TypedDict):
     terms: NotRequired[List[Dict[str, Any]]]
     surface: Dict[str, Any]
     failed: int
+    warnings: NotRequired[List[str]]
 
 # ── progress ────────────────────────────────────────────────────────────
 
@@ -929,6 +930,8 @@ class SearchSurface(TypedDict):
 class EngineError(RuntimeError): ...
 class AnalysisCancelled(EngineError): ...
 class InputWarning(UserWarning): ...
+class InvalidDefinition(ValueError):
+    issues: List[Dict[str, Any]]
 
 class CancelToken:
     def __init__(self) -> None: ...

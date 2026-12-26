@@ -128,6 +128,11 @@ describe("the geometry rules", () => {
     expect(embankmentDocument(EMBANKMENT_EXAMPLES["clay-3m-traffic"]).options).not.toHaveProperty("partialFactors");
   });
 
+  it("refuses a load on the crest that can only be mistyped", () => {
+    expect(embankmentFieldProblems({ ...base, crestLoad: 1001 })).toEqual([{ field: "crestLoad", message: "Must be at most 1000 kPa.", general: "Load on the crest q must be at most 1000 kPa." }]);
+    expect(embankmentFieldProblems({ ...base, crestLoad: 1000 })).toEqual([]);
+  });
+
   it("refuses what it cannot build, with a sentence each at its field", () => {
     expect(embankmentProblems(base)).toEqual([]);
     const params: EmbankmentParams = {

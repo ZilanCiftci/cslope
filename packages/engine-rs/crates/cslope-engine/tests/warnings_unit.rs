@@ -14,6 +14,11 @@ use cslope_engine::api::{
     ctx::{Rayon, SliceRetention},
     run_analysis::run_analysis,
 };
+use cslope_engine::fem::bound_adapt::{
+    adaptive_bounds, AdaptiveBoundsOptions, AdaptiveBoundsResult,
+};
+use cslope_engine::fem::limit_common::StrengthRule;
+use cslope_engine::fem::model::FeMaterialParameters;
 use cslope_engine::model::build_slope::build_slope;
 use cslope_engine::model::canonical::to_canonical_slope_definition;
 use cslope_engine::model::geometry_ops::polygonize_regions_detailed;
@@ -23,7 +28,9 @@ use cslope_engine::model::result_warnings::{
 };
 use cslope_engine::model::slope::{AnalysisOptionsPatch, SearchPlane, Slope};
 use cslope_engine::model::solvers::{analyse_slope, evaluate_planes, solved_effective_normals};
-use cslope_engine::model::surface_slide::{frictional_surface_slide, surface_slide_message};
+use cslope_engine::model::surface_slide::{
+    frictional_surface_slide, frictional_surface_slide_davis_b, surface_slide_message,
+};
 use cslope_engine::types::{
     default_analysis_options, AnalysisWarning, AnalysisWarningCode, Slice, SlopeDefinition,
     SurfaceRejection,
@@ -31,6 +38,7 @@ use cslope_engine::types::{
 use model_core_support::{close, def};
 use serde_json::{json, Value};
 use solvers_support::run_verification;
+use std::collections::BTreeMap;
 
 fn mc(unit_weight: f64, cohesion: f64, friction_angle: f64) -> Value {
     json!({ "kind": "mohr-coulomb", "unitWeight": unit_weight, "cohesion": cohesion, "frictionAngle": friction_angle })
@@ -875,6 +883,116 @@ fn the_slide_message_shows_the_decimals_that_tell_the_factors_apart() {
     assert!(m.contains("= 1.1547, below 1.1548."), "{m}");
     let m = surface_slide_message(&s, 1.3);
     assert!(m.contains("= 1.155, below 1.300."), "{m}");
+}
+
+#[test]
+fn the_slide_factor_with_davis_bs_strength_is_the_reduction_that_brings_the_face_to_failure() {
+    let of = |phi: f64, psi: f64| {
+        frictional_surface_slide_davis_b(&slide_slope(0.0, phi, json!({})), false, &|name| {
+            assert_eq!(name, "Fill");
+            psi
+        })
+        .unwrap()
+        .unwrap()
+    };
+    let (tan_phi, tan_beta) = (30f64.to_radians().tan(), 0.5);
+    // by hand without dilation: tan φ′/√(F² + tan²φ′) = tan β
+    let s = of(30.0, 0.0);
+    close(
+        s.factor_of_safety,
+        ((tan_phi / tan_beta).powi(2) - tan_phi * tan_phi).sqrt(),
+        12,
+    );
+    assert_eq!(
+        s.friction_angle,
+        slide(&slide_slope(0.0, 30.0, json!({})))
+            .unwrap()
+            .friction_angle
+    );
+    // with dilation the divisor of the finite element analysis is tan φ′/tan β there
+    for psi in [-5.0, 1.0, 8.0, 15.0, 29.0] {
+        let f = of(30.0, psi).factor_of_safety;
+        let q = cslope_engine::fem::davis_b(f, 30f64.to_radians(), f64::to_radians(psi));
+        close(tan_phi / q, tan_beta, 12);
+    }
+    // ψ = φ′, and a larger one, which the analysis takes as φ′: associated flow
+    close(of(30.0, 30.0).factor_of_safety, tan_phi / tan_beta, 12);
+    close(of(30.0, 40.0).factor_of_safety, tan_phi / tan_beta, 12);
+    let m = surface_slide_message(&s, 1.3);
+    assert!(
+        m.contains(
+            "has F = 1.000 with Davis B's reduced strength (dilation angle 0°), below 1.300."
+        ),
+        "{m}"
+    );
+    // a face of 45° or steeper without dilation: stable at no reduction
+    let steep = slide_slope(
+        0.0,
+        50.0,
+        json!({ "coordinates": [[0, 0], [0, 15], [10, 15], [20, 5], [45, 5], [45, 0]] }),
+    );
+    let s = frictional_surface_slide_davis_b(&steep, false, &|_| 0.0).unwrap();
+    assert_eq!(s.unwrap().factor_of_safety, 0.0);
+}
+
+#[test]
+fn the_bounds_with_davis_bs_strength_are_compared_with_the_slide_of_that_strength() {
+    let d = json!({
+        "coordinates": [[0, 0], [0, 12], [12, 12], [16.8, 8], [30.8, 8], [30.8, 0]],
+        "materials": [
+            { "name": "Sand", "model": { "kind": "mohr-coulomb", "unitWeight": 20, "cohesion": 0, "frictionAngle": 35.52 } },
+            { "name": "Clay", "model": { "kind": "undrained", "unitWeight": 17, "undrainedShearStrength": 23.32 } },
+        ],
+        "materialBoundaries": [{ "coordinates": [[0, 8], [16.8, 8]], "materialName": "" }],
+        "regionAssignments": [
+            { "point": [1, 10], "materialName": "Sand" },
+            { "point": [1, 4], "materialName": "Clay" },
+        ],
+    });
+    let d: SlopeDefinition = serde_json::from_value(d).unwrap();
+    let slope = build_slope(&to_canonical_slope_definition(&d, None).unwrap()).unwrap();
+    let a = 35.52f64.to_radians().tan() * 4.8 / 4.0;
+    let run = |rule: StrengthRule, psi: f64| {
+        let mut o = AdaptiveBoundsOptions {
+            levels: Some(0.0),
+            ..Default::default()
+        };
+        o.bounds.strength_rule = Some(rule);
+        o.bounds.model.element_size = Some(1.5);
+        o.bounds.model.material_parameters = Some(BTreeMap::from([(
+            "*".to_string(),
+            FeMaterialParameters {
+                dilation_angle: Some(psi),
+                ..Default::default()
+            },
+        )]));
+        adaptive_bounds(&slope, &o, &mut RunCtx::default()).unwrap()
+    };
+    let warning = |r: &AdaptiveBoundsResult| {
+        r.warnings
+            .iter()
+            .find(|w| w.contains("a shallow slide"))
+            .cloned()
+    };
+    // the bound lies between the slide's factors with and without the reduction
+    let r = run(StrengthRule::DavisB, 0.0);
+    assert!(r.upper < a && r.upper > 0.473, "{} {}", r.upper, r.lower);
+    let w = warning(&r).expect("a warning");
+    assert!(
+        w.contains("F = 0.473 with Davis B's reduced strength (dilation angle 0°)"),
+        "{w}"
+    );
+    let r = run(StrengthRule::DavisB, 10.0);
+    let w = warning(&r).expect("a warning");
+    assert!(
+        w.contains("with Davis B's reduced strength (dilation angle 10°)"),
+        "{w}"
+    );
+    // without the reduction the message is that of the face
+    let r = run(StrengthRule::Associated, 0.0);
+    if let Some(w) = warning(&r) {
+        assert!(w.contains("F = tan φ′/tan β = 0.857"), "{w}");
+    }
 }
 
 #[test]

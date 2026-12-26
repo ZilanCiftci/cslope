@@ -418,7 +418,9 @@ export type AnalysisWarningCode =
   | "model-edge"
   | "local-surface"
   | "outline-crosses-itself"
-  | "lower-bishop-factor";
+  | "lower-bishop-factor"
+  | "option-clamped"
+  | "unusual-input";
 
 /**
  * Something about the input or the critical surface that the factor of

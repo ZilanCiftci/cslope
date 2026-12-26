@@ -11,6 +11,12 @@
 //! with r the pullout resistance per metre and T1, T2 the end anchorage
 //! capacities. Without pullout both ends are fully anchored (T = Tmax).
 //! Forces are per metre of slope: capacities are divided by the spacing.
+//!
+//! A slip surface can cross an element more than once (a sheet or bar that
+//! passes through the sliding mass and out on the far side). A passive
+//! element carries no force at a crossing where the movement pushes it, and
+//! what it carries at the other crossings is then limited by the pullout
+//! between them (`limit_between_crossings`).
 
 use crate::error::{EngineError, Result};
 use crate::js;
@@ -407,6 +413,48 @@ pub fn envelope_at(env: &ReinforcementEnvelope, s: f64) -> f64 {
     )
 }
 
+/// Pullout (per element) that the element can develop between two points
+/// at distances s0 and s from end 1, for its force to grow from 0 at s0 to
+/// that at s. The capacities of the ends are not in it.
+fn pullout_between(env: &ReinforcementEnvelope, s0: f64, s: f64) -> f64 {
+    if env.anchored {
+        // Without pullout the bond has no limit: Tmax everywhere.
+        return f64::INFINITY;
+    }
+    if let Some([l1, l2]) = env.development {
+        // Developed as from the end on the side of s0. An end that is
+        // anchored (length 0) is not at s0, so its anchorage does not count:
+        // the other end's length then gives the rate, and with both ends
+        // anchored there is none (as without pullout).
+        let (near, far) = if s0 < s { (l1, l2) } else { (l2, l1) };
+        let l = if near > 0.0 { near } else { far };
+        return if l > 0.0 {
+            (env.tensile * (s - s0).abs()) / l
+        } else {
+            f64::INFINITY
+        };
+    }
+    (developed_from_end1(env, s) - developed_from_end1(env, s0)).abs()
+}
+
+/// Limit of the force (per element) at distance s from end 1 from the
+/// crossings of the same element, at the distances `free`, where it carries
+/// nothing. Between two crossings the element is held by the soil alone, so
+/// equilibrium of the piece between them gives |T(s) − T(s0)| ≤ ∫ r: with
+/// T(s0) = 0 the force at s is at most the pullout between the two. Pullout
+/// resistance and end capacity beyond s0 cannot reach s without tension at
+/// s0. (Where the element carries a force at every crossing, `envelope_at`
+/// already meets this condition between them.)
+fn limit_between_crossings(env: &ReinforcementEnvelope, s: f64, free: &[f64]) -> f64 {
+    free.iter().fold(f64::INFINITY, |limit, &s0| {
+        js::math::min(limit, pullout_between(env, s0, s))
+    })
+}
+
+/// An end of an element within this distance (m) of the slip surface lies
+/// on it: a head drawn at the toe of a slope, with a surface through the toe.
+const ON_SURFACE: f64 = 0.01;
+
 /// A crossing of a line with a slice base.
 struct Crossing {
     /// Index of the slice.
@@ -498,7 +546,8 @@ fn add_force(s: &mut Slice, force: ReinforcementForce, cx: f64, cy: f64, at: Opt
 /// crossing. The force pulls the sliding mass towards the part of the
 /// element in stable ground. A passive element that the movement would
 /// push (compress) more than 2° past the normal to the base carries
-/// nothing; an active element always carries its force (the rules and
+/// nothing there, and at its other crossings no more than the pullout
+/// between them (when it goes on in stable ground beyond the first); an active element always carries its force (the rules and
 /// their sources are in the loop). (cx, cy) is the centre / axis point for
 /// moments, the solvers' convention: driving moment of a force
 /// (Fx, Fdown) at (x, y) is Fdown·(cx − x) + Fx·(cy − y).
@@ -521,6 +570,9 @@ pub fn apply_reinforcement(
         &[]
     };
     let near_normal = near_normal();
+    // Where the slip surface leaves the ground (the mass moves towards +x).
+    let last = &slices[slices.len() - 1];
+    let exit = [last.x_right, last.y1_bottom];
     for (k, r) in elements.iter().enumerate() {
         let env = &envelopes[k];
         if !(env.length > 0.0) {
@@ -528,8 +580,50 @@ pub fn apply_reinforcement(
         }
         let ax = (r.x2 - r.x1) / env.length;
         let ay = (r.y2 - r.y1) / env.length;
-        for c in crossings(slices, r.x1, r.y1, r.x2, r.y2) {
-            let Crossing {
+        let passive = is_passive(r.application.as_ref());
+        let found = crossings(slices, r.x1, r.y1, r.x2, r.y2);
+        // Unit vector along the element into the stable ground at a crossing:
+        // +a points into the sliding mass when it lies above (to the left of)
+        // the base direction.
+        let stable = |c: &Crossing| {
+            if c.tx * ay - c.ty * ax > 0.0 {
+                (-ax, -ay)
+            } else {
+                (ax, ay)
+            }
+        };
+        // The crossings where a passive element carries nothing (below).
+        let pushed = |c: &Crossing| {
+            let (dx, dy) = stable(c);
+            passive && dx * c.tx + dy * c.ty >= near_normal
+        };
+        // Of those, the ones beyond which the element goes on in stable
+        // ground. An end on the slip surface has nothing beyond it, and where
+        // the surface leaves the ground the element is out of the soil: the
+        // capacity of that end (a plate) then holds the sliding mass, as it
+        // does for a surface that passes just outside it.
+        let goes_on = |c: &Crossing| {
+            let s = c.t * env.length;
+            let (dx, dy) = stable(c);
+            let beyond = if dx * ax + dy * ay > 0.0 {
+                env.length - s
+            } else {
+                s
+            };
+            beyond > ON_SURFACE && js::math::hypot(&[c.px - exit[0], c.py - exit[1]]) > ON_SURFACE
+        };
+        let free: Vec<f64> = if found.len() > 1 {
+            found
+                .iter()
+                .filter(|c| pushed(c) && goes_on(c))
+                .map(|c| c.t * env.length)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        for c in &found {
+            let (dx, dy) = stable(c);
+            let &Crossing {
                 slice,
                 px,
                 py,
@@ -537,11 +631,6 @@ pub fn apply_reinforcement(
                 tx,
                 ty,
             } = c;
-            // Stable side: +a points into the sliding mass when it lies above
-            // (to the left of) the base direction.
-            let into = tx * ay - ty * ax > 0.0;
-            let dx = if into { -ax } else { ax };
-            let dy = if into { -ay } else { ay };
             // Direction of movement. `along` > 0: the element lies on the pushed
             // side, the movement would shorten it; it is asin(along) past the
             // normal to the base.
@@ -565,11 +654,15 @@ pub fn apply_reinforcement(
             // anchor (Practical Rock Engineering), which takes the anchor at its
             // real angle to the normal.
             let along = dx * tx + dy * ty;
-            let passive = is_passive(r.application.as_ref());
-            if passive && along >= near_normal {
+            if pushed(c) {
                 continue;
             }
-            let magnitude = envelope_at(env, t * env.length) / r.spacing.unwrap_or(1.0);
+            let s = t * env.length;
+            let mut capacity = envelope_at(env, s);
+            if !free.is_empty() {
+                capacity = js::math::min(capacity, limit_between_crossings(env, s, &free));
+            }
+            let magnitude = capacity / r.spacing.unwrap_or(1.0);
             if !(magnitude > 0.0) {
                 continue;
             }

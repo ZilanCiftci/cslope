@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../utils/is-electron", () => ({ isElectron: true }));
 
 import { useAppStore } from "../../store/app-store";
+import { projectWithEarlierStage } from "./test-earlier-stage";
 import { useProjectActions } from "./useProjectActions";
 
 const bridge = {
@@ -43,6 +44,17 @@ describe("useProjectActions in Electron", () => {
     const { result } = renderHook(() => useProjectActions("project"));
     await act(() => result.current.handleOpen());
     expect(bridge.confirmFileOpened).toHaveBeenCalledTimes(1);
+  });
+
+  it("says once what an opened project was read without", async () => {
+    const { result } = renderHook(() => useProjectActions("project"));
+    bridge.openFile.mockResolvedValue(new TextEncoder().encode(projectWithEarlierStage(true)));
+    await act(() => result.current.handleOpen());
+    expect(window.alert).not.toHaveBeenCalled();
+    bridge.openFile.mockResolvedValue(new TextEncoder().encode(projectWithEarlierStage()));
+    await act(() => result.current.handleOpen());
+    expect(useAppStore.getState().activeModelId).toBe("m");
+    expect(window.alert).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('The earlier stage\'s material "Bad" was left out'));
   });
 
   it("saves a .cslp archive under the model's name and opens it again", async () => {

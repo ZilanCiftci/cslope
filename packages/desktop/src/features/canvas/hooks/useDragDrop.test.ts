@@ -14,6 +14,7 @@ import { useDragDrop } from "./useDragDrop";
 import { useAppStore } from "../../../store/app-store";
 import { serializeProject } from "../../../store/persistence";
 import { buildProjectArchive } from "../../project/cslp";
+import { projectWithEarlierStage } from "../../project/test-earlier-stage";
 
 /** A project file whose first vertex is at x = `marker` (store actions keep the model entry in sync). */
 function projectText(marker: number): string {
@@ -113,6 +114,15 @@ describe("useDragDrop", () => {
     await waitFor(() => expect(firstX()).toBe(-80));
     expect(openDroppedFile).toHaveBeenCalledWith(file);
     expect(confirmFileOpened).toHaveBeenCalled();
+  });
+
+  it("says once what a dropped project was read without", async () => {
+    const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
+    renderHook(() => useDragDrop());
+    drop(new File([projectWithEarlierStage()], "stage.cslope"));
+    await waitFor(() => expect(useAppStore.getState().activeModelId).toBe("m"));
+    await waitFor(() => expect(alert).toHaveBeenCalled());
+    expect(alert).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('The earlier stage\'s material "Bad" was left out'));
   });
 
   it("opens a dropped .cslp archive", async () => {

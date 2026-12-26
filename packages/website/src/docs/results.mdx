@@ -29,6 +29,8 @@ The notes are folded into one line under the summary (*3 notes*); click it to sh
 
 - **Surfaces discarded because they did not reach equilibrium**: for these trial surfaces the method found no factor of safety that satisfies equilibrium within the iteration limits, so they are left out of the minimum. A few are normal; many can point to a search range that reaches unrealistic surfaces. When one of them has a lower factor with Bishop's method, a warning gives both factors ([Troubleshooting](/docs/troubleshooting#lower-factor-on-a-surface-without-equilibrium)).
 - **Reinforcement and piles are experimental**: shown for a model with reinforcement or piles. They have not yet been tested as thoroughly as the rest of the limit equilibrium analysis; check the result independently ([Reinforcement and piles](/docs/reinforcement)).
+- **An option outside its range**: an analysis option, such as the number of slices, was outside the range the program computes with. The note gives the value asked for and the value used.
+- **A value that is hardly meant**: a value was used as given but lies far outside ordinary models, for example a partial factor of 100, an anisotropy angle beyond 90° or coordinates more than 1e8 m from the origin. Check it for a typing error or a wrong unit.
 - **Surfaces smaller than the minimum slip area or depth were skipped**: the minimum slip area and minimum slip depth set in the analysis options leave small surfaces out of the search. A small local failure, such as a low cut at the toe, can be among the skipped surfaces. Set both to 0 (no limit, the default) to include them.
 
 ## Display options
