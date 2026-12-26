@@ -370,6 +370,11 @@ describe("the geometry rules", () => {
     // a value that can only be mistyped
     expect(excavationFieldProblems(withSu(10_001))).toEqual([{ field: "layers.0.su", message: "Must be at most 10000 kPa.", general: "Layer 1: Su must be at most 10000 kPa." }]);
     expect(excavationFieldProblems(withSu(10_000))).toEqual([]);
+    expect(excavationFieldProblems(withSu(20, 1001))).toEqual([{ field: "layers.0.suRate", message: "Must be at most 1000 kPa/m.", general: "Layer 1: Su increase rate must be at most 1000 kPa/m." }]);
+    expect(excavationFieldProblems(withSu(20, 1000))).toEqual([]);
+    const load = (q: number) => excavationFieldProblems({ ...base, load: { distance: 1, width: 5, q } });
+    expect(load(1001)).toEqual([{ field: "load.q", message: "Must be at most 1000 kPa.", general: "Load: Load q must be at most 1000 kPa." }]);
+    expect(load(1000)).toEqual([]);
     expect(excavationProblems(withSu(0.5))).toEqual([]);
   });
 

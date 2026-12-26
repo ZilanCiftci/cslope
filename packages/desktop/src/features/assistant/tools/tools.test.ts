@@ -216,6 +216,18 @@ describe(tool("edit_material"), () => {
   });
 });
 
+describe("the bounds of the analysis options", () => {
+  it("refuse a tolerance and iterations a project file does not hold", () => {
+    const before = modelSnapshot();
+    for (const bad of [{ tolerance: 0.5 }, { tolerance: 1e-6 }, { maxIterations: 5 }, { maxIterations: 1001 }]) {
+      const r = call("set_analysis_options", bad);
+      expect(r, JSON.stringify(bad)).toMatchObject({ ok: false, inputIssues: [{ path: `/${Object.keys(bad)[0]}` }] });
+    }
+    expect(modelSnapshot()).toBe(before);
+    expect(call("set_analysis_options", { tolerance: 0.1, maxIterations: 6 }).ok).toBe(true);
+  });
+});
+
 describe("a name", () => {
   it("is trimmed, and refused when blank or with control characters", () => {
     for (const [name, input] of [

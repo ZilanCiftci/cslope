@@ -1,7 +1,8 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { markProjectClean, useAppStore } from "../../store/app-store";
 import { INITIAL_MODEL } from "../../store/slices/modelsSlice";
+import { projectWithEarlierStage } from "./test-earlier-stage";
 import { useProjectActions } from "./useProjectActions";
 import { adoptProjectAssets, onProjectAssetsReplaced, openedProjectAssets } from "../drawings/asset-registry";
 
@@ -138,6 +139,15 @@ describe("useProjectActions", () => {
 
     expect(useAppStore.getState().activeModelId).toBe("file-model");
     expect(result.current.fileName).toBe("test-project");
+  });
+
+  it("handleFileChange says once what the project was read without", async () => {
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+    const { result } = renderHook(() => useProjectActions("cslope-project"));
+    const event = { target: { files: [new File([projectWithEarlierStage()], "stage.json")] } } as unknown as React.ChangeEvent<HTMLInputElement>;
+    act(() => result.current.handleFileChange(event));
+    await waitFor(() => expect(result.current.fileName).toBe("stage"));
+    expect(alertSpy).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('The earlier stage\'s material "Bad" was left out'));
   });
 
   it("handleFileChange shows alert on invalid file", async () => {
