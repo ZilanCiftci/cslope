@@ -98,6 +98,18 @@ pub fn validate(doc_or_definition: &Value, options: Option<&Value>) -> Vec<Issue
     validate_with(doc_or_definition, options, &StrictReader)
 }
 
+/// Validate analysis options alone (steps 1 and 2; paths under `/options`).
+pub fn validate_options(options: &Value) -> Vec<Issue> {
+    let mut issues = SchemaCheck::run(
+        super::schema::document_schema(),
+        &serde_json::json!({ "$ref": "#/$defs/AnalysisOptionsPatch" }),
+        options,
+        "/options",
+    );
+    StrictReader.options(options, "/options", &mut issues);
+    dedupe(issues)
+}
+
 /// How step 2 reads the definition and the options as the engine's types.
 /// `validate` reads the JSON with `serde_ignored` and `serde_path_to_error`
 /// (`StrictReader`); the WebAssembly engine reads the JavaScript values it

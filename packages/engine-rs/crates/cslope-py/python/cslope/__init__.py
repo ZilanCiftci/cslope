@@ -49,6 +49,7 @@ from ._native import (
 
 __all__ = [
     "InputWarning",
+    "InvalidDefinition",
     "Model",
     "Project",
     "Result",
@@ -180,6 +181,12 @@ def analyze(
     ``criticalSlices``, ``allSurfaces``, ``warnings``, ... in the model's
     coordinates.
 
+    A definition or options that ``validate`` calls an error raise
+    ``cslope.InvalidDefinition`` (a ``ValueError``; ``issues`` lists the
+    path, code and message of each) instead of running on what the engine
+    could read. A warning stops nothing. The other functions that analyse,
+    and ``Slope``, do the same.
+
     ``both_directions`` also analyses sliding the other way and reports the
     lower factor. ``threads`` is the number of threads that evaluate the trial
     surfaces (None: every core, 1: this thread only); the result does not
@@ -256,7 +263,7 @@ class Slope(_native.Slope):
 
 
 # The objects (after the functions above, which they use).
-from .build import InputWarning  # noqa: E402
+from .build import InputWarning, InvalidDefinition  # noqa: E402
 from .model import Model  # noqa: E402
 from .project import Project  # noqa: E402
 from .result import Result  # noqa: E402

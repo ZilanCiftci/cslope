@@ -8,16 +8,19 @@
 //! threads.
 
 mod errors;
+mod input;
 mod project;
 mod run;
 mod sheet;
 mod slope;
 
 use crate::errors::IntoPyResult;
+use crate::input::{refuse_errors, refuse_fem_errors};
 use crate::run::{from_py, interruptible, run, to_py, PyCancelToken, RunArgs};
 use cslope_engine::api::run_analysis::run_analysis;
 use cslope_engine::api::summary::summarize_result;
 use cslope_engine::fem::summary::{run_fem_summary, run_fem_summary_with_bounds};
+use cslope_engine::model::build_slope::build_slope;
 use cslope_engine::model::canonical::to_canonical_slope_definition;
 use cslope_engine::model::reliability::{
     analyse_reliability, reliability_surface_to_model_space, RandomVariable, ReliabilityOptions,
@@ -83,7 +86,8 @@ fn public_options(
 /// Limit equilibrium analysis of a slope: the result the app shows
 /// (``AnalysisResult``), in the model's coordinates. ``definition`` is a
 /// definition or an analysis document; the options are the public defaults
-/// (D-23), the document's options and ``options``, in that order.
+/// (D-23), the document's options and ``options``, in that order. What
+/// ``validate`` calls an error raises ``cslope.InvalidDefinition``.
 #[pyfunction]
 #[pyo3(signature = (definition, options=None, *, both_directions=false, progress=None, threads=None, cancel=None))]
 fn analyse<'py>(
@@ -107,6 +111,9 @@ fn analyse<'py>(
     if both_directions {
         o.both_directions = Some(true);
     }
+    refuse_errors(definition, options, || {
+        build_slope(&def)?.update_analysis_options(&o)
+    })?;
     let args = RunArgs::new(progress, cancel, threads)?;
     let result = run(py, args, |ctx| run_analysis(&def, &o, ctx))?;
     to_py(py, &result)
@@ -128,6 +135,10 @@ fn fem_summary<'py>(
     // (the summary turns the definition to its canonical orientation itself)
     let def = self::definition(definition)?;
     let s: FemAnalysisSettings = from_py(settings, "finite element settings")?;
+    refuse_fem_errors(definition, settings, || {
+        s.check()?;
+        build_slope(&to_canonical_slope_definition(&def, None)?).map(|_| ())
+    })?;
     // FE trials run one after another (ARCHITECTURE.md §7.1)
     let args = RunArgs::new(progress, cancel, Some(1))?;
     let result = run(py, args, |ctx| {
@@ -159,6 +170,9 @@ fn reliability<'py>(
     let o = self::options(options)?;
     let vars: Vec<RandomVariable> = from_py(variables, "random variables")?;
     let ro: ReliabilityOptions = from_py(reliability, "reliability options")?;
+    refuse_errors(definition, options, || {
+        build_slope(&def)?.update_analysis_options(&o)
+    })?;
     let args = RunArgs::new(progress, cancel, threads)?;
     let mut result = run(py, args, |ctx| {
         analyse_reliability(&def, &o, &vars, &ro, ctx)
