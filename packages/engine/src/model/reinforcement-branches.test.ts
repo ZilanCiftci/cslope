@@ -114,9 +114,11 @@ describe("forces on the slices", () => {
     for (const f of [axial, tangent, bis]) expect(f.fx).toBeLessThan(0);
   });
 
-  it("a passive element the movement would push carries nothing; so does one that misses the surface or has no length", () => {
-    // Pointing down-slope out of the mass: compressed by the movement.
-    expect(forcesFor({ x1: 20, y1: 3.33, x2: 34, y2: -6, tensileCapacity: 100, application: "passive" })).toHaveLength(0);
+  it("a passive element the movement would push carries its force along itself; one that misses the surface or has no length does not", () => {
+    // Pointing down-slope out of the mass: no angle limit (2026-12-26).
+    const [pushed] = forcesFor({ x1: 20, y1: 3.33, x2: 34, y2: -6, tensileCapacity: 100, application: "passive" });
+    expect(pushed.force).toBeCloseTo(100, 12);
+    expect(pushed.fx).toBeCloseTo((100 * 14) / Math.hypot(14, 9.33), 9);
     expect(forcesFor({ x1: 35, y1: -1, x2: 38, y2: -3, tensileCapacity: 100, application: "passive" })).toHaveLength(0);
     expect(forcesFor({ x1: 20, y1: 0, x2: 20, y2: 0, tensileCapacity: 100, application: "passive" })).toHaveLength(0);
     // Zero capacity.
@@ -144,17 +146,11 @@ describe("forces on the slices", () => {
     return forcesFor({ x1: 22 - 6 * Math.sin(t), y1: -0.5 + 6 * Math.cos(t), x2: 22 + 6 * Math.sin(t), y2: -0.5 - 6 * Math.cos(t), tensileCapacity: 100, ...r });
   };
 
-  it("a passive element within 2° of the normal to the base carries its force (along itself when pushed); one pushed more steeply does not", () => {
-    expect(tilted(0, { application: "passive" })).toHaveLength(1);
-    // (the slice base there is within about 1° of level)
-    expect(tilted(6, { application: "passive" })).toHaveLength(0);
-  });
-
-  it("an active element carries its full force along itself whatever its angle past the normal to the base", () => {
+  it("an element, active or passive, carries its full force along itself whatever its angle past the normal to the base", () => {
     expect(tilted(0)).toHaveLength(1);
     // (pushed: the base is within about 1° of level, so the bisector setting gives way to the element's own direction)
     for (const deg of [6, 10, 30]) {
-      for (const r of [{}, { application: "active" as const, direction: "bisector" as const }]) {
+      for (const r of [{}, { application: "active" as const, direction: "bisector" as const }, { application: "passive" as const }]) {
         const f = tilted(deg, r);
         expect(f).toHaveLength(1);
         expect(f[0].force).toBeCloseTo(100, 12);

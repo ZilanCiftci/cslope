@@ -708,6 +708,9 @@ pub enum AnalysisWarningCode {
     LocalSurface,
     OutlineCrossesItself,
     LowerBishopFactor,
+    /// Not in TypeScript: a passive element far past the normal to the
+    /// critical surface.
+    ReinforcementPastNormal,
     /// Not in TypeScript: an option the engine held to its range.
     OptionClamped,
     /// Not in TypeScript: a value that is hardly meant (model/input_limits.rs).

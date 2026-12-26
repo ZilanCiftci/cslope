@@ -14,9 +14,9 @@
 //!
 //! A slip surface can cross an element more than once (a sheet or bar that
 //! passes through the sliding mass and out on the far side). A passive
-//! element carries no force at a crossing where the movement pushes it, and
-//! what it carries at the other crossings is then limited by the pullout
-//! between them (`limit_between_crossings`).
+//! element that is pulled at one of them carries no force where the movement
+//! pushes it, and what it carries at the other crossings is then limited by
+//! the pullout between them (`limit_between_crossings`).
 
 use crate::error::{EngineError, Result};
 use crate::js;
@@ -204,7 +204,8 @@ pub fn effective_vertical_stress_with_loads(slope: &Slope, x: f64, y: f64) -> f6
 
 /// cos 88°: the movement's component along a passive element beyond which
 /// it counts as pushed (2° past the normal to the base, cSlope's own
-/// tolerance; see `apply_reinforcement`).
+/// tolerance) when the surface crosses it more than once; see
+/// `apply_reinforcement`.
 fn near_normal() -> f64 {
     js::math::cos((88.0 * PI) / 180.0)
 }
@@ -544,11 +545,12 @@ fn add_force(s: &mut Slice, force: ReinforcementForce, cx: f64, cy: f64, at: Opt
 /// Apply the reinforcement forces to the slices of a slip surface: where
 /// an element crosses a slice base, its force acts on that slice at the
 /// crossing. The force pulls the sliding mass towards the part of the
-/// element in stable ground. A passive element that the movement would
-/// push (compress) more than 2° past the normal to the base carries
-/// nothing there, and at its other crossings no more than the pullout
-/// between them (when it goes on in stable ground beyond the first); an active element always carries its force (the rules and
-/// their sources are in the loop). (cx, cy) is the centre / axis point for
+/// element in stable ground, whatever its angle to the base (the rules and
+/// their sources are in the loop). Only a passive element crossed more than
+/// once, and pulled at one of the crossings, carries nothing where the
+/// movement pushes it more than 2° past the normal to the base, and at its
+/// other crossings no more than the pullout between them (when it goes on in
+/// stable ground beyond the first). (cx, cy) is the centre / axis point for
 /// moments, the solvers' convention: driving moment of a force
 /// (Fx, Fdown) at (x, y) is Fdown·(cx − x) + Fx·(cy − y).
 ///
@@ -592,13 +594,12 @@ pub fn apply_reinforcement(
                 (ax, ay)
             }
         };
-        // The crossings where a passive element carries nothing (below).
+        // The crossings where the movement pushes a passive element.
         let pushed = |c: &Crossing| {
             let (dx, dy) = stable(c);
             passive && dx * c.tx + dy * c.ty >= near_normal
         };
-        // Of those, the ones beyond which the element goes on in stable
-        // ground. An end on the slip surface has nothing beyond it, and where
+        // Whether the element goes on in stable ground beyond a crossing. An end on the slip surface has nothing beyond it, and where
         // the surface leaves the ground the element is out of the soil: the
         // capacity of that end (a plate) then holds the sliding mass, as it
         // does for a surface that passes just outside it.
@@ -612,15 +613,17 @@ pub fn apply_reinforcement(
             };
             beyond > ON_SURFACE && js::math::hypot(&[c.px - exit[0], c.py - exit[1]]) > ON_SURFACE
         };
-        let free: Vec<f64> = if found.len() > 1 {
-            found
-                .iter()
-                .filter(|c| pushed(c) && goes_on(c))
-                .map(|c| c.t * env.length)
-                .collect()
-        } else {
-            Vec::new()
-        };
+        // An element crossed more than once, held in stable ground beyond a
+        // crossing where it is pulled, carries nothing where it is pushed:
+        // with its force at both, the two would cancel, although the soil
+        // inside the mass holds on to it.
+        let held = found.iter().any(|c| !pushed(c) && goes_on(c));
+        let slack = |c: &Crossing| held && pushed(c);
+        let free: Vec<f64> = found
+            .iter()
+            .filter(|c| slack(c) && goes_on(c))
+            .map(|c| c.t * env.length)
+            .collect();
         for c in &found {
             let (dx, dy) = stable(c);
             let &Crossing {
@@ -635,14 +638,14 @@ pub fn apply_reinforcement(
             // side, the movement would shorten it; it is asin(along) past the
             // normal to the base.
             //
-            // Passive elements (application "passive", divided by F) act in
-            // tension only: compression in a nail is not counted (Recommendations
-            // Clouterre 1991, §3.2.2.3, pp. 124–126; nails steeper than about
-            // 40–45° may be in compression, FHWA GEC 7, Lazarte et al. 2015,
-            // §6.3.3c, p. 149). Clouterre finds a nail still in tension up to
-            // 10–20° past the normal, the tension falling gradually (§2.2.3);
-            // cSlope keeps a passive element up to 2° past the normal (its own,
-            // conservative tolerance), along itself, and drops it beyond.
+            // Passive elements (application "passive", divided by F) carry their
+            // force along themselves there, whatever the angle (decided
+            // 2026-12-26, DECISIONS.md). A real nail goes into compression as
+            // the angle grows (Recommendations Clouterre 1991, §2.2.3 and
+            // §3.2.2.3: still in tension up to 10–20° past the normal, the
+            // tension falling gradually), so the result warns beyond
+            // PAST_NORMAL_WARNING_DEG (result_warnings.rs). At a crossing where
+            // an element crossed more than once is `free` it carries nothing.
             //
             // Active elements (application "active" or absent, not divided by F:
             // prestressed anchors) are known external forces whatever the
@@ -654,7 +657,7 @@ pub fn apply_reinforcement(
             // anchor (Practical Rock Engineering), which takes the anchor at its
             // real angle to the normal.
             let along = dx * tx + dy * ty;
-            if pushed(c) {
+            if slack(c) {
                 continue;
             }
             let s = t * env.length;

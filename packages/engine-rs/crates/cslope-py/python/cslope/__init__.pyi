@@ -114,7 +114,7 @@ class AnalysisWarning(TypedDict):
     count: NotRequired[Optional[int]]
     message: str
 
-AnalysisWarningCode = Literal["dangling-boundary", "negative-effective-normal", "low-m-alpha", "bishop-non-circular", "frictional-surface-slide", "shallow-cohesionless-surface", "steep-entry-no-equilibrium", "steep-entry-tension", "search-edge", "model-edge", "local-surface", "outline-crosses-itself", "lower-bishop-factor", "option-clamped", "unusual-input"]
+AnalysisWarningCode = Literal["dangling-boundary", "negative-effective-normal", "low-m-alpha", "bishop-non-circular", "frictional-surface-slide", "shallow-cohesionless-surface", "steep-entry-no-equilibrium", "steep-entry-tension", "search-edge", "model-edge", "local-surface", "outline-crosses-itself", "lower-bishop-factor", "reinforcement-past-normal", "option-clamped", "unusual-input"]
 
 AngleRange = Optional[Tuple[float, float]]
 
