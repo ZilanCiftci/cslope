@@ -109,6 +109,12 @@ export interface GszStability {
   tensionCrack?: { option: string; angle?: number; line: Pt[]; waterFraction: number };
   seismicH: number;
   seismicV: number;
+  /**
+   * The strength of a pseudostatic analysis in stages, from the stresses
+   * without the seismic load (Control/StagedPseudoStaticAnalysis), as
+   * written: EffectiveStrength and others.
+   */
+  stagedPseudostatic?: string;
   /** A rapid drawdown analysis (Control/IsRapidDrawdown). */
   rapidDrawdown?: boolean;
   /** The phreatic correction of the pore pressure (Control/IsPiezPhreatic). */
@@ -172,6 +178,8 @@ export interface GszSlipResult {
   circular: boolean;
   /** Weight of the sliding mass. */
   weight?: number;
+  /** The centre as the file reports it, when (cx, cy) is the circle's centre worked out from the slices instead. */
+  reportedCentre?: Pt;
   /** The slip surface's number (its slices are in column_<num>.csv). */
   num?: number;
   /** The critical surface's base as its slices give it (the ends of the slice bases), from left to right. */
@@ -448,9 +456,12 @@ export function parseGszXml(xml: string): Omit<GszFile, "results"> {
             return id === undefined ? undefined : local.get(id);
           };
           const [ul, ll, lr] = [at("PointUL"), at("PointLL"), at("PointLR")];
-          // one angle given: a fixed angle
-          const a1 = num(g?.getAttribute("Angle1")) ?? num(g?.getAttribute("Angle2"));
-          const a2 = num(g?.getAttribute("Angle2")) ?? a1;
+          // The format leaves out an angle that is 0; one written empty is
+          // not given, which leaves the other as a fixed angle.
+          const [w1, w2] = ["Angle1", "Angle2"].map((k) => g?.getAttribute(k) ?? undefined);
+          const zero1 = w1 === undefined && num(w2) !== undefined, zero2 = w2 === undefined && num(w1) !== undefined;
+          const a1 = zero1 ? 0 : num(w1) ?? num(w2);
+          const a2 = zero2 ? 0 : num(w2) ?? a1;
           return ul && ll && lr && a1 !== undefined && a2 !== undefined ? { ul, ll, lr, angles: [a1, a2] } : undefined;
         };
         const left = grid("LeftGrid"), right = grid("RightGrid");
@@ -477,6 +488,7 @@ export function parseGszXml(xml: string): Omit<GszFile, "results"> {
         : undefined,
       seismicH: num(seis?.getAttribute("Horizontal")) ?? 0,
       seismicV: num(seis?.getAttribute("Vertical")) ?? 0,
+      stagedPseudostatic: childText(child(entry, "Control"), "StagedPseudoStaticAnalysis"),
       rapidDrawdown: childText(child(entry, "Control"), "IsRapidDrawdown") === "true",
       phreaticCorrection: childText(child(entry, "Control"), "IsPiezPhreatic") === "true",
       bBar: new Map(
@@ -688,7 +700,10 @@ export async function readGsz(bytes: Uint8Array): Promise<GszFile> {
       const base = basePolylineFromColumns(text);
       if (base) best.base = base;
       const c = best.circular ? circleFromColumns(text, best.r) : null;
-      if (c && Math.hypot(c[0] - best.cx, c[1] - best.cy) > 1e-3 * best.r) [best.cx, best.cy] = c;
+      if (c && Math.hypot(c[0] - best.cx, c[1] - best.cy) > 1e-3 * best.r) {
+        best.reportedCentre = [best.cx, best.cy];
+        [best.cx, best.cy] = c;
+      }
     }
     results.set(a.name.toLowerCase(), slips);
   }

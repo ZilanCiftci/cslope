@@ -34,6 +34,10 @@ All notable changes to cSlope. Versions follow [semantic versioning](https://sem
 - .stix and .gsz import: the direction of sliding is kept in more files. A given circle in a .stix file slides the way the weight of the soil in it turns it, and a .gsz file that states no direction and has no results slides to the right, as the format means it; before, cSlope chose from the outline, and a given circle could find no surface.
 - .stix export: the message names an active reinforcement element (the format divides the force by F), a force direction and end capacities that are not written, and a direction of sliding that a search in the file would not follow.
 - .gsz export: a custom circle that meets the ground at the height of its center, or whose lowest point lies in the air before the toe, can be analyzed after an import; before, the surface turned back over itself or was cut short. A circle that leaves through the side of the model still finds no surface after an import.
+- .gsz import: a critical surface that is not a circle (from a block search or optimized) is added as a custom surface along its slices, when the file has them; before, it was left out.
+- .gsz import: an end angle the block search of the file leaves out is read as 0° (the range starts at 1°); before, the other angle was taken for both, which could miss the critical surface.
+- .gsz import: an analysis that optimizes the critical surface of another analysis gets the non-circular optimization; before, the optimized surface was taken for a circle, with a factor of safety far from the file's.
+- .gsz import: the message says when the file takes the strength for the seismic load from an analysis without it, which is not imported.
 
 ## [0.2.0] - 2026-12-20
 

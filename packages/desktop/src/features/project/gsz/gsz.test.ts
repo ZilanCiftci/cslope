@@ -247,6 +247,62 @@ describe(".gsz import", () => {
     expect(imp.notes.join(" ")).toMatch(/not a circle/);
   });
 
+  describe("a critical surface that is not a circle", () => {
+    const optimised = XML.replace("<NumberOfSlicesPerSlip>", "<IsOptimizationOn>true</IsOptimizationOn><NumberOfSlicesPerSlip>");
+    const columns = (base: [number, number][]) =>
+      ["XLeft,XRight,YBackBotLeft,YBackBotRight", ...base.slice(1).map((p, i) => [base[i][0], p[0], base[i][1], p[1]].join(","))].join("\n");
+    const imported = async (xml: string, base?: [number, number][]) => {
+      const entry = (name: string, text: string) => ({ name, data: new TextEncoder().encode(text) });
+      const file = await readGsz(writeZip([
+        entry("m.xml", xml),
+        entry("Short term/001/slip_surface.csv", CSV),
+        ...(base ? [entry("Short term/001/column_3.csv", columns(base))] : []),
+      ]));
+      return gszToDefinition(file, 1);
+    };
+
+    it("is added along its slices, with the centre the file reports as its axis", async () => {
+      const base: [number, number][] = [[6, 9], [12, 3], [20, 2.5], [26, 5]];
+      const imp = await imported(optimised, base);
+      const [surface] = imp.definition.customSurfaces!;
+      // (not the centre of a circle through the ends, which an optimized surface has none of)
+      expect(surface.axis).toEqual([14, 17]);
+      // the left end, below the ground at a crack, rises to it (crest at y = 10)
+      expect(surface.points[0][0]).toBeCloseTo(6, 2);
+      expect(surface.points[0][1]).toBe(10);
+      expect(surface.points.slice(1)).toEqual(base);
+      expect(imp.definition.customPlanesOnly).toBeUndefined();
+      expect(imp.definition.customSearchPlanes).toBeUndefined();
+      expect(imp.notes.join(" ")).toMatch(/not a circle; it is added as a custom surface along its slices/);
+    });
+
+    it("is converted from Imperial units, and its right end rises to the ground too", async () => {
+      const imp = await imported(optimised.replace('UnitSystem="Metric"', 'UnitSystem="Imperial"'), [[6, 10], [10, 6], [15, 5]]);
+      const [surface] = imp.definition.customSurfaces!;
+      expect(surface.axis![0]).toBeCloseTo(14 * 0.3048, 9);
+      expect(surface.axis![1]).toBeCloseTo(17 * 0.3048, 9);
+      expect(surface.points).toHaveLength(4);
+      expect(surface.points[0][1]).toBeCloseTo(10 * 0.3048, 9);
+      // the slope at x = 15 is at y = 7.5
+      expect(surface.points[3][0]).toBeCloseTo(15 * 0.3048, 2);
+      expect(surface.points[3][1]).toBeCloseTo(7.5 * 0.3048, 2);
+    });
+
+    it("is left out, with a note, when the file has no slices for it", async () => {
+      const imp = await imported(optimised);
+      expect(imp.definition.customSurfaces).toBeUndefined();
+      expect(imp.notes.join(" ")).toMatch(/is not a circle; it is not carried over/);
+    });
+  });
+
+  it("says that the strength of a seismic analysis in stages is not imported", () => {
+    const staged = (kh: string, strength = "EffectiveStrength") => XML.replace(/<\/SlipSurface>/, `</SlipSurface><Control><StagedPseudoStaticAnalysis>${strength}</StagedPseudoStaticAnalysis></Control><Seismic Horizontal="${kh}" />`);
+    const notes = (kh: string, strength?: string) => gszToDefinition({ ...parseGszXml(staged(kh, strength)), results: new Map() }, 1).notes.join(" ");
+    expect(notes("0.1")).toMatch(/strength for the seismic load from an analysis without it \("EffectiveStrength"\); that is not imported/);
+    expect(notes("")).not.toMatch(/seismic/);
+    expect(notes("0.1", "None")).not.toMatch(/strength for the seismic load/);
+  });
+
   it("gives a material whose strength is a function a placeholder the model accepts", () => {
     const xml = XML.replace("<SlopeModel>UndrainedPhiZero</SlopeModel>", "<SlopeModel>MohrCoulombSpatial</SlopeModel>").replace("<Cohesion>25</Cohesion>", "<CohesionSpatialFnNum>1</CohesionSpatialFnNum>");
     const imp = gszToDefinition({ ...parseGszXml(xml), results: new Map() }, 1);
@@ -343,6 +399,15 @@ describe(".gsz import", () => {
     expect(imp.options.blockActiveAngle).toEqual([55, 55]);
     expect(imp.options.blockPassiveAngle).toBeUndefined();
     expect(imp.notes.join(" ")).toMatch(/downslope end angles of the block search \(-15° to 10° from the horizontal\) are outside 0–90°/);
+  });
+
+  it("reads an end angle the block search leaves out as 0°", () => {
+    const xml = XML.replace('<DataPoint Number="5" X="5" Y="10" />', '<DataPoint Number="5" X="5" Y="10" /><DataPoint Number="6" X="6" Y="6" /><DataPoint Number="7" X="6" Y="3" /><DataPoint Number="8" X="10" Y="3" /><DataPoint Number="9" X="18" Y="4" /><DataPoint Number="10" X="18" Y="2" /><DataPoint Number="11" X="24" Y="2" />')
+      .replace("<Option>EntryExit</Option>", '<Option>Block</Option><Block><LeftGrid Angle1="115" Angle2="135" PointUL="6" PointLL="7" PointLR="8" /><RightGrid Angle2="45" PointUL="9" PointLL="10" PointLR="11" /></Block>');
+    const imp = gszToDefinition({ ...parseGszXml(xml), results: new Map() }, 1);
+    expect(parseGszXml(xml).stability.get(1)!.block!.right.angles).toEqual([0, 45]);
+    expect(imp.options.blockPassiveAngle).toEqual([1, 45]);
+    expect(imp.notes.join(" ")).toMatch(/downslope end angles of the block search start at 0° in the file; they start at 1° here/);
   });
 
   // Further stability analyses whose search takes its slip surfaces from
@@ -1147,7 +1212,7 @@ describe(".gsz import: the optimization of an entry and exit search", () => {
   });
 
   it("follows the analysis a FromOther search takes its slip surfaces from", () => {
-    // analysis 3 takes its slip surfaces from its parent, "Short term"; its own flag is not read
+    // analysis 3 takes its slip surfaces from its parent, "Short term"
     const withOther = (base: string, own: string) =>
       base
         .replace("</Analyses>", "<Analysis><ID>3</ID><Name>Probability</Name><Kind>Slope stability</Kind><ParentID>1</ParentID><Method>Spencer</Method><GeometryId>1</GeometryId></Analysis></Analyses>")
@@ -1156,7 +1221,19 @@ describe(".gsz import: the optimization of an entry and exit search", () => {
     const on = gszToDefinition({ ...parseGszXml(withOther(optimised, "")), results: new Map() }, 3);
     expect(on.options.nonCircularOptimization).toBe(true);
     expect(on.notes.join(" ")).toMatch(note);
-    const off = gszToDefinition({ ...parseGszXml(withOther(XML, "<IsOptimizationOn>true</IsOptimizationOn>")), results: new Map() }, 3);
+    // its own flag counts too: a published file optimizes the critical surface
+    // of an analysis that does not, and its result is the optimized surface
+    const own = gszToDefinition({ ...parseGszXml(withOther(XML, "<IsOptimizationOn>true</IsOptimizationOn>")), results: new Map([["probability", parseSlipSurfaceCsv(CSV)]]) }, 3);
+    expect(own.options.nonCircularOptimization).toBe(true);
+    expect(own.notes.join(" ")).toMatch(note);
+    expect(own.definition.customSearchPlanes).toBeUndefined();
+    // and one between them in a chain: 4 takes them from 3, which takes them from 1
+    const chain = withOther(XML, "<IsOptimizationOn>true</IsOptimizationOn>")
+      .replace("</Analyses>", "<Analysis><ID>4</ID><Name>Last</Name><Kind>Slope stability</Kind><ParentID>3</ParentID><Method>Spencer</Method><GeometryId>1</GeometryId></Analysis></Analyses>")
+      .replace("</Contexts>", '<Context><AnalysisID>4</AnalysisID><GeometryUsesMaterials Len="2"><GeometryUsesMaterial ID="Regions-1" Entry="1" /><GeometryUsesMaterial ID="Regions-2" Entry="2" /></GeometryUsesMaterials></Context></Contexts>')
+      .replace("</StabilityItems>", "<StabilityItem><AnalysisID>4</AnalysisID><Entry><InitialInputInfo><Option>Parent</Option></InitialInputInfo><SlipSurface><Option>FromOther</Option></SlipSurface></Entry></StabilityItem></StabilityItems>");
+    expect(gszToDefinition({ ...parseGszXml(chain), results: new Map() }, 4).options.nonCircularOptimization).toBe(true);
+    const off = gszToDefinition({ ...parseGszXml(withOther(XML, "")), results: new Map() }, 3);
     expect(off.options.nonCircularOptimization).toBeUndefined();
     expect(off.notes.join(" ")).not.toMatch(note);
   });

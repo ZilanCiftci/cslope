@@ -511,7 +511,9 @@ const SLIP_SURFACE_FIELDS = ["direction", "slipOption", "entryExit", "slices", "
  * The stability settings of an analysis with the slip surface settings it
  * uses. A search "FromOther" takes the slip surfaces of the analysis its
  * input comes from (named in InitialInputInfo, or the parent analysis
- * when no other is named), through a chain of such analyses. When that
+ * when no other is named), through a chain of such analyses. The critical
+ * surface is optimised when any analysis of the chain says so: a published file
+ * optimises the critical surface of another analysis that does not. When that
  * analysis cannot be found, or the chain loops, the analysis keeps its
  * own settings and `note` says why.
  */
@@ -521,6 +523,7 @@ function slipSurfaceSettings(
   const fallback = "cSlope's own search over the whole slope is used.";
   let current = analysis;
   let stab = own;
+  let optimised = own?.optimised;
   const seen = new Set([analysis.id]);
   while (stab && /^fromother$/i.test(stab.slipOption ?? "")) {
     const ref = stab.inputFrom;
@@ -540,10 +543,11 @@ function slipSurfaceSettings(
     seen.add(source.id);
     current = source;
     stab = sourceStab;
+    optimised ||= sourceStab.optimised;
   }
   if (current === analysis || !own || !stab) return { stab: own };
   const slip = Object.fromEntries(SLIP_SURFACE_FIELDS.map((k) => [k, stab[k]])) as Pick<GszStability, (typeof SLIP_SURFACE_FIELDS)[number]>;
-  return { stab: { ...own, ...slip }, from: current };
+  return { stab: { ...own, ...slip, optimised: optimised || stab.optimised }, from: current };
 }
 
 /** One stability analysis of a .gsz file as a slope definition. */
@@ -804,12 +808,17 @@ export function gszToDefinition(file: GszFile, analysisId: number, fileName = "g
     // cSlope's block search takes end inclinations between 0° and 90°;
     // others (an exit segment dipping down) leave the Rankine angles
     const valid = (r: [number, number]) => r[0] > 0 && r[1] < 90;
+    // a range from 0° up starts at 1°: a level end segment meets level ground nowhere
+    const from0 = (r: [number, number]) => r[0] === 0 && r[1] > 1 && r[1] < 90;
     for (const [key, r, end] of [
       ["blockActiveAngle", range(up, true), "upslope"],
       ["blockPassiveAngle", range(down, false), "downslope"],
     ] as const) {
       if (valid(r)) options[key] = r;
-      else notes.push(`The ${end} end angles of the block search (${r[0]}° to ${r[1]}° from the horizontal) are outside 0–90°; the Rankine angle is used.`);
+      else if (from0(r)) {
+        options[key] = [1, r[1]];
+        notes.push(`The ${end} end angles of the block search start at 0° in the file; they start at 1° here.`);
+      } else notes.push(`The ${end} end angles of the block search (${r[0]}° to ${r[1]}° from the horizontal) are outside 0–90° (above 0° is needed); the Rankine angle is used.`);
     }
     if (stab.optimised) options.nonCircularOptimization = true;
     notes.push("The block search grids are imported as block search windows, with their end angles.");
@@ -867,6 +876,9 @@ export function gszToDefinition(file: GszFile, analysisId: number, fileName = "g
   // pseudostatic seismic coefficients (the file's kv positive downward, as cSlope's)
   if (stab && stab.seismicH !== 0) options.seismicHorizontal = Math.abs(stab.seismicH);
   if (stab && stab.seismicV !== 0) options.seismicVertical = stab.seismicV;
+  if (stab?.stagedPseudostatic && !/^none$/i.test(stab.stagedPseudostatic) && (stab.seismicH !== 0 || stab.seismicV !== 0)) {
+    notes.push(`The file takes the strength for the seismic load from an analysis without it ("${stab.stagedPseudostatic}"); that is not imported, and the strength here follows the stresses with the seismic load, so the factor of safety may differ.`);
+  }
 
   const { reinforcements, piles } = reinforcementOf(file, stab, scale, imperial, notes);
 
@@ -880,14 +892,31 @@ export function gszToDefinition(file: GszFile, analysisId: number, fileName = "g
   const reference = circularBest
     ? { ...best, cx: best.cx * scale.len, cy: best.cy * scale.len, r: best.r * scale.len, ...(best.weight !== undefined ? { weight: best.weight * (imperial ? 0.0145939 : 1) } : {}) }
     : undefined;
-  if (best && !circularBest) notes.push(`The file's critical surface (F = ${best.fos.toFixed(3)}) is not a circle; it is not carried over.`);
+  // (one that is not a circle: the polyline of its slices, when the file has them)
+  const fileBase = best?.base && best.base.length >= 3 ? best.base.map(L) : undefined;
+  // An end below the ground (a tension crack) rises to it, nearly
+  // vertically, so that cSlope's crack forms there again.
+  const toGround = (base: Pt[], r: number): Pt[] => {
+    const rise = (p: Pt, dir: number): Pt[] => {
+      const g = groundAt(geo.outline, p[0]);
+      return g !== null && g - p[1] > 1e-3 * r ? [[p[0] + dir * 1e-4 * r, g]] : [];
+    };
+    return [...rise(base[0], -1), ...base, ...rise(base[base.length - 1], 1)];
+  };
+  let criticalPolyline: { points: Pt[]; axis: Pt } | undefined;
+  if (best && !circularBest) {
+    if (fileBase && customSurfaces.length === 0) {
+      criticalPolyline = { points: toGround(fileBase, best.r * scale.len), axis: L(best.reportedCentre ?? [best.cx, best.cy]) };
+      notes.push(`The file's critical surface (F = ${best.fos.toFixed(3)}) is not a circle; it is added as a custom surface along its slices, for comparison.`);
+    } else notes.push(`The file's critical surface (F = ${best.fos.toFixed(3)}) is not a circle; it is not carried over.`);
+  }
   // A circle the file ends at a point where it would run on in the soil
   // (an exit given at the toe of a wall): cSlope would take it on to its
   // own exit, so its base as the slices give it is carried over instead,
   // a surface with the circle's centre as its axis.
   let truncatedReference: { points: Pt[]; axis: Pt } | undefined;
-  if (reference && best?.base && best.base.length >= 3) {
-    const base = best.base.map(L);
+  if (reference && best && fileBase) {
+    const base = fileBase;
     const arcY = (x: number) => reference.cy - Math.sqrt(Math.max(0, reference.r ** 2 - (x - reference.cx) ** 2));
     const d = 1e-3 * reference.r;
     const inSoil = (x: number) => {
@@ -905,17 +934,7 @@ export function gszToDefinition(file: GszFile, analysisId: number, fileName = "g
     const leftCut = crackAtLeft !== true && runsOn(base[0][0]);
     const rightCut = crackAtLeft !== false && runsOn(base[base.length - 1][0]);
     if (leftCut || rightCut) {
-      // An end below the ground (a tension crack) rises to it, nearly
-      // vertically, so that cSlope's crack forms there again.
-      const pts = base.slice();
-      const rise = (p: Pt, dir: number): Pt | null => {
-        const g = groundAt(geo.outline, p[0]);
-        return g !== null && g - p[1] > 1e-3 * reference.r ? [p[0] + dir * 1e-4 * reference.r, g] : null;
-      };
-      const first = rise(pts[0], -1), last = rise(pts[pts.length - 1], 1);
-      if (first) pts.unshift(first);
-      if (last) pts.push(last);
-      truncatedReference = { points: pts, axis: [reference.cx, reference.cy] };
+      truncatedReference = { points: toGround(base, reference.r), axis: [reference.cx, reference.cy] };
       notes.push(`The file's critical circle ends where it would run on in the soil (F = ${best.fos.toFixed(3)}); it is carried over as a surface along its slices, with the circle's center as the axis.`);
     }
   }
@@ -937,8 +956,8 @@ export function gszToDefinition(file: GszFile, analysisId: number, fileName = "g
     ...(reference && !truncatedReference ? { customSearchPlanes: [{ cx: reference.cx, cy: reference.cy, radius: reference.r }] } : {}),
     ...(customSurfaces.length > 0
       ? { customSurfaces, customPlanesOnly: true }
-      : truncatedReference
-        ? { customSurfaces: [truncatedReference] }
+      : truncatedReference ?? criticalPolyline
+        ? { customSurfaces: [(truncatedReference ?? criticalPolyline)!] }
         : {}),
     ...(blockSearchObjects ? { blockSearchObjects } : {}),
   };
