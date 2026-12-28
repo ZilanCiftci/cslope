@@ -30,7 +30,7 @@ cSlope is an early version: its number on the [changelog](/changelog) starts wit
 
 ## Three dimensions
 
-There is no three-dimensional analysis. The only 3D effect cSlope computes is the end-face correction of SGI Vägledning 8 for a **temporary excavation in clay opened in stages**: the undrained strength of the two end faces of a stage of length L added to the circular surfaces of the 2D search ([3D effects](/docs/analysis#3d-effects-temporary-slopes)). The guidance applies to total stress analysis of normally to lightly overconsolidated clay; it is not a 3D factor of safety for other slopes, and a 3D factor more than 25 % above the critical 2D factor is to be judged with care (the result warns).
+There is no three-dimensional analysis. The only 3D effect cSlope computes is the end-face correction of SGI Vägledning 8 for a **temporary excavation in clay opened in stages**: the undrained strength of the two end faces of a stage of length L added to the circular surfaces of the 2D search ([3D effects](/docs/analysis#3d-effects-temporary-slopes)). The guidance applies to total stress analysis of normally to lightly overconsolidated clay; it is not a 3D factor of safety for other slopes, and shallow surfaces smaller than L in plan can come out on the unsafe side, which cSlope does not check. F3D is limited to 1.25 × the critical F2D unless you turn the limit off. It is not compared with the 2D factor of the adjacent stretches: check yourself that it is not higher.
 
 ## Reinforcement and piles
 

@@ -52,6 +52,18 @@ Asked for by the maintainer: several providers with a key each, their model list
 
 ## Engine
 
+### 2026-12-28: F3D is limited to 1.25 × the critical F2D by default; it is not limited to the overstrong section's F2D
+
+The 3D effects of temporary slopes follow Sabattini, Hall, Ekstrand & Thorén (2024), "Temporära slänter", annex (Fördjupningsbilaga) to SGI Vägledning 8, section 2.1.
+
+- **The limit.** The reported F3D is at most 1.25 × the critical F2D. The setting `capF3D` (**Limit F3D to 1.25 × F2D**) turns it off. It is on by default, also for existing models and files without the setting, whose F3D may go down; the maintainer accepts that.
+- **What the source says.** Section 2.1.2 (p. 13): "beräknad 3D-säkerhet ska värderas med eftertanke inte minst då erhållen 3D-säkerhet ligger i det lägre spannet av vad som kan anses tillfredställande och/eller om 3D-säkerhetsfaktorn är mer än ca 25% större än den kritiska 2D-säkerhetsfaktorn." The annex asks for judgment and sets **no** limit. Making the 25 % a limit that the user can turn off is the maintainer's decision for cSlope's default, not a rule from the source. The code and the documentation say so.
+- **What is shown.** When the limit takes effect the result has `capped` and `f3dUncapped`, and a note with both values in place of the warning. With the limit off, the warning above 25 % is as before. The surface reported is the one of the smallest F3D before the limit.
+- **Not built: a limit at the overstrong section's F2D.** The annex (p. 12) also says that "3D-säkerheten kan aldrig bli lägre än kritisk 2D-säkerhet men heller inte högre än 2D-säkerhet för en överstark sidostabilitet". A limit of F3D at the entered F2D of the adjacent stretches (`overstrongF2D`) was considered and left out by the maintainer's decision: the user checks that, and the documentation tells them to. The field and eq. 2-4 stay as they were.
+- **Equation numbers.** The annex numbers F3D with infinitely overstrong adjacent stability 2-1, F2D = MR/ME 2-2, FP 2-3 and the finite case 2-4. The code called FP 2-2 and the infinite case 2-3; corrected, also in the result's `equation` (`"2-3"` in a saved result is read as `"2-1"`).
+
+The pages cited (pp. 12–18) were read in the original by an agent, as the text of the PDF; Tables 2-2 and 2-3 are a unit test of the equations. Decided by the maintainer 2026-12-28. Implemented in `packages/engine-rs/crates/cslope-engine/src/model/sgi3d.rs`.
+
 ### 2026-12-28: Rapid drawdown says which materials it takes as free-draining and that SHANSEP is not checked in stage 3
 
 Two warnings and the documentation; the analysis stays as it is.

@@ -1942,7 +1942,13 @@ fn sgi3d_settings(s: &Obj, cx: &Ctx) -> Value {
     cx.keys(
         "options.sgi3d",
         s,
-        &["enabled", "length", "overstrongF2D", "excludeMaterials"],
+        &[
+            "enabled",
+            "length",
+            "overstrongF2D",
+            "excludeMaterials",
+            "capF3D",
+        ],
     );
     let length = num(s.get("length")).filter(|l| *l > 0.0).unwrap_or(15.0);
     let overstrong = num(s.get("overstrongF2D"))
@@ -1954,12 +1960,17 @@ fn sgi3d_settings(s: &Obj, cx: &Ctx) -> Value {
             exclude.push(n);
         }
     }
-    json!({
+    let mut out = json!({
         "enabled": s.get("enabled") == Some(&Value::Bool(true)),
         "length": length,
         "overstrongF2D": overstrong,
         "excludeMaterials": exclude,
-    })
+    });
+    // (left out when not given: the engine then limits F3D)
+    if let Some(cap @ Value::Bool(_)) = s.get("capF3D") {
+        out["capF3D"] = cap.clone();
+    }
+    out
 }
 
 // ── Earlier stage ───────────────────────────────────────────────

@@ -127,7 +127,7 @@ A reader validates every member by name as the app does for a JSON project (`par
 | `udls`, `lineLoads` | distributed and line loads |
 | `reinforcements`, `piles` | reinforcement and piles |
 | `customSearchPlanes`, `customPlanesOnly`, `blockSearchObjects`, `analysisLimits` | the search: custom surfaces, block search objects, entry and exit ranges |
-| `options` | the engine's `AnalysisOptions` (method, slices, tolerances, partial factors, seismic loads, the unit weight of water, finite element settings, 3D effects) |
+| `options` | the engine's `AnalysisOptions` (method, slices, tolerances, partial factors, seismic loads, the unit weight of water, finite element settings, 3D effects). `sgi3d.capF3D` limits F3D to 1.25 × F2D; without the member it is limited |
 | `earlierStage`, `importNotes` | an earlier construction stage; what an import from another program's file noted |
 | `editViewOffset`, `editViewScale`, `resultViewOffset`, `resultViewScale`, `viewOffset`, `viewScale`, `mode` | the views |
 | `resultViewSettings` | the result sheet: annotations, paper frame, extents, what is drawn |
@@ -172,7 +172,7 @@ The outcome of the model's last analysis. Absent when the model has no outcome (
 | Member | Type | Meaning |
 | --- | --- | --- |
 | `runState` | `"done"` or `"error"` | What the analysis ended in. A reader ignores a `result.json` with any other value. |
-| `result` | the engine's `AnalysisResult`, or `null` | The result when `runState` is `"done"`: `minFOS`, `maxFOS`, `method`, `criticalSurface`, `allSurfaces`, `criticalSlices`, `elapsedMs`, warnings, and the optional `fem`, `sgi3d` and reliability parts. A reader drops a result of another shape (the model opens without one). |
+| `result` | the engine's `AnalysisResult`, or `null` | The result when `runState` is `"done"`: `minFOS`, `maxFOS`, `method`, `criticalSurface`, `allSurfaces`, `criticalSlices`, `elapsedMs`, warnings, and the optional `fem`, `sgi3d` and reliability parts. An `sgi3d` part without `capped`, `f3dUncapped` and `options.capF3D` is from a version that did not limit F3D; such a part calls the annex's eq. 2-1 `"2-3"` in `equation`. A reader drops a result of another shape (the model opens without one). |
 | `errorMessage` | string, or `null` | The message when `runState` is `"error"`. |
 | `inputHash` | string, 64 lowercase hex digits | The hash of the model's analysis input the result was computed for (section 5). |
 | `engine` | object | The engine that computed it: `version` (the engine package's version) and `sourceHash` (the SHA-256 of the engine's sources, `packages/engine/src/wasm/BUILD-INFO.json`); empty strings when unknown. |

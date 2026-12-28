@@ -130,11 +130,44 @@ The script compares the regenerated verification table with the committed one an
 | 2026-12-26 | Strength reduction: up to 20 halvings in Newton's line search, and an iteration at rest within ten times the tolerance counts as equilibrium (issue #287); the shallow-slide warning with Davis B's strength | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.949 → 0.949 | 1.529 → 1.529 | 399 s (4 workers, load 1.1 at start) |
 | 2026-12-28 | Finite elements: the vertical stress at a pile's springs is the effective overburden of the layers (issue #309); warning pile-bending-at-surface (issue #310) | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.949 → 0.949 | 1.529 → 1.529 | 466 s (4 workers, load 1.9 at start) |
 | 2026-12-28 | Verification problems V107a and V107b (rapid drawdown, EM 1110-2-1902 app. G); warnings for rapid drawdown and for a combined material in tension | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.949 → 0.940 | 1.529 → 1.515 | 480 s (4 workers, load 2.5 at start) |
+| 2026-12-28 | 3D effects: F3D limited to 1.25 x the critical F2D by default (option capF3D); equation numbers after the annex | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.940 → 0.940 | 1.515 → 1.515 | not run; the engine's tests against the golden results passed (163 s) |
 <!-- summary-end -->
 
 ## Entries
 
 <!-- entries -->
+
+### 2026-12-28: 3D effects: F3D limited to 1.25 x the critical F2D by default (option capF3D); equation numbers after the annex
+
+Compared with 0bfcc3f. Errors are relative to the reference, in percent. Verification run time: not run; the engine's tests against the golden results passed (163 s).
+
+**Against other programs (midpoint of their range):** 0 moved (0 closer to the reference, 0 further).
+
+| Result | Reference | Before | After | Error before | Error after |
+|---|---|---|---|---|---|
+| **Mean error (n = 301)** | | | | -0.199 % | -0.199 % |
+| **Mean absolute error** | | | | 0.315 % | 0.315 % |
+| **RMS error** | | | | 0.454 % | 0.454 % |
+| **Largest error** | | | | 2.009 % | 2.009 % |
+
+**Against the papers:** 0 moved (0 closer to the reference, 0 further).
+
+| Result | Reference | Before | After | Error before | Error after |
+|---|---|---|---|---|---|
+| **Mean error (n = 128)** | | | | -0.125 % | -0.125 % |
+| **Mean absolute error** | | | | 0.940 % | 0.940 % |
+| **RMS error** | | | | 1.515 % | 1.515 % |
+| **Largest error** | | | | 6.591 % | 6.591 % |
+
+**Finite elements against their references (FE, finite differences, limit analysis, theory):** 0 moved (0 closer to the reference, 0 further).
+
+| Result | Reference | Before | After | Error before | Error after |
+|---|---|---|---|---|---|
+| **Mean error (n = 34)** | | | | -0.278 % | -0.278 % |
+| **Mean absolute error** | | | | 2.011 % | 2.011 % |
+| **RMS error** | | | | 2.733 % | 2.733 % |
+| **Largest error** | | | | 6.325 % | 6.325 % |
+
 
 ### 2026-12-28: Verification problems V107a and V107b (rapid drawdown, EM 1110-2-1902 app. G); warnings for rapid drawdown and for a combined material in tension
 

@@ -824,13 +824,14 @@ function PartialFactorsFields({
   );
 }
 
-/** 3D effects off; a stage of 15 m, infinitely overstrong adjacent stability when switched on. */
+/** 3D effects off; a stage of 15 m, infinitely overstrong adjacent stability and F3D limited to 1.25 × F2D when switched on. */
 const SGI3D_DEFAULT: Sgi3dSettings = { enabled: false, length: 15, overstrongF2D: null, excludeMaterials: [] };
 
 /**
  * 3D effects of a temporary slope after SGI's guidance: the stage length L,
- * the adjacent stretches' F2D (blank: infinitely overstrong) and the
- * materials left out of the end faces.
+ * the adjacent stretches' F2D (blank: infinitely overstrong), the limit of
+ * F3D to 1.25 × F2D (on unless turned off) and the materials left out of the
+ * end faces.
  */
 function Sgi3dFields({
   settings,
@@ -861,7 +862,7 @@ function Sgi3dFields({
             </label>
             <label
               className="flex flex-col gap-0.5"
-              title="F2D,överstark,min of the adjacent stretches (eq. 2-4). Blank: infinitely overstrong adjacent stability (eq. 2-3)."
+              title="F2D,överstark,min of the adjacent stretches (eq. 2-4). Blank: infinitely overstrong adjacent stability (eq. 2-1)."
             >
               <Label>Adjacent F (2D, empty = no limit)</Label>
               <DraftNumberInput
@@ -874,6 +875,13 @@ function Sgi3dFields({
               />
             </label>
           </div>
+          <label
+            className="flex items-center gap-1.5"
+            title="F3D is at most 1.25 × the critical F2D. SGI's guidance asks for care above about 25 %; making it a limit is cSlope's choice. On by default."
+          >
+            <input type="checkbox" checked={s.capF3D ?? true} onChange={(e) => set({ capF3D: e.target.checked })} aria-label="Limit F3D to 1.25 × F2D" />
+            <Label>Limit F3D to 1.25 × F2D</Label>
+          </label>
           {materialNames.length > 0 && (
             <fieldset className="flex flex-col gap-0.5" title="Materials left out of the end faces, for example a fissured dry crust. Friction soil never counts.">
               <Label>Materials excluded from the end faces</Label>

@@ -1,12 +1,14 @@
 //! Port of packages/engine/src/model/sgi3d.ts
 //!
-//! 3D effects of a temporary slope after SGI's guidance (Vägledning 8,
-//! Temporära slänter, 2024, section 2.1): the critical stretch of length L
+//! 3D effects of a temporary slope after SGI's guidance (Sabattini, Hall,
+//! Ekstrand & Thorén 2024, "Temporära slänter", annex to SGI Vägledning 8,
+//! section 2.1; "the annex" below): the critical stretch of length L
 //! is bounded by two plane end faces, whose undrained shear strength adds
 //! resisting moment to the 2D slip surface.
 //!
-//!   F_P = (M_R L + 2 Σ A C c_u) / (M_E L) = F_2D + 2 Σ A C c_u / (M_E L)          (2-2)
-//!   F_3D = F_2D + 0.75 (F_P − F_2D)                     infinitely overstrong     (2-3)
+//!   F_3D = F_2D + 0.75 (F_P − F_2D)                     infinitely overstrong     (2-1)
+//!   F_2D = M_R / M_E                                                              (2-2)
+//!   F_P = (M_R L + 2 Σ A C c_u) / (M_E L) = F_2D + 2 Σ A C c_u / (M_E L)          (2-3)
 //!   F_3D = F_2D + (1 − F_2D,krit,min / F_2D,överstark,min) 0.75 (F_P − F_2D)  finite (2-4)
 //!
 //! M_E is the driving moment of the surface about its centre, M_R = F_2D M_E,
@@ -19,11 +21,21 @@
 //! given in `excludeMaterials` (a fissured dry crust, for example). The 3D
 //! factor is the smallest over the analysed circular surfaces, as the
 //! surface of the smallest F_3D is generally shallower than the critical 2D
-//! one (guidance, section 2.1.2). The sliding mass is the soil inside the
+//! one (annex, section 2.1.2, p. 13). The sliding mass is the soil inside the
 //! circle between its entry (or its tension crack) and its exit, as the
 //! slices take it. M_E is the soil's (total) weight and the loads: forces of
 //! reinforcement, piles and water in a crack or above the ground are not in
 //! it, and the result warns when the model has them.
+//!
+//! The reported F_3D is at most 1.25 F_2D,krit,min unless the option
+//! `cap_f3d` turns that off. The annex (section 2.1.2, p. 13) asks for a
+//! computed 3D factor to be judged with care "om 3D-säkerhetsfaktorn är mer
+//! än ca 25% större än den kritiska 2D-säkerhetsfaktorn"; it sets no limit.
+//! Making it one, on by default, is the maintainer's decision (DECISIONS.md,
+//! 2026-12-28). The limit is on the reported value: the surface is still the
+//! one of the smallest F_3D by the equations. F_3D is not compared with
+//! F_2D,överstark,min, which the annex (p. 12) says it can never exceed: the
+//! user checks that (same decision).
 
 use crate::error::{EngineError, Result};
 use crate::js;
@@ -41,6 +53,29 @@ use crate::types::strength::{
     design_strength, needs_layer_top, resolve_strength, resolve_unit_weight, StrengthContext,
 };
 use std::f64::consts::PI;
+
+/// The reported F_3D is at most this times F_2D,krit,min (see the top of the file).
+const F3D_CAP_RATIO: f64 = 1.25;
+
+/// F_P (eq. 2-3) of a surface: its F_2D, the moment A C c_u of one end face,
+/// the length L and the driving moment M_E.
+fn plane_end_factor(f2d: f64, end_face_moment: f64, length: f64, driving_moment: f64) -> f64 {
+    f2d + (2.0 * end_face_moment) / (length * driving_moment)
+}
+
+/// The share of the 3D effect that the adjacent stretches allow: 1 when
+/// infinitely overstrong (eq. 2-1), else 1 − F_2D,krit,min / F_2D,överstark,min (eq. 2-4).
+fn adjacent_share(f2d_critical: f64, overstrong_f2d: Option<f64>) -> f64 {
+    match overstrong_f2d {
+        None => 1.0,
+        Some(ov) => js::math::min(1.0, js::math::max(0.0, 1.0 - f2d_critical / ov)),
+    }
+}
+
+/// F_3D of a surface (eq. 2-1, or 2-4 with the share of `adjacent_share`).
+fn curved_end_factor(f2d: f64, fp: f64, share: f64) -> f64 {
+    f2d + share * 0.75 * (fp - f2d)
+}
 
 /// The sliding mass of a surface: the soil inside its circle between where
 /// it enters (or its tension crack) and where it leaves the ground, as the
@@ -104,10 +139,7 @@ pub fn sgi3d_factor_of_safety(
     // F_2D,krit,min: the analysis's smallest F_2D, non-circular surfaces included
     let fos_list: Vec<f64> = valid.iter().map(|p| p.fos.unwrap_or(f64::NAN)).collect();
     let f2d_critical = js::math::min_of(&fos_list);
-    let k_finite = match ov {
-        None => 1.0,
-        Some(ov) => js::math::min(1.0, js::math::max(0.0, 1.0 - f2d_critical / ov)),
-    };
+    let k_finite = adjacent_share(f2d_critical, ov);
 
     let Some(surf) = slope.surface_line_xy() else {
         return Ok(None);
@@ -280,8 +312,8 @@ pub fn sgi3d_factor_of_safety(
             return Ok(None);
         }
         let f2d = p.fos.unwrap_or(f64::NAN);
-        let fp = f2d + (2.0 * mc) / (l * me);
-        let f3d = f2d + k_finite * 0.75 * (fp - f2d);
+        let fp = plane_end_factor(f2d, mc, l, me);
+        let f3d = curved_end_factor(f2d, fp, k_finite);
         let (mcx, mcy, mr) = slope.to_model_circle(p)?;
         Ok(Some(Sgi3dSurface {
             cx: mcx,
@@ -317,7 +349,16 @@ pub fn sgi3d_factor_of_safety(
         return Ok(None);
     };
     let mut warnings: Vec<String> = Vec::new();
-    if best.f3d > 1.25 * f2d_critical {
+    let cap_f3d = options.cap_f3d.unwrap_or(true);
+    let limit = F3D_CAP_RATIO * f2d_critical;
+    let capped = cap_f3d && best.f3d > limit;
+    if capped {
+        warnings.push(format!(
+            "F3D was limited to 1.25 × the critical F2D: {} instead of {}. SGI's guidance asks for a 3D factor more than about 25 % above the critical F2D to be judged with care (section 2.1.2).",
+            js::num::to_fixed(limit, 3),
+            js::num::to_fixed(best.f3d, 3)
+        ));
+    } else if best.f3d > limit {
         warnings.push("F3D is more than 25 % above the critical F2D: SGI's guidance asks for the 3D factor to be judged with care (section 2.1.2).".to_string());
     }
     if valid
@@ -369,11 +410,13 @@ pub fn sgi3d_factor_of_safety(
         ));
     }
     Ok(Some(Sgi3dResult {
-        factor_of_safety: best.f3d,
+        factor_of_safety: if capped { limit } else { best.f3d },
+        capped,
+        f3d_uncapped: Some(best.f3d),
         f2d_critical,
         critical: best,
         equation: if ov.is_none() {
-            Sgi3dEquation::Eq2_3
+            Sgi3dEquation::Eq2_1
         } else {
             Sgi3dEquation::Eq2_4
         },
@@ -381,7 +424,42 @@ pub fn sgi3d_factor_of_safety(
             length: l,
             overstrong_f2d: ov,
             exclude_materials: exclude,
+            cap_f3d,
         },
         warnings,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Tables 2-2 and 2-3 of the annex (pp. 17–18): M_R, M_E (kNm/m), A (m²),
+    /// C (m), F_2D, F_P, F_3D infinitely overstrong, F_3D with F_2D,krit,min = 0.88
+    /// and F_2D,överstark,min = 1.50. c_u = 8 kPa and L = 7 m in all.
+    const ANNEX: [[f64; 8]; 4] = [
+        [780.0, 815.0, 26.0, 6.0, 0.96, 1.39, 1.29, 1.09],
+        [1175.0, 1300.0, 43.0, 6.4, 0.90, 1.39, 1.27, 1.05],
+        [1675.0, 1905.0, 74.0, 7.7, 0.88, 1.56, 1.39, 1.09],
+        [2080.0, 2320.0, 98.0, 8.0, 0.90, 1.67, 1.48, 1.14],
+    ];
+
+    #[test]
+    fn the_equations_give_the_annex_tables() {
+        let share = adjacent_share(0.88, Some(1.5));
+        assert_eq!(adjacent_share(0.88, None), 1.0);
+        for [mr, me, area, arm, f2d_ref, fp_ref, infinite_ref, finite_ref] in ANNEX {
+            let f2d = mr / me;
+            let fp = plane_end_factor(f2d, area * arm * 8.0, 7.0, me);
+            for (got, want) in [
+                (f2d, f2d_ref),
+                (fp, fp_ref),
+                (curved_end_factor(f2d, fp, 1.0), infinite_ref),
+                (curved_end_factor(f2d, fp, share), finite_ref),
+            ] {
+                // (the tables have two decimals)
+                assert!((got - want).abs() <= 0.005, "{got} is not {want}");
+            }
+        }
+    }
 }

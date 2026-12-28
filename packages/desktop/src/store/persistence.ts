@@ -19,6 +19,7 @@ import {
   type Sgi3dSettings,
 } from "@cslope/engine";
 import { DEFAULT_MODEL_NAME } from "../constants";
+import { markResultOutOfDate } from "./out-of-date";
 import { nextId } from "./helpers";
 import { clampMinorTicks } from "../utils/ruler";
 import { isFosSchemeId, isHexColor } from "../utils/fos-color";
@@ -704,13 +705,36 @@ function isBounds(raw: unknown): boolean {
   );
 }
 
+/**
+ * A saved 3D result (SGI) as this version has it, or undefined when it is of
+ * another shape. One from before F3D was limited to 1.25 × F2D was not
+ * limited, and calls eq. 2-1 "2-3".
+ */
+function savedSgi3dResult(raw: unknown): Sgi3dResult | undefined {
+  if (!isSgi3dResult(raw)) return undefined;
+  return {
+    ...raw,
+    capped: raw.capped ?? false,
+    f3dUncapped: raw.f3dUncapped ?? raw.factorOfSafety,
+    equation: raw.equation === "2-4" ? "2-4" : "2-1",
+    options: { ...raw.options, capF3D: raw.options.capF3D ?? false },
+  };
+}
+
+type SavedSgi3dResult = Omit<Sgi3dResult, "capped" | "f3dUncapped" | "equation" | "options"> &
+  Partial<Pick<Sgi3dResult, "capped" | "f3dUncapped">> & {
+    equation: Sgi3dResult["equation"] | "2-3";
+    options: Omit<Sgi3dResult["options"], "capF3D"> & { capF3D?: boolean };
+  };
+
 /** A saved 3D result (SGI) with its factors and critical circle. */
-function isSgi3dResult(raw: unknown): raw is Sgi3dResult {
+function isSgi3dResult(raw: unknown): raw is SavedSgi3dResult {
   if (!raw || typeof raw !== "object") return false;
   const r = raw as Record<string, unknown>, c = r.critical as Record<string, unknown> | undefined;
   const fin = (v: unknown) => typeof v === "number" && Number.isFinite(v);
   return (
-    fin(r.factorOfSafety) && fin(r.f2dCritical) && (r.equation === "2-3" || r.equation === "2-4") &&
+    fin(r.factorOfSafety) && fin(r.f2dCritical) && (r.equation === "2-1" || r.equation === "2-3" || r.equation === "2-4") &&
+    (r.capped === undefined || typeof r.capped === "boolean") && (r.f3dUncapped === undefined || fin(r.f3dUncapped)) &&
     !!c && typeof c === "object" && ["cx", "cy", "radius", "f2d", "fp", "f3d", "drivingMoment", "endFaceArea", "endFaceMoment"].every((k) => fin(c[k])) &&
     isSgi3dOptions(r.options) && Array.isArray(r.warnings) && r.warnings.every((w) => typeof w === "string")
   );
@@ -723,16 +747,23 @@ function isSgi3dOptions(raw: unknown): boolean {
   return (
     typeof o.length === "number" && Number.isFinite(o.length) && o.length > 0 &&
     (o.overstrongF2D === null || (typeof o.overstrongF2D === "number" && Number.isFinite(o.overstrongF2D))) &&
-    Array.isArray(o.excludeMaterials) && o.excludeMaterials.every((n) => typeof n === "string")
+    Array.isArray(o.excludeMaterials) && o.excludeMaterials.every((n) => typeof n === "string") &&
+    (o.capF3D === undefined || typeof o.capF3D === "boolean")
   );
 }
 
-/** The 3D effects option: a positive stage length, a positive adjacent F2D or none, material names. */
+/** The 3D effects option: a positive stage length, a positive adjacent F2D or none, material names, the limit to 1.25 × F2D (left out when not given: the engine then limits F3D). */
 function normalizeSgi3dSettings(raw: Record<string, unknown>): Sgi3dSettings {
   const L = typeof raw.length === "number" && Number.isFinite(raw.length) && raw.length > 0 ? raw.length : 15;
   const ov = typeof raw.overstrongF2D === "number" && Number.isFinite(raw.overstrongF2D) && raw.overstrongF2D > 0 ? raw.overstrongF2D : null;
   const ex = Array.isArray(raw.excludeMaterials) ? raw.excludeMaterials.filter((n): n is string => typeof n === "string") : [];
-  return { enabled: raw.enabled === true, length: L, overstrongF2D: ov, excludeMaterials: [...new Set(ex)] };
+  return {
+    enabled: raw.enabled === true,
+    length: L,
+    overstrongF2D: ov,
+    excludeMaterials: [...new Set(ex)],
+    ...(typeof raw.capF3D === "boolean" ? { capF3D: raw.capF3D } : {}),
+  };
 }
 
 /** Whether a saved finite element result has the shape the canvas draws. */
@@ -789,7 +820,15 @@ function savedRun(model: Record<string, unknown>): Pick<ModelEntry, "runState" |
   if (result && result.fem !== undefined && !isFemSummary(result.fem)) delete result.fem;
   if (result && result.femError !== undefined && typeof result.femError !== "string") delete result.femError;
   // a 3D result of another shape is dropped, as the finite elements'
-  if (result && result.sgi3d !== undefined && !isSgi3dResult(result.sgi3d)) delete result.sgi3d;
+  if (result && result.sgi3d !== undefined) {
+    const raw = result.sgi3d as { capped?: unknown };
+    const sgi3d = savedSgi3dResult(result.sgi3d);
+    if (sgi3d) {
+      result.sgi3d = sgi3d;
+      // from before F3D was limited: a new run gives a lower F3D
+      if (raw.capped === undefined && sgi3d.factorOfSafety > 1.25 * sgi3d.f2dCritical) markResultOutOfDate(result);
+    } else delete result.sgi3d;
+  }
   if (result && result.sgi3dError !== undefined && typeof result.sgi3dError !== "string") delete result.sgi3dError;
   const errorMessage = typeof model.errorMessage === "string" ? model.errorMessage : null;
   if (model.runState === "done" && result) return { runState: "done", progress: 1, result, errorMessage: null };

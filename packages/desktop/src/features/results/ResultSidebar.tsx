@@ -659,7 +659,7 @@ export function ResultSidebar() {
                   <Label
                     title={`SGI Vägledning 8, eq. ${result.sgi3d.equation}: the smallest F3D over the circular surfaces, stage length ${result.sgi3d.options.length} m${
                       result.sgi3d.options.overstrongF2D != null ? `, adjacent F2D ${result.sgi3d.options.overstrongF2D}` : ", infinitely overstrong adjacent stability"
-                    }${result.sgi3d.options.excludeMaterials.length ? `; not in the end faces: ${result.sgi3d.options.excludeMaterials.join(", ")}` : ""}`}
+                    }${result.sgi3d.capped ? ", limited to 1.25 × the critical F2D" : ""}${result.sgi3d.options.excludeMaterials.length ? `; not in the end faces: ${result.sgi3d.options.excludeMaterials.join(", ")}` : ""}`}
                   >
                     {`F3D (SGI, L = ${result.sgi3d.options.length} m)`}
                   </Label>
@@ -667,6 +667,12 @@ export function ResultSidebar() {
                     {result.sgi3d.factorOfSafety.toFixed(3)}
                   </span>
                 </div>
+                {result.sgi3d.capped && (
+                  <div className="flex justify-between text-[11px]">
+                    <Label>F3D without the limit</Label>
+                    <span className="tabular-nums">{result.sgi3d.f3dUncapped.toFixed(3)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-[11px]">
                   <Label>Its surface: F2D, FP</Label>
                   <span className="tabular-nums">

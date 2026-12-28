@@ -35,19 +35,41 @@ const value = (s: ReturnType<typeof buildAnalysisSummary>, title: string, label:
 describe("analysis summary", () => {
   it("lists the 3D effects with their options", () => {
     const sgi3d = {
-      factorOfSafety: 1.034, f2dCritical: 0.92, equation: "2-4",
+      factorOfSafety: 1.034, f2dCritical: 0.92, equation: "2-4", capped: false, f3dUncapped: 1.034,
       critical: { cx: 4, cy: 2.5, radius: 6.8, f2d: 0.93, fp: 1.13, f3d: 1.034, drivingMoment: 917, endFaceArea: 23.5, endFaceMoment: 1020 },
-      options: { length: 15, overstrongF2D: 2.49, excludeMaterials: ["Let"] }, warnings: [],
+      options: { length: 15, overstrongF2D: 2.49, excludeMaterials: ["Let"], capF3D: true }, warnings: [],
     };
     const s = buildAnalysisSummary(input({ result: { ...RESULT, sgi3d } as unknown as AnalysisResult }));
     expect(value(s, "3D effects (SGI Vägledning 8)", "F3D")).toBe("1.034");
     expect(value(s, "3D effects (SGI Vägledning 8)", "Adjacent stability")).toBe("finite, F2D,överstark,min = 2.49 (eq. 2-4)");
     expect(value(s, "3D effects (SGI Vägledning 8)", "Not in the end faces")).toBe("Let");
+    expect(value(s, "3D effects (SGI Vägledning 8)", "Limit of F3D")).toBe("1.25 × F2D,krit,min");
+    expect(value(s, "3D effects (SGI Vägledning 8)", "F3D without the limit")).toBeUndefined();
     const failed = buildAnalysisSummary(input({ result: { ...RESULT, sgi3dError: "No circular slip surface" } as unknown as AnalysisResult }));
     expect(value(failed, "3D effects (SGI Vägledning 8)", "Not computed")).toBe("No circular slip surface");
     expect(section(buildAnalysisSummary(input()), "3D effects (SGI Vägledning 8)")).toBeUndefined();
   });
 
+
+  it("shows F3D before the limit when the limit took effect, and says when there is none", () => {
+    const g = {
+      factorOfSafety: 1.1, capped: true, f3dUncapped: 1.267, f2dCritical: 0.88, equation: "2-1",
+      critical: { cx: 4, cy: 2.5, radius: 6.8, f2d: 0.904, fp: 1.388, f3d: 1.267, drivingMoment: 1300, endFaceArea: 43, endFaceMoment: 2202 },
+      options: { length: 7, overstrongF2D: null, excludeMaterials: [], capF3D: true }, warnings: ["F3D was limited."],
+    };
+    const title = "3D effects (SGI Vägledning 8)";
+    const summary = (sgi3d: object) => buildAnalysisSummary(input({ result: { ...RESULT, sgi3d } as unknown as AnalysisResult }));
+    const s = summary(g);
+    expect(value(s, title, "F3D")).toBe("1.100");
+    expect(value(s, title, "F3D without the limit")).toBe("1.267");
+    expect(value(s, title, "Limit of F3D")).toBe("1.25 × F2D,krit,min");
+    expect(value(s, title, "Adjacent stability")).toBe("infinitely overstrong (eq. 2-1)");
+    expect(value(s, title, "Warning")).toBe("F3D was limited.");
+    const off = summary({ ...g, factorOfSafety: 1.267, capped: false, options: { ...g.options, capF3D: false } });
+    expect(value(off, title, "F3D")).toBe("1.267");
+    expect(value(off, title, "F3D without the limit")).toBeUndefined();
+    expect(value(off, title, "Limit of F3D")).toBe("none");
+  });
 
   it("lists the seismic coefficients, with a real minus sign", () => {
     const s = buildAnalysisSummary(input({ options: { ...DEFAULT_ANALYSIS_OPTIONS, seismicHorizontal: 0.1, seismicVertical: -0.05 } }));

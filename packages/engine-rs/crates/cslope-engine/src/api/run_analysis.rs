@@ -537,6 +537,7 @@ pub fn analysis_result(
                 overstrong_f2d: g.overstrong_f2d,
                 exclude_materials: Some(g.exclude_materials.clone()),
                 cell_size: g.cell_size,
+                cap_f3d: g.cap_f3d,
             },
         );
         match r {
