@@ -153,7 +153,7 @@ $$F_{3D} = 0.957 + 0.75\,(1.395 - 0.957) = 1.29 \quad \text{(2-1)}$$
 
 With an adjacent 2D factor of 1.50 and the critical 2D factor 0.88, the 3D effect is multiplied by 1 − 0.88/1.50 = 0.41, and $F_{3D}$ = 1.09 (2-4). The annex's table for all four, with two decimals:
 
-| Surface | $M_R$ (kNm/m) | $M_E$ (kNm/m) | $A$ (m²) | $C$ (m) | $F_{2D}$ | $F_P$ | $F_{3D}$, infinitely overstrong | $F_{3D}$, adjacent F = 1.50 |
+| Surface | $M_R$ (kNm/m) | $M_E$ (kNm/m) | $A$ (m²) | $C$ (m) | 2D factor $F_{2D}$ | Plane ends $F_P$ | $F_{3D}$, infinitely overstrong | $F_{3D}$, adjacent F = 1.50 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 780 | 815 | 26 | 6.0 | 0.96 | 1.39 | 1.29 | 1.09 |
 | 2 | 1175 | 1300 | 43 | 6.4 | 0.90 | 1.39 | **1.27** | **1.05** |
@@ -162,10 +162,10 @@ With an adjacent 2D factor of 1.50 and the critical 2D factor 0.88, the 3D effec
 
 Surface 3 is critical in 2D, but surface 2 has the smallest $F_{3D}$. With these four surfaces cSlope would report:
 
-| | Limit on (1.25 × 0.88 = 1.10) | Limit off |
+| Adjacent F | Limit on (1.25 × 0.88 = 1.10) | Limit off |
 | --- | --- | --- |
-| Adjacent F empty | **1.10**, with 1.27 as *F3D without the limit* and a note | **1.27**, with the warning (44 % above 0.88) |
-| Adjacent F = 1.50 | **1.05**; the limit is not reached | **1.05** |
+| Empty | **1.10**, with 1.27 as *F3D without the limit* and a note | **1.27**, with the warning (44 % above 0.88) |
+| 1.50 | **1.05**; the limit is not reached | **1.05** |
 
 ## Finite elements (experimental)
 
