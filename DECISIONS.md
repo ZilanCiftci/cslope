@@ -52,6 +52,15 @@ Asked for by the maintainer: several providers with a key each, their model list
 
 ## Engine
 
+### 2026-12-28: V066d is the paper's full water case, and its old input is V066f; the circles of V108 are read from the book's figure
+
+- **V066d.** Leshchinsky & Han (2004, p. 1232) have the water table "3 m high above the toe in either side of the wall", in an effective stress analysis. The problem had pore pressure in the foundation only and no free water, the input that program D's 1.01 belongs to. Decided by the maintainer: model the paper's case and report what cSlope gives. The water table is now level at el. 9 through all soils, with free water in front, and the development lengths follow the effective overburden. The check is the paper's Bishop 1.00, as on V066c, on the circle the problem already had: cSlope 1.015 (+1.5 %). The paper prints no circle. A search gives 0.974 (−2.6 %), which the public note says; the tolerance for a searched surface would be 2.5 %. The fixed circle is kept, as on the other tiered walls. Turned down: a searched surface.
+- **V066f.** The old input, unchanged, with program D's 1.01 as its check: another program's version of the case, described as such and without the paper's values, which belong to another model. It is kept because it is the only verification problem where a material has its own water table; the golden values and the tests that go through the verification definitions need one.
+- **V108a, V108b.** Duncan, Wright & Brandon (2014, 2nd ed., fig. 8.4, p. 165) draw the two critical circles without coordinates. The problems use the circles read from the figure, with the tolerance for input from a figure. Turned down: a search, because with c′ = 0 it finds the face between the layers (F = 0.942) unless it is limited, and the book does not say how it limited its own.
+- **Not added:** the check problem of fig. 8.1 (2.19 and 1.72), which is V106a and V106b since #222.
+
+The paper and the book were read in the original by an agent (the text of the PDFs; Fig. 1 and Table 2 of the paper and figs. 8.1 and 8.4 of the book as page images). Decided by the maintainer 2026-12-28. Implemented in `packages/engine/src/verification/problems.ts`.
+
 ### 2026-12-28: The concavity rule of non-circular surfaces stays; its sources, an objection to it and the 1° tolerance are written down
 
 Every surface of the block search and the non-circular optimization must be concave upward: the base inclination may not increase towards the exit by more than 1° (`is_admissible_polyline`, model/surface.rs). Decided by the maintainer: document the rule, change no behavior. Read in the original:

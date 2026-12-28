@@ -4,6 +4,8 @@ All notable changes to cSlope. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+- Verification: Leshchinsky & Han's tiered wall with water (V066d) is now the paper's case, with a level water table through the fill and free water in front of the wall. Before, only the foundation had pore pressure; that input, another program's version of the case, is now a problem of its own (V066f). cSlope's Bishop factor is 1.015 on the problem's circle, and 0.974 in a search, against the paper's 1.00. The analysis itself has not changed.
+- Verification: a reinforced slope on rock from Duncan, Wright & Brandon (2014, fig. 8.4), with the reinforcement forces not divided by the factor of safety (V108a) and divided by it (V108b).
 - Results: the warning for Bishop on a non-circular surface is stronger when the critical surface comes from the non-circular optimization: the factor is not reliable and can be too low. No result changes.
 - Documentation: why the non-circular optimization can give too low a factor in soil with little or no friction, and what to compare with; which soil the end angles of the block search are taken from, what the US Army Corps of Engineers' EM 1110-2-1902 says about them, and when to give ranges.
 - Verification: corrected notes on what the sources publish (V003, V011, V012, V016, V017, V059, V060a, V062, V068, V086, V096d). No input, reference value or tolerance changes.
