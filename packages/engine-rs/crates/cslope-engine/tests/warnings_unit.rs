@@ -1452,3 +1452,144 @@ fn a_pile_with_a_moment_capacity_says_what_the_bending_check_leaves_out() {
     assert!(run(def(with)).contains(&AnalysisWarningCode::PileBendingAtSurface));
     assert!(!run(def(pile)).contains(&AnalysisWarningCode::PileBendingAtSurface));
 }
+
+// ── rapid drawdown and combined strengths ─────────────────────────
+
+/// An upstream face, 15 m high at 2:1, with the reservoir drawn down from 13 m to its toe.
+fn upstream_face(model: Value, drawdown: bool) -> Slope {
+    let mut d = json!({
+        "coordinates": [[0, -10], [0, 0], [30, 15], [60, 15], [60, -10]],
+        "materials": [{ "name": "Fill", "model": model }],
+        "waterTable": { "mode": "custom", "value": [[0, 0], [60, 0]], "followBoundary": false },
+        "orientation": "rtl",
+        "customSearchPlanes": [{ "cx": 12, "cy": 32, "radius": 30 }],
+        "customPlanesOnly": true,
+    });
+    if drawdown {
+        d["rapidDrawdown"] = json!({ "waterBefore": [[0, 13], [60, 13]] });
+    }
+    let d: SlopeDefinition = serde_json::from_value(d).unwrap();
+    let mut s = build_slope(&to_canonical_slope_definition(&d, None).unwrap()).unwrap();
+    analyse_slope(&mut s, &mut RunCtx::default()).unwrap();
+    assert!(s.search().iter().any(|p| p.fos.is_some()));
+    s
+}
+
+fn with(mut model: Value, key: &str, value: Value) -> Value {
+    model[key] = value;
+    model
+}
+
+#[test]
+fn a_drawdown_with_shansep_soil_says_that_no_drained_strength_is_compared() {
+    let clay =
+        json!({ "kind": "shansep", "unitWeight": 18, "ratio": 0.25, "exponent": 0.8, "ocr": 2 });
+    let code = AnalysisWarningCode::DrawdownShansepNotChecked;
+    let on = warnings(&upstream_face(clay.clone(), true), None);
+    let found: Vec<_> = on.iter().filter(|w| w.code == code).collect();
+    assert_eq!(found.len(), 1);
+    assert!(found[0].message.contains("SHANSEP soil (Fill)"));
+    assert!(!on
+        .iter()
+        .any(|w| w.code == AnalysisWarningCode::DrawdownNoEnvelope));
+    assert!(!codes(&upstream_face(clay, false)).contains(&code));
+    assert!(!codes(&upstream_face(mc(19.0, 5.0, 28.0), true)).contains(&code));
+}
+
+#[test]
+fn a_drawdown_with_cohesive_soil_without_an_envelope_says_it_is_taken_as_free_draining() {
+    let code = AnalysisWarningCode::DrawdownNoEnvelope;
+    let has = |model: Value, drawdown: bool| codes(&upstream_face(model, drawdown)).contains(&code);
+    let soil = mc(19.0, 5.0, 28.0);
+    let on = warnings(&upstream_face(soil.clone(), true), None);
+    let found: Vec<_> = on.iter().filter(|w| w.code == code).collect();
+    assert_eq!(found.len(), 1);
+    assert!(found[0].message.contains("no drawdown envelope (Fill)"));
+    assert!(!has(soil.clone(), false));
+    let envelope = json!({ "cohesion": 15, "frictionAngle": 12 });
+    assert!(!has(with(soil.clone(), "drawdownStrength", envelope), true));
+    // no cohesion; and soil whose strength is (also) undrained
+    assert!(!has(mc(19.0, 0.0, 34.0), true));
+    assert!(!has(mc(19.0, 40.0, 0.0), true));
+    let combined = with(
+        with(soil, "cohesionUndrained", json!(40)),
+        "cFactor",
+        json!(1),
+    );
+    assert!(!has(combined, true));
+}
+
+#[test]
+fn a_combined_material_says_where_the_undrained_strength_replaces_a_negative_drained_one() {
+    let code = AnalysisWarningCode::CombinedUndrainedInTension;
+    let run = |method: &str, cohesion: f64, su: Option<f64>, high_pressure: bool| {
+        let mut model = mc(18.0, cohesion, 30.0);
+        if let Some(su) = su {
+            model = with(
+                with(model, "cohesionUndrained", json!(su)),
+                "cFactor",
+                json!(1),
+            );
+        }
+        // a clay under a dry fill; with rᵤ on top of the water line its
+        // pore pressure is above the normal stress where the line is high
+        let mut d = json!({
+            "coordinates": [[0, -10], [0, 10], [10, 10], [25, 0], [40, 0], [40, -10]],
+            "materials": [
+                { "name": "Fill", "model": mc(18.0, 5.0, 30.0) },
+                { "name": "Clay", "model": model },
+            ],
+            "materialBoundaries": [{ "coordinates": [[0, 3], [20.5, 3]], "materialName": "" }],
+            "regionAssignments": [
+                { "point": [5, 8], "materialName": "Fill" },
+                { "point": [5, -5], "materialName": "Clay" },
+            ],
+            "customSearchPlanes": [{ "cx": 22, "cy": 12, "radius": 15 }],
+            "customPlanesOnly": true,
+        });
+        if high_pressure {
+            d["materials"][1]["model"]["ru"] = json!(0.6);
+            d["waterTable"] =
+                json!({ "mode": "custom", "value": [[0, 6], [40, 6]], "freeWater": false });
+        }
+        let d: SlopeDefinition = serde_json::from_value(d).unwrap();
+        let mut s = build_slope(&to_canonical_slope_definition(&d, None).unwrap()).unwrap();
+        s.update_analysis_options(
+            &serde_json::from_value(json!({ "method": method, "intersliceFunction": "constant" }))
+                .unwrap(),
+        )
+        .unwrap();
+        analyse_slope(&mut s, &mut RunCtx::default()).unwrap();
+        assert!(s.search()[0].fos.is_some(), "{method}");
+        s
+    };
+    for method in ["Bishop", "Janbu", "Morgenstern-Price"] {
+        let s = run(method, 5.0, Some(8.0), true);
+        let on = warnings(&s, None);
+        let w = on.iter().find(|w| w.code == code).expect(method);
+        let n = w.count.unwrap();
+        assert!(n > 0);
+        assert!(w.message.starts_with(&format!("{n} slice")));
+        // those slices took the undrained strength, and not only for being lower
+        let slices = s.search()[0].slices.as_deref().unwrap();
+        let undrained = slices
+            .iter()
+            .filter(|x| x.undrained_governs == Some(true))
+            .count();
+        assert!(n < undrained, "{method}: {n} of {undrained}");
+        // the same with the base normal forces given by the caller
+        let mut copy = slices.to_vec();
+        let p = &s.search()[0];
+        let normals =
+            solved_effective_normals(&s, &mut copy, p.fos.unwrap(), p.lff_array.as_deref());
+        let given = warnings(&s, normals.as_deref());
+        assert_eq!(
+            given.iter().find(|w| w.code == code).unwrap().count,
+            Some(n)
+        );
+        // the undrained strength only where it is the lower one (also at the
+        // toe, where m_α < 0 at this low F); a material that is not combined
+        assert!(!codes(&run(method, 5.0, Some(8.0), false)).contains(&code));
+        assert!(!codes(&run(method, 5.0, None, false)).contains(&code));
+    }
+}

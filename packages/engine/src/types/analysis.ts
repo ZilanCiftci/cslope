@@ -420,6 +420,9 @@ export type AnalysisWarningCode =
   | "outline-crosses-itself"
   | "lower-bishop-factor"
   | "pile-bending-at-surface"
+  | "drawdown-shansep-not-checked"
+  | "drawdown-no-envelope"
+  | "combined-undrained-in-tension"
   | "option-clamped"
   | "unusual-input";
 

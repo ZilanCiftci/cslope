@@ -119,6 +119,8 @@ pub struct SliceArrays {
     /// Whether the undrained strength governed each slice in the last pass
     /// of a solve (written to the slices once, at its end).
     pub undrained: Vec<bool>,
+    /// Whether it did so because the drained strength was negative.
+    pub drained_negative: Vec<bool>,
 }
 
 impl SliceArrays {
@@ -180,7 +182,8 @@ impl SliceArrays {
             c_eff,
             u_bl,
             cu_bl,
-            undrained
+            undrained,
+            drained_negative
         );
         for s in slices {
             self.weights.push(s.weight);
@@ -229,6 +232,7 @@ impl SliceArrays {
             self.u_bl.push(s.u * bl);
             self.cu_bl.push(s.cohesion_undrained * bl);
             self.undrained.push(false);
+            self.drained_negative.push(false);
         }
     }
 
@@ -435,6 +439,7 @@ pub fn solve_fos_generic_moment(
             active_m,
             normals,
             undrained,
+            drained_negative,
             ..
         } = &mut *p;
         let (
@@ -476,7 +481,11 @@ pub fn solve_fos_generic_moment(
             &extra_moments[..n],
             &active_m[..n],
         );
-        let (normals, undrained) = (&mut normals[..n], &mut undrained[..n]);
+        let (normals, undrained, drained_negative) = (
+            &mut normals[..n],
+            &mut undrained[..n],
+            &mut drained_negative[..n],
+        );
         iterate_fos(initial_fos, max_iters, tolerance, |fos| {
             // Passive reinforcement mobilises with the soil: divided by F.
             let k_p = if fos > 0.0 { 1.0 / fos } else { 1.0 };
@@ -515,8 +524,10 @@ pub fn solve_fos_generic_moment(
                 // keeps the iteration stable. (Compared as forces: on a
                 // non-circular surface the arm can be negative.)
                 let mut governs = false;
+                let mut negative = false;
                 if material_codes[i] == 1 && !(shear >= 0.0 && shear <= cu_bl[i]) {
                     governs = true;
+                    negative = shear < 0.0;
                     [nn, e_right, x_right] = solve_slice_normal(
                         w,
                         x_left,
@@ -531,6 +542,7 @@ pub fn solve_fos_generic_moment(
                     res = cu_bl[i] * r;
                 }
                 undrained[i] = governs;
+                drained_negative[i] = negative;
                 resisting += res;
                 // On a non-circular surface the normal force has a moment too.
                 pushing += (w - pv) * dxs[i] + extra_moments[i] + active_m[i] + nn * normal_arms[i];
@@ -577,6 +589,7 @@ pub fn solve_fos_generic_force_circular(
             sin_as,
             normals,
             undrained,
+            drained_negative,
             ..
         } = &mut *p;
         let (
@@ -608,7 +621,11 @@ pub fn solve_fos_generic_force_circular(
             &cos_as[..n],
             &sin_as[..n],
         );
-        let (normals, undrained) = (&mut normals[..n], &mut undrained[..n]);
+        let (normals, undrained, drained_negative) = (
+            &mut normals[..n],
+            &mut undrained[..n],
+            &mut drained_negative[..n],
+        );
         iterate_fos(initial_fos, max_iters, tolerance, |fos| {
             let k_p = if fos > 0.0 { 1.0 / fos } else { 1.0 };
             let mut pushing = 0.0;
@@ -642,8 +659,10 @@ pub fn solve_fos_generic_force_circular(
                 // Combined method: where the undrained strength governs, N and
                 // the interslice forces must follow from that shear as well.
                 let mut governs = false;
+                let mut negative = false;
                 if material_codes[i] == 1 && !(res >= 0.0 && res <= cu_bl[i] * cos_a) {
                     governs = true;
+                    negative = res < 0.0;
                     [nn, e_right, x_right] = solve_slice_normal(
                         w,
                         x_left,
@@ -658,6 +677,7 @@ pub fn solve_fos_generic_force_circular(
                     res = cu_bl[i] * cos_a;
                 }
                 undrained[i] = governs;
+                drained_negative[i] = negative;
                 resisting += res;
                 pushing += nn * sin_a + h - ph;
                 normals[i] = nn;
@@ -960,6 +980,34 @@ pub fn solved_effective_normals_with(
 #[inline]
 fn effective_normal(p: &SliceArrays, i: usize) -> f64 {
     p.normals[i] - p.us[i] * p.base_lengths[i]
+}
+
+/// Number of combined-method slices of a solved surface that take the
+/// undrained strength because their drained strength is negative (tension at
+/// the base), in the equilibrium of `solved_effective_normals`. Not counted:
+/// a slice whose drained trial is negative only because m_α is (a base rising
+/// steeply at the toe at a low F) while its drained strength at the normal
+/// force of the solution is above the undrained one, which is then the lower
+/// of the two.
+pub fn combined_slices_in_tension(
+    slope: &Slope,
+    slices: &[Slice],
+    fos: f64,
+    lff_array: Option<&[[f64; 4]]>,
+) -> usize {
+    if !slices.iter().any(|s| s.is_combined == Some(true)) {
+        return 0;
+    }
+    let mut p = SliceArrays::new();
+    if !solve_effective_normals_in(slope, &mut slices.to_vec(), fos, lff_array, &mut p) {
+        return 0;
+    }
+    (0..p.len())
+        .filter(|&i| {
+            let drained = p.c_bl[i] + (p.normals[i] - p.u_bl[i]) * p.tan_phis[i];
+            p.drained_negative[i] && drained < p.cu_bl[i]
+        })
+        .count()
 }
 
 /// `solved_effective_normals` leaving the normal forces in `p` (read with

@@ -71,6 +71,21 @@
           "type": "string"
         },
         {
+          "const": "drawdown-shansep-not-checked",
+          "description": "Rapid drawdown: a SHANSEP strength is not compared with a drained one.",
+          "type": "string"
+        },
+        {
+          "const": "drawdown-no-envelope",
+          "description": "Rapid drawdown: cohesive soil without an envelope is taken as free-draining.",
+          "type": "string"
+        },
+        {
+          "const": "combined-undrained-in-tension",
+          "description": "A combined material takes Su where its drained strength is negative.",
+          "type": "string"
+        },
+        {
           "const": "option-clamped",
           "description": "Not in TypeScript: an option the engine held to its range.",
           "type": "string"

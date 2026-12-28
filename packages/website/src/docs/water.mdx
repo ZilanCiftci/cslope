@@ -61,9 +61,29 @@ With **Rapid drawdown** on, the model's water is the state after drawdown and **
 2. After drawdown, the undrained strength $\tau_{ff}$ at those consolidation stresses, interpolated by the consolidation ratio $K_c$ between the drawdown envelope ($K_c = 1$) and the effective envelope ($K_c = K_f$). The drawdown envelope is expressed against $\sigma'_{fc}$ as $\tau_{ff} = d_{K_c=1} + \sigma'_{fc} \tan\psi_{K_c=1}$ with
    $d_{K_c=1} = c_R \cos\phi_R \cos\phi' / (1 - \sin\phi_R)$ and $\tan\psi_{K_c=1} = \sin\phi_R \cos\phi' / (1 - \sin\phi_R)$
    (Duncan, Wright & Brandon 2014, Eqs. 9.6–9.7: the R envelope tangent to the Mohr circles, and $\tau_{ff} = \tfrac12(\sigma_{1f} - \sigma_{3f}) \cos\phi'$).
-3. Where the drained strength with the water after drawdown is lower than $\tau_{ff}$, the drained strength.
+3. Where the drained strength with the water after drawdown is lower than $\tau_{ff}$, the drained strength. The procedure uses "the drained or undrained strength […] whichever is lower, to be conservative" (Duncan, Wright & Brandon 2014, p. 171).
 
-Free-draining materials take their drained strength with the water after drawdown.
+The factor of safety shown is that of the third stage.
+
+### Which materials drain
+
+What a material does in the drawdown follows from its model:
+
+| Material | Strength after drawdown |
+| --- | --- |
+| Mohr-Coulomb with a drawdown envelope | The three stages above: the lower of the undrained and the drained strength. |
+| **SHANSEP** | The undrained strength of its effective vertical stress before drawdown. It is not compared with a drained strength in stage 3. |
+| Every other material, also Mohr-Coulomb without an envelope | The strength it always has, with the water after drawdown. Drained strengths are then those of a free-draining soil. |
+
+A soil can be taken as free-draining when the pore pressure from the drawdown dissipates as fast as the water falls:
+
+- "Most soils with coefficients of permeability of 10⁻⁴ cm/s or more can be assumed to drain under normal rates of drawdown" (Duncan, Wright & Brandon 2014, p. 169). US Army Corps of Engineers EM 1110-2-1902 (2003, p. 2-11) gives the same limit. 10⁻⁴ cm/s is 10⁻⁶ m/s.
+- Otherwise by the time factor $T = c_v\,t / D^2$, with $c_v$ the coefficient of consolidation, $t$ the time of the drawdown and $D$ the drainage distance (Duncan, Wright & Brandon 2014, Eq. 9.1): at $T \ge 3$ more than 98 % of the pore pressure has dissipated and the soil can be treated as drained.
+
+Give a soil that does not meet either a [drawdown envelope](/docs/materials#drawdown-envelope-rapid-drawdown). cSlope does not know the permeability, so it cannot decide this for you. Two notes on the result point out what to check; neither changes the factor of safety:
+
+- **Mohr-Coulomb soil with cohesion and no drawdown envelope**: the critical surface runs through such a material, which was taken as free-draining. If it does not drain, the factor can be wrong: give it an envelope. If it does drain, the result stands. The note is not shown for a material with c′ = 0, with φ = 0 or with a combined strength.
+- **SHANSEP soil**: the critical surface runs through a SHANSEP material, whose undrained strength was not compared with a drained one. Where the effective stress after drawdown is low, as near the face of the slope, the drained strength can be the lower of the two and the factor of safety is then too high. To have the two compared, model the soil as Mohr-Coulomb with a drawdown envelope.
 
 ## Water in a tension crack
 

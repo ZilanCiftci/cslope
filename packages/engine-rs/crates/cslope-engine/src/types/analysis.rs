@@ -710,6 +710,12 @@ pub enum AnalysisWarningCode {
     LowerBishopFactor,
     /// A pile's bending capacity is checked at the slip surface only.
     PileBendingAtSurface,
+    /// Rapid drawdown: a SHANSEP strength is not compared with a drained one.
+    DrawdownShansepNotChecked,
+    /// Rapid drawdown: cohesive soil without an envelope is taken as free-draining.
+    DrawdownNoEnvelope,
+    /// A combined material takes Su where its drained strength is negative.
+    CombinedUndrainedInTension,
     /// Not in TypeScript: an option the engine held to its range.
     OptionClamped,
     /// Not in TypeScript: a value that is hardly meant (model/input_limits.rs).

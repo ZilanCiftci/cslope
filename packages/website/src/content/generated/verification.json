@@ -1,10 +1,10 @@
 {
  "summary": {
-  "problems": 189,
-  "results": 399,
-  "publishedValues": 245,
-  "problemsWithPublished": 150,
-  "literatureProblems": 179,
+  "problems": 191,
+  "results": 403,
+  "publishedValues": 248,
+  "problemsWithPublished": 152,
+  "literatureProblems": 181,
   "reliabilityQuantities": 26
  },
  "problems": [
@@ -6698,6 +6698,75 @@
      }
     }
    ]
+  },
+  {
+   "id": "V107a",
+   "title": "USACE rapid drawdown example, before drawdown (EM 1110-2-1902 app. G)",
+   "reference": "USACE EM 1110-2-1902 (2003), Appendix G, sections G-4 to G-8.",
+   "literature": true,
+   "commercial": false,
+   "surface": "fixed",
+   "units": "SI",
+   "published": [
+    {
+     "value": 2.2,
+     "source": "USACE EM 1110-2-1902",
+     "method": "Bishop simplified",
+     "analysis": "Bishop simplified",
+     "computed": 2.1984
+    },
+    {
+     "value": 2.23,
+     "source": "USACE EM 1110-2-1902",
+     "method": "Spencer",
+     "analysis": "Spencer",
+     "computed": 2.2032
+    }
+   ],
+   "results": [
+    {
+     "method": "Bishop simplified",
+     "computed": 2.1984,
+     "programs": null
+    },
+    {
+     "method": "Spencer",
+     "computed": 2.2032,
+     "programs": null
+    }
+   ],
+   "note": "The manual computes the example by hand with 12 slices; its Spencer value is given for the interslice force inclination of Spencer's method (6.0°)."
+  },
+  {
+   "id": "V107b",
+   "title": "USACE rapid drawdown example, after drawdown (EM 1110-2-1902 app. G)",
+   "reference": "USACE EM 1110-2-1902 (2003), Appendix G, sections G-4 to G-8.",
+   "literature": true,
+   "commercial": false,
+   "surface": "fixed",
+   "units": "SI",
+   "published": [
+    {
+     "value": 1.44,
+     "source": "USACE EM 1110-2-1902",
+     "method": "Bishop simplified",
+     "analysis": "Bishop simplified",
+     "computed": 1.4348
+    }
+   ],
+   "results": [
+    {
+     "method": "Bishop simplified",
+     "computed": 1.4348,
+     "programs": null
+    },
+    {
+     "method": "Spencer",
+     "computed": 1.4367,
+     "programs": null
+    }
+   ],
+   "note": "The manual computes the example by hand with 12 slices. Its second stage, with the undrained strength on every slice, has F = 1.52 with both methods; in the third stage the drained strength is lower on slices at both ends of the surface, which gives 1.44. cSlope reports the factor of the third stage."
   },
   {
    "id": "V090",
