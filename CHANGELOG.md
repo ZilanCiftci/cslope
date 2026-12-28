@@ -4,6 +4,10 @@ All notable changes to cSlope. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+- Results: two notes with a rapid drawdown, for the materials on the critical surface. SHANSEP soil takes the undrained strength of its effective stress before drawdown, which is not compared with a drained strength after it (warning code `drawdown-shansep-not-checked`). Mohr-Coulomb soil with cohesion and no drawdown envelope is taken as free-draining (`drawdown-no-envelope`). No result changes; project files open as before.
+- Results: a note when slices of a combined material take the undrained strength because the drained strength is negative (`combined-undrained-in-tension`). No result changes.
+- Documentation: which materials drain in a rapid drawdown and how to tell, how the drawdown (R) envelope is drawn, and what a combined material does where the drained strength is negative.
+- Verification: the worked rapid drawdown example of the US Army Corps of Engineers' EM 1110-2-1902, Appendix G, before (V107a) and after the drawdown (V107b).
 - Finite elements: the effective vertical stress at a pile's springs is the weight of the layers above the node less the pore pressure (the effective overburden pressure); it was the unit weight at the node times the whole depth, which is too high under a light layer on a heavy one and too low under a heavy layer on a light one. Results of finite element analyses with piles in layered soil change; in one soil they are the same.
 - Results: a note when a pile has a moment capacity: the capacity is compared with the moment at the slip surface, and the largest moment, which is in the pile below the slip surface, is not checked. No result changes. The new warning code in the results is `pile-bending-at-surface`; project files open as before.
 - Python: `Model.plot()` and `Result.plot()` draw the result sheet as the app exports it, as PDF (with the summary pages) or PNG, also `cslope plot site.cslp` on the command line and as the image of a model or result in a notebook. A project's model is drawn with its saved view settings; a model built in Python is fitted to the sheet. Placed drawings are not drawn.

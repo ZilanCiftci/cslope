@@ -14,6 +14,11 @@
 //! 3. Where the drained strength with the pore pressures after drawdown is
 //!    lower than τff (dilating soil), the drained strength is used.
 //!
+//! A SHANSEP material takes the undrained strength of its effective stress
+//! before drawdown and is not compared with a drained strength in stage 3
+//! (result warning "drawdown-shansep-not-checked"). A material without an
+//! envelope is taken as free-draining ("drawdown-no-envelope").
+//!
 //! The slope's own water is the state after drawdown; `Slope.drawdown_before`
 //! is the same model with the water before it.
 
@@ -29,7 +34,9 @@ use crate::types::analysis::AnalysisMethod;
 use crate::types::geometry::Slice;
 use crate::types::material::Material;
 use crate::types::material_models::MaterialModel;
-use crate::types::strength::{design_strength, resolve_strength, StrengthContext};
+use crate::types::strength::{
+    design_strength, resolve_strength, ResolvedStrength, StrengthContext,
+};
 use std::f64::consts::PI;
 
 /// The R envelope (cohesion, friction angle) and the drained c, φ at the base.
@@ -38,6 +45,22 @@ struct REnvelope {
     friction_angle: f64,
     c: f64,
     phi: f64,
+}
+
+/// The characteristic strength of a Mohr-Coulomb base, without suction.
+fn base_strength(s: &Slice, m: &MaterialModel) -> Result<ResolvedStrength> {
+    resolve_strength(
+        m,
+        &StrengthContext {
+            y_bottom: s.y_bottom,
+            x: s.x,
+            y_ground: s.y_top,
+            y_layer_top: None,
+            alpha: s.alpha,
+            suction: None,
+            effective_vertical_stress: None,
+        },
+    )
 }
 
 /// The drawdown (R) envelope of a slice's base material and its
@@ -50,24 +73,55 @@ fn r_envelope(s: &Slice, materials: &[Material]) -> Result<Option<REnvelope>> {
     let Some(env) = &mc.drawdown_strength else {
         return Ok(None);
     };
-    let st = resolve_strength(
-        m,
-        &StrengthContext {
-            y_bottom: s.y_bottom,
-            x: s.x,
-            y_ground: s.y_top,
-            y_layer_top: None,
-            alpha: s.alpha,
-            suction: None,
-            effective_vertical_stress: None,
-        },
-    )?;
+    let st = base_strength(s, m)?;
     Ok(Some(REnvelope {
         cohesion: env.cohesion,
         friction_angle: env.friction_angle,
         c: st.cohesion,
         phi: st.friction_angle,
     }))
+}
+
+/// The materials at the bases of a surface after drawdown that the result
+/// warnings name (each once, in the order of the slices).
+#[derive(Debug, Default)]
+pub struct DrawdownNotes<'a> {
+    /// SHANSEP: no drained strength is compared in stage 3.
+    pub shansep: Vec<&'a str>,
+    /// Mohr-Coulomb with c′ > 0 and φ′ > 0, drained only (no undrained
+    /// strength of a combined analysis), without a drawdown envelope: taken
+    /// as free-draining.
+    pub no_envelope: Vec<&'a str>,
+}
+
+/// See `DrawdownNotes`; empty without a rapid drawdown.
+pub fn drawdown_notes<'a>(slope: &'a Slope, slices: &[Slice]) -> Result<DrawdownNotes<'a>> {
+    let mut notes = DrawdownNotes::default();
+    if slope.drawdown_before().is_none() {
+        return Ok(notes);
+    }
+    let materials = slope.materials();
+    for s in slices {
+        let Some(id) = s.base_material else {
+            continue;
+        };
+        let list = match base_model(s, materials) {
+            Some(MaterialModel::Shansep(_)) => &mut notes.shansep,
+            Some(m @ MaterialModel::MohrCoulomb(mc)) if mc.drawdown_strength.is_none() => {
+                let st = base_strength(s, m)?;
+                if !(st.cohesion > 0.0 && st.friction_angle > 0.0) || st.is_combined == Some(true) {
+                    continue;
+                }
+                &mut notes.no_envelope
+            }
+            _ => continue,
+        };
+        let name = materials[id.0 as usize].name.as_str();
+        if !list.contains(&name) {
+            list.push(name);
+        }
+    }
+    Ok(notes)
 }
 
 /// F and the effective normal forces of the slices by the slope's method;

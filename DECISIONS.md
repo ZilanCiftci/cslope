@@ -52,6 +52,21 @@ Asked for by the maintainer: several providers with a key each, their model list
 
 ## Engine
 
+### 2026-12-28: Rapid drawdown says which materials it takes as free-draining and that SHANSEP is not checked in stage 3
+
+Two warnings and the documentation; the analysis stays as it is.
+
+- **SHANSEP** (`drawdown-shansep-not-checked`). A SHANSEP base takes the undrained strength of its effective stress before drawdown and is not compared with a drained strength, for which the model has no parameters. Duncan, Wright & Brandon (2014, p. 171): "For the third stage, the drained or undrained strength is used, whichever is lower, to be conservative."
+- **No envelope** (`drawdown-no-envelope`). A Mohr-Coulomb material with cohesion and no drawdown (R) envelope is taken as free-draining. Duncan, Wright & Brandon (2014, p. 169): "Most soils with coefficients of permeability of 10⁻⁴ cm/s or more can be assumed to drain under normal rates of drawdown", and a time factor T = cv·t/D² of 3 or more (eq. 9.1) is reasonable to treat as drained; US Army Corps of Engineers EM 1110-2-1902 (2003, p. 2-11) has the same permeability. The engine knows neither the permeability nor the time, so it warns and the user decides. c′ > 0 only selects who is told; it is not a criterion from the sources. No warning with φ = 0 or a combined strength, which are not drained strengths.
+- **R envelope**: the documentation says that it is the one tangent to the Mohr circles (their eqs. 9.6–9.7), not the one through the stresses on the failure plane (eqs. 9.8–9.9).
+- **Verification**: the worked example of EM 1110-2-1902, Appendix G (V107a before drawdown, V107b after). The manual's F is 2.20 (Bishop) and 2.23 (Spencer) in stage 1, and with both methods 1.52 in stage 2 and 1.44 in stage 3. The engine reports stage 3 only, so stage 2 is not a check.
+
+The pages cited were read in the original by an agent (the text of the PDFs; the figures of Appendix G as page images). Decided by the maintainer 2026-12-28. Implemented in `packages/engine-rs/crates/cslope-engine/src/model/drawdown.rs` and `result_warnings.rs`.
+
+### 2026-12-28: A combined material keeps the undrained strength where the drained one is negative, with a warning
+
+In a combined analysis each slice takes the lower of the drained and undrained strength. Where the drained strength is negative the engine uses the undrained one, which also keeps the iteration stable. SGI Vägledning 8 (p. 49) says "för varje del av glidytan beräknas det lägsta alternativet av dränerad och odränerad skjuvhållfasthet", and Trafikverket's TK Geo 11 (section 2.2.2, p. 5) says the same. Both passages were read in the original by an agent; neither treats a negative drained strength, and a search for "negativ" in the rest of both documents found nothing about it. The behaviour is kept, and the result carries `combined-undrained-in-tension` with the number of slices. Not counted: a slice whose drained trial is negative only because m_α is (a base rising steeply at the toe at a low F) while the drained strength at its solved normal force is above the undrained one; the undrained strength is then the lower one. Decided by the maintainer 2026-12-28; the exception for m_α was added when the warning was built. No result changes.
+
 ### 2026-12-28: The vertical stress at a pile's springs in the finite element analysis is the effective overburden (issue #309)
 
 The limits of the pile springs took σ′v as the unit weight at the node times the whole depth below the ground, an implementation choice without a source. It is now the weight of the soil column and ponded water above the node, summed through the layers (the same sum as the limit equilibrium side uses), less the pore pressure of the finite element model. Source: Poulos (1995), Can. Geotech. J. 32(5), 808–818, eq. 11, "the effective overburden pressure"; read in the original as a scan through OCR, the formula not checked against the page image. Decided by the maintainer 2026-12-28. The form of the lateral limit (the sum of the cohesion and friction terms, no reduction near the ground surface, Kp − Ka) also differs from that paper; it is measured first (issue #311) and stays as it is until then.

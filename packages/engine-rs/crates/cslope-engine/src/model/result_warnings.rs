@@ -7,11 +7,13 @@
 use crate::error::Result;
 use crate::js;
 use crate::math::polygon::outline_crossing;
+use crate::model::drawdown::drawdown_notes;
 use crate::model::input_limits::{clamped_options, option_notes};
 use crate::model::search::plane_key;
 use crate::model::slope::{AnalysisOptionsPatch, SearchPlane, Slope};
 use crate::model::solvers::{
-    evaluate_plane, janbu_correction_factor, solved_effective_normals, EvalScratch, MpSolver,
+    combined_slices_in_tension, evaluate_plane, janbu_correction_factor, solved_effective_normals,
+    EvalScratch, MpSolver,
 };
 use crate::model::surface_slide::{frictional_surface_slide, surface_slide_message};
 use crate::types::analysis::{
@@ -241,6 +243,30 @@ fn slices_text(n: usize, verb: [&str; 2]) -> String {
         "{n} {} of the critical surface {}",
         if n == 1 { "slice" } else { "slices" },
         if n == 1 { verb[0] } else { verb[1] }
+    )
+}
+
+/// Text of "drawdown-shansep-not-checked".
+fn drawdown_shansep_message(names: &[&str]) -> String {
+    format!(
+        "Rapid drawdown: the critical surface runs through SHANSEP soil ({}), which takes the undrained strength of its effective stress before drawdown. That strength is not compared with a drained strength after drawdown; the three-stage procedure uses the lower of the two (Duncan, Wright & Brandon 2014). The factor of safety may be too high where the effective stress after drawdown is low.",
+        names.join(", ")
+    )
+}
+
+/// Text of "drawdown-no-envelope".
+fn drawdown_no_envelope_message(names: &[&str]) -> String {
+    format!(
+        "Rapid drawdown: the critical surface runs through Mohr-Coulomb soil with cohesion and no drawdown envelope ({}). It is taken as free-draining, with its drained strength and the water after drawdown. Soil with a permeability of 10⁻⁴ cm/s or more can usually be assumed to drain (Duncan, Wright & Brandon 2014; EM 1110-2-1902); give the material a drawdown envelope if it does not drain during the drawdown.",
+        names.join(", ")
+    )
+}
+
+/// Text of "combined-undrained-in-tension".
+fn combined_in_tension_message(n: usize) -> String {
+    format!(
+        "{} the undrained strength of a combined material because the drained strength is negative (tension at the base). The guidance takes the lower of the drained and undrained strength for every part of the slip surface (SGI Vägledning 8; TK Geo 11) and does not treat a negative drained strength. Check the pore pressure at these slices, and consider a tension crack if they are near the crest.",
+        slices_text(n, ["takes", "take"])
     )
 }
 
@@ -623,6 +649,25 @@ pub(crate) fn show_point(x: f64, y: f64) -> String {
 ///   Wright & Brandon 2014, pp. 267–269; Poulos 1995, p. 811) and is not
 ///   checked.
 ///
+/// - "drawdown-shansep-not-checked": rapid drawdown with a base in SHANSEP
+///   soil, whose undrained strength (of the effective stress before
+///   drawdown) is not compared with a drained one. "For the third stage, the
+///   drained or undrained strength is used, whichever is lower, to be
+///   conservative" (Duncan, Wright & Brandon 2014, p. 171).
+/// - "drawdown-no-envelope": rapid drawdown with a base in Mohr-Coulomb soil
+///   with cohesion and no drawdown envelope, which is taken as
+///   free-draining. "Most soils with coefficients of permeability of
+///   10⁻⁴ cm/s or more can be assumed to drain under normal rates of
+///   drawdown", others where the time factor T = cv·t/D² is 3 or more
+///   (Duncan, Wright & Brandon 2014, p. 169, eq. 9.1; the same permeability
+///   in USACE EM 1110-2-1902 (2003), p. 2-11). Not with φ = 0 or the
+///   undrained strength of a combined analysis: these are not drained.
+/// - "combined-undrained-in-tension": slices in a combined material that take
+///   the undrained strength because the drained one is negative
+///   (combined_slices_in_tension). The guidance takes the lower of the two
+///   for every part of the slip surface (SGI Vägledning 8, p. 49; TK Geo 11,
+///   section 2.2.2) and does not say what a negative drained strength is.
+///
 /// Only the critical surface is checked (all surfaces when none solved, and
 /// those left out for "lower-bishop-factor").
 /// `effective_normals` are its base N′ when the caller already has them
@@ -765,6 +810,30 @@ pub fn analysis_warnings(
         return Ok(warnings);
     };
     let fos = crit.fos.expect("the critical plane has a factor");
+
+    let drawdown = drawdown_notes(slope, crit_slices)?;
+    if !drawdown.shansep.is_empty() {
+        warnings.push(warn(
+            AnalysisWarningCode::DrawdownShansepNotChecked,
+            drawdown_shansep_message(&drawdown.shansep),
+        ));
+    }
+    if !drawdown.no_envelope.is_empty() {
+        warnings.push(warn(
+            AnalysisWarningCode::DrawdownNoEnvelope,
+            drawdown_no_envelope_message(&drawdown.no_envelope),
+        ));
+    }
+    let in_tension = combined_slices_in_tension(slope, crit_slices, fos, crit.lff_array.as_deref());
+    if in_tension > 0 {
+        warnings.push(AnalysisWarning {
+            count: Some(in_tension),
+            ..warn(
+                AnalysisWarningCode::CombinedUndrainedInTension,
+                combined_in_tension_message(in_tension),
+            )
+        });
+    }
 
     // (solved on a copy: see the documentation above)
     let mut solved_copy: Option<Vec<Slice>> = None;

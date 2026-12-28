@@ -3061,6 +3061,43 @@ export const PROBLEMS: RawCase[] = [
     ],
   },
   {
+    id: "V107a",
+    title: "USACE rapid drawdown example, before drawdown (EM 1110-2-1902 app. G)",
+    reference: "USACE EM 1110-2-1902 (2003), Appendix G, sections G-4 to G-8.",
+    surface: "fixed",
+    units: "SI",
+    description: "The slope of the manual's worked rapid drawdown example with the reservoir full, the first stage of the three-stage procedure: homogeneous, 110 ft high, 3:1 up to el. 74 and 2.5:1 above, γ = 135 pcf, c′ = 0, φ′ = 30°, a level piezometric line at the maximum pool, el. 103 ft. The manual's circle, centre 169.5 ft from the toe and 210 ft above it, R = 210 ft; it is not the critical one. Converted to SI.",
+    definition: {"coordinates":[[-15.24,-6.096],[-15.24,0.0],[0.0,0.0],[67.6656,22.5552],[95.0976,33.528],[137.16,33.528],[137.16,-6.096]],"materials":[{"name":"Embankment","model":{"kind":"mohr-coulomb","unitWeight":21.20681,"cohesion":0,"frictionAngle":30}}],"materialBoundaries":[],"regionAssignments":[{"point":[67.6656,11.2776],"materialName":"Embankment"}],"orientation":"rtl","waterTable":{"mode":"custom","value":[[-15.24,31.3944],[137.16,31.3944]],"followBoundary":false},"customSearchPlanes":[{"cx":51.6636,"cy":64.008,"radius":64.008}],"customPlanesOnly":true},
+    checks: [
+      {"method":"Bishop","label":"Bishop simplified","published":2.2,"publishedBy":"USACE EM 1110-2-1902"},
+      {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":2.23,"publishedBy":"USACE EM 1110-2-1902","options":{"intersliceFunction":"constant"}},
+    ],
+    publicNote: "The manual computes the example by hand with 12 slices; its Spencer value is given for the interslice force inclination of Spencer's method (6.0°).",
+    notes: [
+      "Geometry, unit weight, strengths and pool levels from fig. G-5 (p. G-10); the circle from fig. G-6 (p. G-11); F from fig. G-10 (Bishop 2.20) and fig. G-12 (Spencer 2.23).",
+      "The manual shows no soil below el. 0, which the circle touches; the model continues 20 ft below it (no effect on F). cSlope 2.198 and 2.203 with 50 slices, 2.218 and 2.223 with 12.",
+    ],
+  },
+  {
+    id: "V107b",
+    title: "USACE rapid drawdown example, after drawdown (EM 1110-2-1902 app. G)",
+    reference: "USACE EM 1110-2-1902 (2003), Appendix G, sections G-4 to G-8.",
+    surface: "fixed",
+    units: "SI",
+    description: "The slope and the circle of V107a after a rapid drawdown from el. 103 to el. 24 ft, by the three-stage procedure of Duncan, Wright & Wong (1990): R envelope cR = 1200 psf, φR = 16°, drained strength c′ = 0, φ′ = 30°, a level piezometric line at the pool before and after. The factor of safety is that of the third stage. Converted to SI.",
+    definition: {"coordinates":[[-15.24,-6.096],[-15.24,0.0],[0.0,0.0],[67.6656,22.5552],[95.0976,33.528],[137.16,33.528],[137.16,-6.096]],"materials":[{"name":"Embankment","model":{"kind":"mohr-coulomb","unitWeight":21.20681,"cohesion":0,"frictionAngle":30,"drawdownStrength":{"cohesion":57.45631,"frictionAngle":16}}}],"materialBoundaries":[],"regionAssignments":[{"point":[67.6656,11.2776],"materialName":"Embankment"}],"orientation":"rtl","waterTable":{"mode":"custom","value":[[-15.24,7.3152],[137.16,7.3152]],"followBoundary":false},"rapidDrawdown":{"waterBefore":[[-15.24,31.3944],[137.16,31.3944]]},"customSearchPlanes":[{"cx":51.6636,"cy":64.008,"radius":64.008}],"customPlanesOnly":true},
+    checks: [
+      {"method":"Bishop","label":"Bishop simplified","published":1.44,"publishedBy":"USACE EM 1110-2-1902"},
+      {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":1.44,"publishedBy":"USACE EM 1110-2-1902","options":{"intersliceFunction":"constant"}},
+    ],
+    publicNote: "The manual computes the example by hand with 12 slices. Its second stage, with the undrained strength on every slice, has F = 1.52 with both methods; in the third stage the drained strength is lower on slices at both ends of the surface, which gives 1.44. cSlope reports the factor of the third stage.",
+    notes: [
+      "R envelope from fig. G-5 (p. G-10), with its Kc = 1 envelope d = 1379 psf, ψ = 18.2° (tangent form, as cSlope's); F from fig. G-11 (Bishop: stage 2 1.52, stage 3 1.44) and fig. G-13 (Spencer: 1.52, 1.44), and the summary in section G-8.",
+      "Fig. G-13b labels slice 2 undrained and slice 11 drained, against its own strengths and against fig. G-13c, which uses the drained strength on slices 1, 2 and 12, as fig. G-11 does: a misprint without effect on F.",
+      "cSlope 1.435 and 1.437 with 50 slices, 1.445 with both methods with 12. Without the procedure (drained strength with the water after drawdown) 2.02.",
+    ],
+  },
+  {
     id: "V090",
     title: "USACE EM 1110-2-1902, example F-5",
     reference: "US Army Corps of Engineers (2003). Slope Stability, EM 1110-2-1902, Appendix F.",
