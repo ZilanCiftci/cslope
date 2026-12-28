@@ -33,6 +33,9 @@ pub const M_ALPHA_WARNING_LIMIT: f64 = 0.2;
 /// counts as negative (a slice with N′ = 0 within rounding is not).
 const NEGATIVE_NORMAL_TOLERANCE: f64 = 1e-6;
 
+/// Text of "pile-bending-at-surface".
+const PILE_BENDING_MESSAGE: &str = "The bending capacity of a pile limits its force by the moment at the slip surface. The largest moment is in the pile below the slip surface (Duncan, Wright & Brandon 2014; Poulos 1995) and is not checked here: check it separately.";
+
 const BISHOP_NON_CIRCULAR_MESSAGE: &str = "Bishop's simplified method is defined for circular surfaces (Bishop 1955); on a non-circular surface (also the part of a composite circle along a firm base) its factor of safety depends on the moment axis. Use Spencer or Morgenstern-Price for them.";
 
 /// m_α of a slice at the factor of safety F (as the solvers form it).
@@ -614,6 +617,11 @@ pub(crate) fn show_point(x: f64, y: f64) -> String {
 /// - "model-edge": the critical surface enters or exits at an end of the
 ///   ground surface, the model's edge (model_edge_message): a wider model
 ///   may have a lower factor.
+/// - "pile-bending-at-surface": a pile has a bending capacity, which limits
+///   its force by the moment at the slip surface (M / arm); the largest
+///   moment is in the part of the pile below the slip surface (Duncan,
+///   Wright & Brandon 2014, pp. 267–269; Poulos 1995, p. 811) and is not
+///   checked.
 ///
 /// Only the critical surface is checked (all surfaces when none solved, and
 /// those left out for "lower-bishop-factor").
@@ -662,6 +670,12 @@ pub fn analysis_warnings(
     }
 
     let crit = slope.search().iter().find(|p| p.fos.is_some());
+    if crit.is_some() && slope.piles().iter().any(|p| p.moment_capacity.is_some()) {
+        warnings.push(warn(
+            AnalysisWarningCode::PileBendingAtSurface,
+            PILE_BENDING_MESSAGE.to_string(),
+        ));
+    }
     if let Some(crit) = crit {
         if slope.method() == AnalysisMethod::Bishop
             && (crit.points.is_some() || crit.composite.is_some())

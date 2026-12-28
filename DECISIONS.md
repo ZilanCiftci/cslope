@@ -52,6 +52,14 @@ Asked for by the maintainer: several providers with a key each, their model list
 
 ## Engine
 
+### 2026-12-28: The vertical stress at a pile's springs in the finite element analysis is the effective overburden (issue #309)
+
+The limits of the pile springs took σ′v as the unit weight at the node times the whole depth below the ground, an implementation choice without a source. It is now the weight of the soil column and ponded water above the node, summed through the layers (the same sum as the limit equilibrium side uses), less the pore pressure of the finite element model. Source: Poulos (1995), Can. Geotech. J. 32(5), 808–818, eq. 11, "the effective overburden pressure"; read in the original as a scan through OCR, the formula not checked against the page image. Decided by the maintainer 2026-12-28. The form of the lateral limit (the sum of the cohesion and friction terms, no reduction near the ground surface, Kp − Ka) also differs from that paper; it is measured first (issue #311) and stays as it is until then.
+
+### 2026-12-28: A warning that a pile's bending capacity is checked at the slip surface only (issue #310)
+
+In limit equilibrium a pile's moment capacity limits its force by the moment at the slip surface. Duncan, Wright & Brandon (2014, pp. 267–269: "The maximum moment in the lower part of the pile governs the required moment capacity") and Poulos (1995, p. 811) put the largest moment below the slip surface; both read in the original by an agent. A full check needs a beam on the stable soil and is left to issue #310. Until then every result of a model with a pile that has a moment capacity carries the warning `pile-bending-at-surface`. Decided by the maintainer 2026-12-28. No result changes.
+
 ### 2026-12-26: Imported geotextiles of .stix files are passive (issue #295)
 
 The .stix import read a geotextile without an application, so as active: its force in full on the driving side. The format's user manual (2024.01, §7.3.2.3 eq. 7.18, §7.4 eq. 7.23 and §10.1 eq. 10.1) adds the moment R·S·cos α to the resisting moment in the numerator of F, with S along the geotextile: a force along the element divided by F, which is cSlope's passive element. The import now sets it, and says so in its message; F of an imported model with geotextiles changes (V011a after a round trip: 1.234 before, 1.224 as in the original now). The export names an active element, which the format cannot hold. Turned down: only a note, leaving a factor of safety known to be computed another way than in the file's program. Implemented in `packages/desktop/src/features/project/stix/`.
