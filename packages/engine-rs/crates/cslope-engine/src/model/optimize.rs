@@ -12,17 +12,25 @@
 //!   slide along the ground. One vertex at a time, the others fixed.
 //! - A parabola through the three factors of safety gives each vertex its
 //!   best position, and the whole surface is then moved permanently.
-//! - Δ starts at a tenth of the shortest segment and is halved twice;
-//!   up to six rounds per step size.
+//! - Δ starts at a tenth of the shortest segment and is halved down to 2 %
+//!   of its first value; up to six rounds per step size.
 //!
 //! Once converged the polyline is refined (vertices doubled) and optimised
 //! again. The best surface of all seeds is then optimised further while a
 //! cycle still lowers its FOS by more than the analysis tolerance: refined
-//! once more, then restarted from its result with the first shift (Greco
-//! 1996 repeats the search from the last surface until it no longer
-//! improves). Surfaces stay admissible: below the ground, inside the model,
-//! concave, and with entry and exit within the search limits. A candidate
-//! without a complete-equilibrium solution gets no factor of safety.
+//! once more, then restarted from its result with the first shift. Greco
+//! (1996, pp. 519–520) likewise starts each search from the result of the
+//! one before, but with more vertices each time (4, 7, then 13). Surfaces
+//! stay admissible: below the ground, inside the model, concave
+//! (`is_admissible_polyline`), and with entry and exit within the search
+//! limits. A candidate without a complete-equilibrium solution gets no
+//! factor of safety.
+//!
+//! Implementation choices (not from the literature): the last shift, 2 % of
+//! the first (Celestino & Duncan 1981, p. 393: "typically about one half and
+//! one quarter of the initial value"); the restarts with the same number of
+//! vertices and the first shift; up to 33 vertices (Greco 1996, p. 520, sees
+//! no practical improvement beyond 13).
 //!
 //! The TypeScript generators are state machines (model/steps.rs
 //! `PlaneSteps`): `OptimisePoints` (the alternating-variable search, with
@@ -65,7 +73,7 @@ const SEEDS: usize = 3;
 const FIRST_SHIFT: f64 = 0.1;
 /// The shift is halved when a round no longer helps (Celestino & Duncan:
 /// Δ, ½Δ, ¼Δ on their 4–6 point surfaces), down to this fraction of the
-/// first shift.
+/// first shift (implementation choice).
 const LAST_SHIFT: f64 = 0.02;
 /// Rounds per step size (Celestino & Duncan: 5–6).
 const ROUNDS_PER_SHIFT: usize = 6;

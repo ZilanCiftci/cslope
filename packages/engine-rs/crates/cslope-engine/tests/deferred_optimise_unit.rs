@@ -51,10 +51,19 @@ fn is_flagged_for_bishop_after_the_non_circular_optimisation() {
         .unwrap()
         .points
         .is_some());
-    assert!(analysis_warnings(&slope, None)
-        .unwrap()
+    let warnings = analysis_warnings(&slope, None).unwrap();
+    let w: Vec<_> = warnings
         .iter()
-        .any(|w| w.code == AnalysisWarningCode::BishopNonCircular));
+        .filter(|w| w.code == AnalysisWarningCode::BishopNonCircular)
+        .collect();
+    assert_eq!(w.len(), 1);
+    assert!(w[0]
+        .message
+        .contains("comes from the non-circular optimization"));
+    assert!(w[0]
+        .message
+        .contains("depends on the moment axis and is not reliable"));
+    assert!(w[0].message.contains("Use Spencer or Morgenstern-Price"));
 }
 
 fn optimised(id: &str) -> f64 {

@@ -9,7 +9,15 @@
 //! default these are the Coulomb wedge angles 45° + φ/2 and 45° − φ/2 of
 //! the soil the segment cuts (Wright 1988, fig. 6; the block surfaces of
 //! Edris & Wright 1987), otherwise drawn from the user's ranges, as
-//! commercial block searches do. An object of one point is a fixed point,
+//! commercial block searches do. USACE EM 1110-2-1902 (2003, app. C, pp.
+//! C-8 and C-10; read in the original) calls 45° ± φ'D/2 "a simple and
+//! common assumption", with the developed angle tan φ'D = tan φ'/F, "only
+//! appropriate where the top surfaces of the active and passive wedges are
+//! horizontal" but reasonable for gently inclined slopes, and otherwise
+//! varies the inclination. The default here takes φ (divided by the partial
+//! factor, if any), not φ'D: the angle is not iterated on F. It is the φ of
+//! the soil at one point (`phi_above`), in layered soil too. See
+//! DECISIONS.md, 2026-12-28. An object of one point is a fixed point,
 //! of two a line (points uniform along it), of three or more a window
 //! (points uniform within the polygon).
 //!
@@ -344,6 +352,7 @@ impl BlockSearch {
         let last = sorted[sorted.len() - 1];
         let active = match slope.block_active_angle() {
             Some(r) => self.draw_angle(r, near.map(|g| g.active), scale),
+            // φ, not EM 1110-2-1902's developed φ'D (see the top of the file).
             None => 45.0 + Self::phi_above(slope, first[0], first[1])? / 2.0,
         };
         let passive = match slope.block_passive_angle() {

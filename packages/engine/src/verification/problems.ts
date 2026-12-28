@@ -77,6 +77,7 @@ export const PROBLEMS: RawCase[] = [
     publicNote: "Arai & Tagyo's Bishop value 1.138 is about 2 % above the other programs (1.112–1.118 with Bishop).",
     notes: [
       "Arai & Tagyo 1.138; commercial program B 1.190.",
+      "Arai & Tagyo's Fig. 13 (p. 49) labels the point where the water table leaves the slope 14 m below the crest but draws it 12 m below, to the scale of its other dimensions; the model follows the drawing.",
     ],
     fem: {"flowRule": "non-associated", "references": [{"value": 1.09, "source": "Commercial program I", "method": "finite-element strength reduction (verification manual, problem 12)", "kind": "numerical", "precision": 0.01}], "note": "The program's finite element manual gives no elastic parameters, dilation or mesh; it is run with ψ = 0 and cSlope's defaults (E = 100 MPa, ν = 0.3)."},
   },
@@ -342,7 +343,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":1.23,"publishedBy":"Commercial program A","options":{"porePressureHead":"vertical","slices":60}},
     ],
     paper: [{"value": 1.25, "source": "Borges & Cardoso (2002)"}],
-    publicNote: "Borges & Cardoso print two decimals and do not name the method; the other programs differ from them by up to 2.5 %.",
+    publicNote: "Borges & Cardoso print two decimals, from their own limit equilibrium method for circles (moment equilibrium, F = resisting / overturning moment); the other programs differ from them by up to 2.5 %.",
     notes: [
       "Borges & Cardoso 1.25; program D 1.218 on the same input. commercial program A reports Bishop only (the authors' moment method).",
       "Borges & Cardoso's limit-equilibrium values come from their own moment method (section 3, appendix A). Their 1.25 is the limit-equilibrium value on the finite-element critical circle A; the finite-element analysis itself gives 1.15 (Table 12). They model pull-out by interface friction 30.96° without adhesion (p. 408); with that instead of the 1.3 m development length cSlope gives the same FOS on all three circles.",
@@ -360,7 +361,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":1.22,"publishedBy":"Commercial program A","options":{"porePressureHead":"vertical","slices":60}},
     ],
     paper: [{"value": 1.19, "source": "Borges & Cardoso (2002)"}],
-    publicNote: "Borges & Cardoso print two decimals and do not name the method; the other programs differ from them by up to 2.5 %.",
+    publicNote: "Borges & Cardoso print two decimals, from their own limit equilibrium method for circles (moment equilibrium, F = resisting / overturning moment); the other programs differ from them by up to 2.5 %.",
     notes: [
       "Borges & Cardoso 1.19; program D 1.216.",
     ],
@@ -377,7 +378,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":0.98,"publishedBy":"Commercial program A","options":{"porePressureHead":"vertical","slices":60}},
     ],
     paper: [{"value": 0.99, "source": "Borges & Cardoso (2002)"}],
-    publicNote: "Borges & Cardoso print two decimals and do not name the method.",
+    publicNote: "Borges & Cardoso print two decimals, from their own limit equilibrium method for circles (moment equilibrium, F = resisting / overturning moment).",
     notes: [
       "Borges & Cardoso 0.99; program D 0.981.",
     ],
@@ -520,9 +521,9 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":1.791,"publishedBy":"Commercial program A","options":{"intersliceFunction":"constant","porePressureHead":"vertical","slices":60}},
       {"method":"Bishop","label":"Bishop simplified","published":1.79,"publishedBy":"Program D","options":{"porePressureHead":"vertical","slices":60}},
     ],
-    publicNote: "The paper gives its results in figures only; the comparison is with the other programs.",
+    publicNote: "The cited papers analyze other walls: Cao et al. a 6 m wall (V017a) and Grodecki a 4 m wall in other soil, with their factors of safety in tables. The comparison is with the other programs.",
     notes: [
-      "Cao et al. (2016) contain no 4 m wall and none of these soils; Grodecki (2017) supports only the equivalent-cohesion method. The geometry and materials are a commercial program's verification problem.",
+      "Cao et al. (2016) contain no 4 m wall and none of these soils; Grodecki (2017) analyzes a 4 m model wall by finite elements (p. 86; soil c 35 kPa, φ 5°, Table 1; stability factors 1.53–1.65, Table 2, p. 88) and supports the equivalent cohesion of the mesh (p. 87) and of the joints (from the joint strength per meter of wall and the gabion width, p. 85, with 20.4 kN/m, p. 87). The geometry and materials are a commercial program's verification problem.",
     ],
   },
   {
@@ -538,10 +539,10 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":1.839,"publishedBy":"Commercial program A","options":{"intersliceFunction":"constant","porePressureHead":"vertical","slices":60}},
       {"method":"Bishop","label":"Bishop simplified","published":1.83,"publishedBy":"Program D","options":{"porePressureHead":"vertical","slices":60}},
     ],
-    publicNote: "The paper gives its results in figures only; the comparison is with the other programs.",
+    publicNote: "The cited papers analyze other walls: Cao et al. a 6 m wall (V017a) and Grodecki a 4 m wall in other soil, with their factors of safety in tables. The comparison is with the other programs.",
     notes: [
       "Commercial program A's Fig. 108.2 draws a geosynthetic support on every gabion edge (base, course interfaces, step tops, the vertical joints and the faces); only the three internal course interfaces are modeled here. The reference circle passes wholly beneath the wall, so it crosses none of them (cSlope gives 1.830 with and without the supports): the missing lines matter only for a search.",
-      "Cao et al. (2016) contain no 4 m wall and none of these soils; Grodecki (2017) supports only the equivalent-cohesion method. The geometry and materials are a commercial program's verification problem.",
+      "Cao et al. (2016) contain no 4 m wall and none of these soils; Grodecki (2017) analyzes a 4 m model wall by finite elements (p. 86; soil c 35 kPa, φ 5°, Table 1; stability factors 1.53–1.65, Table 2, p. 88) and supports the equivalent cohesion of the mesh (p. 87) and of the joints (from the joint strength per meter of wall and the gabion width, p. 85, with 20.4 kN/m, p. 87). The geometry and materials are a commercial program's verification problem.",
     ],
   },
   {
@@ -555,11 +556,11 @@ export const PROBLEMS: RawCase[] = [
     checks: [
       {"method":"Bishop","label":"Bishop simplified","published":1.79,"publishedBy":"Program D","options":{"porePressureHead":"vertical","slices":60}},
     ],
-    publicNote: "The paper gives its results in figures only; the comparison is with the other programs.",
+    publicNote: "The cited papers analyze other walls: Cao et al. a 6 m wall (V017a) and Grodecki a 4 m wall in other soil, with their factors of safety in tables. The comparison is with the other programs.",
     notes: [
       "commercial program A's block search along the joints gives 1.516 at the wall face.",
       "The circle (V016a's: center (15.956, 10.016), R 5.722) passes below the wall and crosses no weak layer: with the joints set to c = 0, φ = 5° cSlope still gives 1.7905, the V016a value. commercial program A's 1.799 and 1.803 are block-search (non-circular) minima along the weak layers (its Table 109.2), not values on this circle; the description said the circle ran through the joints until 2026-10-24. Commercial program A's block search places the surface along polylines on the weak layers with projection angles of ±45° and 135-225° (manual §109.3), a search type cSlope does not have; a free search in cSlope between the same limits goes lower (circular Bishop 1.764, non-circular Spencer 1.711), so commercial program A's 1.799 (Bishop), 1.803 (Spencer), 1.804 (GLE) and 1.610 (Janbu) are not checks (until 2026-10-25 they were checked against the circle, which agreed within 0.5 % by coincidence). The check is program D's Bishop on the circle.",
-      "Cao et al. (2016) contain no 4 m wall and none of these soils; Grodecki (2017) supports only the equivalent-cohesion method. The geometry and materials are a commercial program's verification problem.",
+      "Cao et al. (2016) contain no 4 m wall and none of these soils; Grodecki (2017) analyzes a 4 m model wall by finite elements (p. 86; soil c 35 kPa, φ 5°, Table 1; stability factors 1.53–1.65, Table 2, p. 88) and supports the equivalent cohesion of the mesh (p. 87) and of the joints (from the joint strength per meter of wall and the gabion width, p. 85, with 20.4 kN/m, p. 87). The geometry and materials are a commercial program's verification problem.",
     ],
   },
   {
@@ -574,7 +575,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":1.373,"publishedBy":"Commercial program A","options":{"porePressureHead":"vertical","slices":60}},
       {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":1.386,"publishedBy":"Commercial program A","options":{"intersliceFunction":"constant","porePressureHead":"vertical","slices":60}},
     ],
-    publicNote: "The paper gives its results in figures only; the comparison is with the other programs.",
+    publicNote: "Cao et al. give 1.34–1.48 for the overall stability of their four cases (Table 2), and 1.376 and 1.289 on the circles of their Fig. 3, without naming the method. The comparison is with the other programs, on a program's version of the wall.",
     notes: [
       "commercial program A's unfiltered minima along the wall face: 1.032–1.034.",
       "Wall corrected from the source drawing (Cao et al., as reproduced in commercial program A's Figs. 107.1, 107.3 and 107.4): the six courses are 4, 3, 2.5, 2, 1.5 and 1 m wide; the model had 4, 3, 3, 2, 2 and 1 m. The circle passes below the wall, so only the weight changes: Bishop 1.3821 → 1.3823, Spencer 1.3981 → 1.3983. Program D's 1.382 was computed on the earlier wall and is no longer a check.",
@@ -592,7 +593,7 @@ export const PROBLEMS: RawCase[] = [
     checks: [
       {"method":"Bishop","label":"Bishop simplified","published":1.378,"publishedBy":"Commercial program A","options":{"porePressureHead":"vertical","slices":60}},
     ],
-    publicNote: "The paper gives its results in figures only; the comparison is with the other programs.",
+    publicNote: "Cao et al. give 1.34–1.48 for the overall stability of their four cases (Table 2), and 1.376 and 1.289 on the circles of their Fig. 3, without naming the method. The comparison is with the other programs, on a program's version of the wall.",
     notes: [
       "Wall corrected as in V017a (courses 4, 3, 2.5, 2, 1.5 and 1 m wide); the mesh layers at the course interfaces span the course above, so the second and fourth are now 2.5 m and 1.5 m long. The circle passes below the wall and misses the mesh: Bishop 1.3821 → 1.3823. Program D's 1.382 was computed on the earlier wall and is no longer a check.",
       "Cao, Peaker & Ahmad (2016, GeoVancouver 2016; the wall is in Ontario) give the face batter as 1H:9.5V (6°, text p. 2 and Fig. 2), not 9.5°, and the backfill as 1V:2H; this model is commercial program A's, whose checks it reproduces. With a 6° batter cSlope gives about 1.3 % more. Cao gives FS 1.376 and 1.289 on his own circles (Fig. 3, method not stated) and overall-stability minima 1.34–1.48 (Table 2); the 9.82 kN/m barrier load is omitted, as in his Fig. 3, and he gives no mesh strength (docs/kallor/cao-2016.md).",
@@ -1862,7 +1863,7 @@ export const PROBLEMS: RawCase[] = [
     checks: [
       {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":1.215,"publishedBy":"Commercial program A (optimized)","options":{"intersliceFunction":"constant","nonCircularOptimization":true}},
     ],
-    publicNote: "The paper gives its results in figures only; the comparison is with the other programs.",
+    publicNote: "Guo & Griffiths' factors of safety are finite element results. In the text they give about 1.35 at and above the strength ratio of about 1.5, where the mechanism changes from deep to shallow; the value for this ratio is read from their Fig. 2. The comparison with slices is with the other programs.",
     fem: {"flowRule": "non-associated", "materialParameters": {"*": {"youngsModulus": 100000.0, "poissonsRatio": 0.3, "dilationAngle": 0}}, "references": [{"value": 1.28, "source": "Guo & Griffiths (2020)", "method": "finite elements (read from fig. 2)", "kind": "numerical"}]},
   },
   {
@@ -1871,12 +1872,12 @@ export const PROBLEMS: RawCase[] = [
     reference: "Guo & Griffiths (2020), Can. Geotech. J. 57.",
     surface: "search",
     units: "SI",
-    description: "18 m embankment at 1V:2H (Su = 60 kPa) on an 18 m undrained foundation (Su = 90 kPa), γ = 20, firm base; optimized non-circular search. The deep mechanism governs.",
+    description: "18 m embankment at 1V:2H (Su = 60 kPa) on an 18 m undrained foundation (Su = 90 kPa), γ = 20, firm base; optimized non-circular search. The paper's transition point: the deep and the shallow mechanism have the same factor of safety there.",
     definition: {"coordinates":[[0,0],[0,36],[36,36],[72,18],[90,18],[90,0]],"materials":[{"name":"Embankment","model":{"kind":"undrained","unitWeight":20,"undrainedShearStrength":60,"suRefDepth":0,"suRateOfChange":0}},{"name":"Foundation","model":{"kind":"undrained","unitWeight":20,"undrainedShearStrength":90,"suRefDepth":0,"suRateOfChange":0}}],"materialBoundaries":[{"coordinates":[[-1,18],[91,18]],"materialName":""}],"regionAssignments":[{"point":[0.9,18.05],"materialName":"Embankment"},{"point":[0.9,9],"materialName":"Foundation"}]},
     checks: [
       {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":1.29,"publishedBy":"Commercial program A (optimized)","options":{"intersliceFunction":"constant","nonCircularOptimization":true}},
     ],
-    publicNote: "The paper gives its results in figures only; the comparison is with the other programs.",
+    publicNote: "Guo & Griffiths' factors of safety are finite element results: about 1.35 at this strength ratio, where the deep and the shallow mechanism have the same factor. The comparison with slices is with the other programs.",
     fem: {"flowRule": "non-associated", "materialParameters": {"*": {"youngsModulus": 100000.0, "poissonsRatio": 0.3, "dilationAngle": 0}}, "references": [{"value": 1.35, "source": "Guo & Griffiths (2020)", "method": "finite elements", "kind": "numerical"}]},
   },
   {
@@ -1890,7 +1891,7 @@ export const PROBLEMS: RawCase[] = [
     checks: [
       {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":1.315,"publishedBy":"Commercial program A (optimized)","options":{"intersliceFunction":"constant","nonCircularOptimization":true}},
     ],
-    publicNote: "The paper gives its results in figures only; the comparison is with the other programs.",
+    publicNote: "Guo & Griffiths' factors of safety are finite element results: about 1.35 above the strength ratio of about 1.5, where the mechanism is shallow; the value for this ratio is read from their Fig. 2. The comparison with slices is with the other programs.",
     fem: {"flowRule": "non-associated", "materialParameters": {"*": {"youngsModulus": 100000.0, "poissonsRatio": 0.3, "dilationAngle": 0}}, "references": [{"value": 1.36, "source": "Guo & Griffiths (2020)", "method": "finite elements (read from fig. 2)", "kind": "numerical"}]},
   },
   {
@@ -1904,7 +1905,7 @@ export const PROBLEMS: RawCase[] = [
     checks: [
       {"method":"Bishop","label":"Bishop simplified","published":2.529,"publishedBy":"Program D","options":{"porePressureHead":"vertical","slices":50}},
     ],
-    publicNote: "Hassan & Wolff give 2.753 on a fixed circle (V062a), not a search result.",
+    publicNote: "Hassan & Wolff's 2.753 is the minimum of their own search at the mean strengths (their surface A). On that circle the programs give 2.55–2.56 (V062a).",
     notes: [
       "2.551 is commercial program A's Bishop value on Hassan & Wolff's surface 7A (Table 35.2), the lowest of the published circles, not a search result; cSlope's search finds 2.530 (V062a checks the circle itself). Hassan & Wolff 2.753 on 7A (their own LEM).",
       "Commercial program A's 2.551 was a check here until the 2026-10-24 input audit; it was removed because it belongs to a fixed circle (Table 35.2, Fig. 7 surface A) on commercial program A's own model, not to a search on this one. It stays as a check on the circle in V062a.",
@@ -1957,7 +1958,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":2.551,"publishedBy":"Commercial program A"},
     ],
     paper: [{"value": 2.753, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    publicNote: "Hassan & Wolff's own factors of safety at the mean strengths (V062a and V062f–V062i) differ from the programs' by 8–74 %, while the programs agree with each other within 0.5 % on this circle.",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
     ],
@@ -1974,10 +1975,11 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":2.806,"publishedBy":"Commercial program B"},
       {"method":"Bishop","label":"Bishop simplified","published":2.82,"publishedBy":"Commercial program A"},
     ],
-    paper: [{"value": 2.352, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    paper: [{"value": 2.352, "method": "one strength parameter one standard deviation below its mean", "source": "Hassan & Wolff (1999)"}],
+    publicNote: "Hassan & Wolff's 2.352 is the minimum of a search with one strength parameter one standard deviation below its mean, not the factor of safety at the mean strengths, which the programs and cSlope compute; the two are not comparable. The programs agree with each other within 0.5 %.",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
+      "Hassan & Wolff (1999), step 1 of their algorithm (p. 302): each surface of Fig. 7 is the critical one with one parameter at its mean less m standard deviations and the others at their means (m = 1, p. 304); surface A is the one with every parameter at its mean (its β 10.356 is β_FS of Table 4). Their own figures show the difference: surface B has FS 2.352 in Fig. 7 and 2.995 in Fig. 8, with the same β of 3.987.",
     ],
   },
   {
@@ -1992,10 +1994,11 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":2.771,"publishedBy":"Commercial program B"},
       {"method":"Bishop","label":"Bishop simplified","published":2.777,"publishedBy":"Commercial program A"},
     ],
-    paper: [{"value": 2.523, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    paper: [{"value": 2.523, "method": "one strength parameter one standard deviation below its mean", "source": "Hassan & Wolff (1999)"}],
+    publicNote: "Hassan & Wolff's 2.523 is the minimum of a search with one strength parameter one standard deviation below its mean, not the factor of safety at the mean strengths, which the programs and cSlope compute; the two are not comparable. The programs agree with each other within 0.5 %.",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
+      "Hassan & Wolff (1999), step 1 of their algorithm (p. 302): each surface of Fig. 7 is the critical one with one parameter at its mean less m standard deviations and the others at their means (m = 1, p. 304); surface A is the one with every parameter at its mean (its β 10.356 is β_FS of Table 4). Their own figures show the difference: surface B has FS 2.352 in Fig. 7 and 2.995 in Fig. 8, with the same β of 3.987.",
     ],
   },
   {
@@ -2010,10 +2013,11 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":2.589,"publishedBy":"Commercial program B"},
       {"method":"Bishop","label":"Bishop simplified","published":2.583,"publishedBy":"Commercial program A"},
     ],
-    paper: [{"value": 2.457, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    paper: [{"value": 2.457, "method": "one strength parameter one standard deviation below its mean", "source": "Hassan & Wolff (1999)"}],
+    publicNote: "Hassan & Wolff's 2.457 is the minimum of a search with one strength parameter one standard deviation below its mean, not the factor of safety at the mean strengths, which the programs and cSlope compute; the two are not comparable. The programs agree with each other within 0.5 %.",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
+      "Hassan & Wolff (1999), step 1 of their algorithm (p. 302): each surface of Fig. 7 is the critical one with one parameter at its mean less m standard deviations and the others at their means (m = 1, p. 304); surface A is the one with every parameter at its mean (its β 10.356 is β_FS of Table 4). Their own figures show the difference: surface B has FS 2.352 in Fig. 7 and 2.995 in Fig. 8, with the same β of 3.987.",
     ],
   },
   {
@@ -2028,10 +2032,11 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":2.703,"publishedBy":"Commercial program B"},
       {"method":"Bishop","label":"Bishop simplified","published":2.692,"publishedBy":"Commercial program A"},
     ],
-    paper: [{"value": 2.602, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    paper: [{"value": 2.602, "method": "one strength parameter one standard deviation below its mean", "source": "Hassan & Wolff (1999)"}],
+    publicNote: "Hassan & Wolff's 2.602 is the minimum of a search with one strength parameter one standard deviation below its mean, not the factor of safety at the mean strengths, which the programs and cSlope compute; the two are not comparable. The programs agree with each other within 0.5 %.",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
+      "Hassan & Wolff (1999), step 1 of their algorithm (p. 302): each surface of Fig. 7 is the critical one with one parameter at its mean less m standard deviations and the others at their means (m = 1, p. 304); surface A is the one with every parameter at its mean (its β 10.356 is β_FS of Table 4). Their own figures show the difference: surface B has FS 2.352 in Fig. 7 and 2.995 in Fig. 8, with the same β of 3.987.",
     ],
   },
   {
@@ -2047,7 +2052,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":2.672,"publishedBy":"Commercial program A"},
     ],
     paper: [{"value": 2.995, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    publicNote: "Hassan & Wolff's own factors of safety at the mean strengths (V062a and V062f–V062i) differ from the programs' by 8–74 %, while the programs agree with each other within 0.5 % on this circle.",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
     ],
@@ -2065,7 +2070,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":3.598,"publishedBy":"Commercial program A"},
     ],
     paper: [{"value": 3.916, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    publicNote: "Hassan & Wolff's own factors of safety at the mean strengths (V062a and V062f–V062i) differ from the programs' by 8–74 %, while the programs agree with each other within 0.5 % on this circle.",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
     ],
@@ -2083,7 +2088,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":6.074,"publishedBy":"Commercial program A"},
     ],
     paper: [{"value": 10.576, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    publicNote: "Hassan & Wolff's own factors of safety at the mean strengths (V062a and V062f–V062i) differ from the programs' by 8–74 %, while the programs agree with each other within 0.5 % on this circle.",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
     ],
@@ -2100,7 +2105,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":11.583,"publishedBy":"Commercial program B"},
     ],
     paper: [{"value": 6.293, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    publicNote: "Hassan & Wolff's own factors of safety at the mean strengths (V062a and V062f–V062i) differ from the programs' by 8–74 %. The programs agree with each other within 0.5 % on the other circles but differ by 3 % on this one (11.230 and 11.583).",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
       "commercial program A's Bishop value for 8H (11.23) disagrees with commercial program B (11.583) and two other codes and is not used.",
@@ -2371,7 +2376,8 @@ export const PROBLEMS: RawCase[] = [
     publicNote: "The comparison program's 1.19 is not reproduced on the circle it prints with that value: cSlope gives 1.16 there with 50 slices, against Low's Bishop value 1.14, which is the check. The circle's center lies at crest level, so its upper end is a vertical scarp, and the factor depends on how that steep part is divided into slices; the tolerance is 1 % wider for it. Low himself calls that Bishop value misleading, an artifact of negative effective normal stresses in the stiff bank with φ = 15°: with φ = 0 in the bank both Ordinary and Bishop give 1.31, and his own hand method 1.38. Kim et al. (2002) give 1.17 with Spencer's method on a non-circular surface and limit-analysis bounds of 1.13–1.27.",
     notes: [
       "Input audit 2026-10-24: the circle was (19, 18.5, R 18), on which cSlope gives 1.197; commercial program A's Fig. 23.3 prints center (18.001, 16.000), R 15.556 (end points (4.659, 8) and (33.557, 16)) with its Bishop 1.192. On that circle cSlope gives 1.134 (1.128 / 1.138 / 1.140 with 25 / 100 / 200 slices), and an independent spreadsheet Bishop calculation 1.13-1.15 (it depends on the slicing of the vertical scarp, since the center lies at crest level). The input agrees with commercial program A otherwise: its Ordinary value 1.370 on its Ordinary circle (Fig. 23.2: (17.201, 21.770), R 21.493) is reproduced by the same spreadsheet (1.374). So commercial program A's 1.192 is not reproduced on its own circle; cSlope's 1.134 is close to Low's Bishop 1.14, which is the check; commercial program A's 1.192 is not (as on V087, a program value that its own printed input does not reproduce). The circle's center lies at crest level, so its upper end is a vertical scarp: the factor depends on the slicing there.",
-      "2026-11-11: the steep ends of a circle are no longer cut into narrower slices (the maintainer's decision, DECISIONS.md), as in other programs. On this circle cSlope then gives about 1.161 (1.142 with the end cuts); Low's Bishop is 1.14 and commercial program A prints 1.192 on the circle. The difference comes from how the vertical scarp at the upper end is sliced, where Low calls the Bishop value misleading, so the problem is marked slicingSensitive (tolerance + 1 %, tolerance.ts) rather than keeping a finer slicing of the ends for this one surface.",
+      "2026-11-11: the steep ends of a circle are no longer cut into narrower slices (the maintainer's decision, DECISIONS.md), as in other programs. On this circle cSlope then gives about 1.161 (1.142 with the end cuts); Low's Bishop is 1.14 and commercial program A prints 1.192 on the circle. The difference comes from how the vertical scarp at the upper end is sliced, so the problem is marked slicingSensitive (tolerance + 1 %, tolerance.ts) rather than keeping a finer slicing of the ends for this one surface.",
+      "Low (1989) prints no circle for the example; the circle is the program's. He calls the Bishop value 1.14 misleading because the normal force on steep slice bases with high cohesion becomes negative (pp. 221–222), not because of the division into slices.",
     ],
     fem: {"flowRule": "associated", "references": [{"value": 1.13, "upper": 1.27, "source": "Kim et al. (2002)", "method": "limit analysis, lower and upper bound", "kind": "bounds"}], "note": "Kim et al.'s finite element limit analysis uses associated flow, so the strength reduction is run with it."},
   },
@@ -2950,6 +2956,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Morgenstern-Price","label":"Morgenstern-Price (half-sine)","published":0.975,"publishedBy":"Commercial program A","options":{"tensionCrackDepth":2,"tensionCrackWater":1}},
     ],
     paper: [{"value": 0.981, "method": "Spencer", "source": "Tandjiria, Low & Teh (2002)"}],
+    publicNote: "Tandjiria, Low & Teh's 0.981 is by the generalized method of slices; the paper does not name Spencer's method, which is cSlope's nearest. It is for the paper's own geometry, checked in V086d.",
     notes: [
       "program D gives 0.968 on the reference circle, as cSlope does; Tandjiria 0.981.",
       "This is commercial program A's version (face 1V:1.67H, 2 m crack). Tandjiria et al. give a 30° face (1V:1.732H, p. 431, Fig. 4) and a water-filled crack 2c/γ = 2.06 m deep (Table 2 note); their 0.981 is checked on that input in V086d. Their soft-clay unit weight is not printed; 19.4 here and 20 in V086c are assumptions (docs/kallor/tandjiria-low-teh-2002.md).",
@@ -2968,6 +2975,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Morgenstern-Price","label":"Morgenstern-Price (half-sine)","published":1.218,"publishedBy":"Commercial program A","options":{"tensionCrackDepth":2}},
     ],
     paper: [{"value": 1.219, "method": "Spencer", "source": "Tandjiria, Low & Teh (2002)"}],
+    publicNote: "Tandjiria, Low & Teh's 1.219 is by the generalized method of slices; the paper does not name Spencer's method, which is cSlope's nearest. It is for the paper's own geometry, checked in V086e.",
     notes: [
       "program D gives 1.200 on the reference circle; Tandjiria 1.219.",
       "Commercial program A's version. Tandjiria et al. give the sand fill no tension crack (it is mentioned only for the clay fill, p. 431, and their Fig. 6a circle reaches the crest) and a 30° face; their 1.219 is checked on that input in V086e.",
@@ -2989,7 +2997,7 @@ export const PROBLEMS: RawCase[] = [
   {
     id: "V086e",
     title: "Tandjiria embankment, sand fill, the paper's geometry",
-    reference: "Tandjiria, V., Low, B.K. & Teh, C.I. (2002). Effect of reinforcement force distribution on stability of embankments. Geotextiles and Geomembranes 20, 423–443; problem 2.",
+    reference: "Tandjiria, V., Low, B.K. & Teh, C.I. (2002). Effect of reinforcement force distribution on stability of embankments. Geotextiles and Geomembranes 20, 423–443; problem 1, sand fill.",
     surface: "search",
     units: "SI",
     description: "The V086c sand-fill embankment as the paper gives it: a 30° face and no tension crack (the paper mentions one only for the clay fill), unreinforced; circular search.",
@@ -3308,7 +3316,7 @@ export const PROBLEMS: RawCase[] = [
     notes: [
       "Circle from docs/kallor/zhu-lee-2002.md (fig. 3 at 600 dpi, isotropic scale 34.7 px/m): points (−11.2, 0), (32.5, 2.4), (37.5, 9.6), (38.6, 15); the program's circle (10.911, 23.208, R 32.106) enters the crest at 41.95 m, beyond the reading error.",
       "cSlope on this circle: Bishop 1.8227, Spencer 1.8236, M-P 1.8080, Janbu corrected 1.7667 (50 slices). Sensitivity, Spencer: cx ±0.3 m → 1.8227/1.8251, cy ±0.3 m → 1.8394/1.8107, R ±0.3 m → 1.8097/1.8403.",
-      "The paper mentions no tension crack; fig. 3 draws vertical end segments for surface 4 and one shallow surface, not for surface 3. The paper's Morgenstern-Price interslice function is the half-sine (Table II note).",
+      "The paper gives this surface no tension crack (it suggests one near the upper end of its surface 1 only, p. 1586); fig. 3 draws vertical end segments for surface 4 and one shallow surface, not for surface 3. The paper's Morgenstern-Price interslice function is the half-sine (Table II note).",
     ],
   },
   {
