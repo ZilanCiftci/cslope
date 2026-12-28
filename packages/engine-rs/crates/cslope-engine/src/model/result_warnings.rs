@@ -40,6 +40,10 @@ const PILE_BENDING_MESSAGE: &str = "The bending capacity of a pile limits its fo
 
 const BISHOP_NON_CIRCULAR_MESSAGE: &str = "Bishop's simplified method is defined for circular surfaces (Bishop 1955); on a non-circular surface (also the part of a composite circle along a firm base) its factor of safety depends on the moment axis. Use Spencer or Morgenstern-Price for them.";
 
+/// The same, stronger, when the critical surface is from the optimisation,
+/// which seeks the shapes where the method's factor is lowest.
+const BISHOP_OPTIMISED_MESSAGE: &str = "Bishop's simplified method is defined for circular surfaces (Bishop 1955), and this critical surface comes from the non-circular optimization. On a non-circular surface the factor of safety depends on the moment axis and is not reliable, and the optimization can make it too low. Use Spencer or Morgenstern-Price, and compare with the factor of safety without the optimization.";
+
 /// m_α of a slice at the factor of safety F (as the solvers form it).
 fn m_alpha(s: &Slice, fos: f64) -> f64 {
     // A combined-method slice in equilibrium with its undrained strength has
@@ -606,7 +610,7 @@ pub(crate) fn show_point(x: f64, y: f64) -> String {
 ///   moment arms (Fredlund and Krahn 1977); with no interslice shear,
 ///   horizontal force equilibrium is not satisfied, so the factor depends
 ///   on the axis. Spencer (1967) and Morgenstern and Price (1965) satisfy
-///   both and do not.
+///   both and do not. A surface from the optimisation gets a stronger text.
 /// - "frictional-surface-slide": a face of the ground surface in soil with
 ///   c′ = 0, dipping in the analysed direction within the search limits,
 ///   whose infinite-slope factor tan φ′/tan β is below the critical
@@ -727,7 +731,12 @@ pub fn analysis_warnings(
         {
             warnings.push(warn(
                 AnalysisWarningCode::BishopNonCircular,
-                BISHOP_NON_CIRCULAR_MESSAGE.to_string(),
+                if crit.optimised == Some(true) {
+                    BISHOP_OPTIMISED_MESSAGE
+                } else {
+                    BISHOP_NON_CIRCULAR_MESSAGE
+                }
+                .to_string(),
             ));
         }
     }

@@ -324,6 +324,8 @@ fn bishop_depends_on_the_moment_axis_and_is_flagged() {
             .collect();
         assert_eq!(w.len(), 1);
         assert!(w[0].message.contains("depends on the moment axis"));
+        // The stronger text is for a surface from the optimisation.
+        assert!(!w[0].message.contains("optimization"));
     }
 }
 

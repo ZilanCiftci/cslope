@@ -279,6 +279,23 @@ pub fn fit_polyline_to_ground(slope: &Slope, input: &[Pt]) -> Option<Vec<Pt>> {
 /// no segment above the ground, and concave (the base inclination never
 /// increases towards the exit), within `concavity_tol_deg` (TypeScript's
 /// default: 1).
+///
+/// Sources of the concavity rule, each read in the original:
+/// - For: Malkawi, Hassan & Sarma (2001, p. 689, eq. 1), "To make the slip
+///   surface kinematically admissible, these segments are assumed to be
+///   concave upward". Baker & Leshchinsky (2001, p. 141) search among "all
+///   convex slip surfaces" (the same shape by its other name).
+/// - The principle only, no concavity: SGI Vägledning 8 (p. 60) asks for a
+///   surface that is statically and kinematically possible, "utan orimliga
+///   brottvinklar och skarpa vinklar" (without unreasonable failure angles
+///   and sharp corners).
+/// - Against: Greco (1996, p. 518), "such a shape is not always a priori
+///   justified. [...] In layered soils, the condition of concavity upward
+///   can lead to error, since, due to stratigraphic conditions, part of the
+///   slip surface could be convex"; so in his example 3 (p. 522).
+///
+/// Implementation choice (in none of these sources): the tolerance of 1°
+/// that the searches pass. See DECISIONS.md, 2026-12-28.
 pub fn is_admissible_polyline(slope: &Slope, points: &[Pt], concavity_tol_deg: f64) -> bool {
     let Some(surf) = slope.surface_line_xy() else {
         return false;
