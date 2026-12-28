@@ -1429,3 +1429,26 @@ fn the_warning_is_the_same_on_one_and_four_threads() {
         assert_eq!(w.map(|w| w.message.clone()), expected, "{threads} threads");
     }
 }
+
+#[test]
+fn a_pile_with_a_moment_capacity_says_what_the_bending_check_leaves_out() {
+    let def = |pile: Value| {
+        json!({
+            "coordinates": [[0, 0], [0, 15], [15, 15], [30, 5], [50, 5], [50, 0]],
+            "materials": [{ "name": "soil", "model": { "kind": "mohr-coulomb", "unitWeight": 19, "cohesion": 8, "frictionAngle": 25 } }],
+            "piles": [pile],
+            "analysisLimits": { "entryLeftX": 2, "entryRightX": 14, "exitLeftX": 30, "exitRightX": 45 },
+        })
+    };
+    let pile = json!({ "x1": 22, "y1": 10.3, "x2": 22, "y2": 0.5, "diameter": 0.6, "spacing": 2, "force": 100 });
+    let mut with = pile.clone();
+    with["momentCapacity"] = json!(500);
+    let run = |d: Value| {
+        let d: SlopeDefinition = serde_json::from_value(d).unwrap();
+        let mut s = build_slope(&to_canonical_slope_definition(&d, None).unwrap()).unwrap();
+        analyse_slope(&mut s, &mut RunCtx::default()).unwrap();
+        codes(&s)
+    };
+    assert!(run(def(with)).contains(&AnalysisWarningCode::PileBendingAtSurface));
+    assert!(!run(def(pile)).contains(&AnalysisWarningCode::PileBendingAtSurface));
+}

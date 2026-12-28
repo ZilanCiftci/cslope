@@ -708,6 +708,8 @@ pub enum AnalysisWarningCode {
     LocalSurface,
     OutlineCrossesItself,
     LowerBishopFactor,
+    /// A pile's bending capacity is checked at the slip surface only.
+    PileBendingAtSurface,
     /// Not in TypeScript: an option the engine held to its range.
     OptionClamped,
     /// Not in TypeScript: a value that is hardly meant (model/input_limits.rs).

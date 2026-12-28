@@ -419,6 +419,7 @@ export type AnalysisWarningCode =
   | "local-surface"
   | "outline-crosses-itself"
   | "lower-bishop-factor"
+  | "pile-bending-at-surface"
   | "option-clamped"
   | "unusual-input";
 

@@ -66,6 +66,11 @@
           "type": "string"
         },
         {
+          "const": "pile-bending-at-surface",
+          "description": "A pile's bending capacity is checked at the slip surface only.",
+          "type": "string"
+        },
+        {
           "const": "option-clamped",
           "description": "Not in TypeScript: an option the engine held to its range.",
           "type": "string"
