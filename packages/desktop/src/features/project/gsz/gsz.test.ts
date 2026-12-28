@@ -575,7 +575,8 @@ describe(".gsz import", () => {
     expect(n.notes.join(" ")).not.toMatch(/Distributed/);
     // a geosynthetic with the pullout from the overburden; along the slip surface
     const g = imp("<Type>Geosynthetic</Type><CalculatedPulloutResistance>true</CalculatedPulloutResistance><InterfaceShearAngle>21</InterfaceShearAngle><SurfaceAreaFactor>1</SurfaceAreaFactor><Tensile>120</Tensile><PlateCapacity>120</PlateCapacity><ForceOrientation>1</ForceOrientation>");
-    expect(g.definition.reinforcements![0]).toMatchObject({ tensileCapacity: 120, end1Capacity: 120, direction: "tangent", pullout: { kind: "interface", adhesion: 0, frictionAngle: 21, coverage: 0.5 } });
+    expect(g.definition.reinforcements![0]).toMatchObject({ tensileCapacity: 120, end1Capacity: 120, direction: "tangent", pullout: { kind: "interface", adhesion: 0, frictionAngle: 21, coverage: 0.5, scaleFactor: 1, minEmbedment: 0 } });
+    expect(g.notes.join(" ")).toMatch(/scale factor α = 1 and no minimum embedment/);
     expect(g.definition.reinforcements![0]).not.toHaveProperty("spacing");
     // a pile: its shear force along the slip surface; an anchor with shear adds one
     const p = imp("<Type>Pile</Type><Shear>50</Shear>");

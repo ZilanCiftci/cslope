@@ -1979,6 +1979,7 @@ impl Slope {
                     adhesion,
                     friction_angle,
                     coverage,
+                    ..
                 }) if !(adhesion.is_finite()
                     && *adhesion >= 0.0
                     && friction_angle.is_finite()
@@ -1988,6 +1989,17 @@ impl Slope {
                 {
                     return Err(EngineError::new(
                         "Reinforcement adhesion must be ≥ 0, interface friction angle 0–90° and coverage > 0.",
+                    ));
+                }
+                Some(ReinforcementPullout::Interface {
+                    scale_factor,
+                    min_embedment,
+                    ..
+                }) if matches!(scale_factor, Some(a) if !(*a > 0.0 && *a <= 1.0))
+                    || bad(*min_embedment) =>
+                {
+                    return Err(EngineError::new(
+                        "Reinforcement scale factor α must be above 0 and at most 1, and the minimum embedment length ≥ 0.",
                     ));
                 }
                 _ => {}

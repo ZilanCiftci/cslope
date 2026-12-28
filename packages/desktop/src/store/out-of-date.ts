@@ -2,8 +2,10 @@
  * Results that are out of date: a result read from a project file whose
  * `inputHash` (models/<id>/result.json, docs/file-format.md section 5) is
  * not the hash of its model's input as opened (the file was edited after
- * the run, by hand or by another program), and a 3D result from before F3D
- * was limited to 1.25 × F2D that a new run would limit. Such a result stays viewable;
+ * the run, by hand or by another program), a 3D result from before F3D
+ * was limited to 1.25 × F2D that a new run would limit, and the result of a
+ * model with interface friction (geosynthetics) from before its scale factor α
+ * and minimum embedment. Such a result stays viewable;
  * the Models panel marks it, and the result summary, the PDF and the slice
  * data say so. Kept by the result object itself (it is not part of the
  * model and is never saved): a new run gives a new result, an edit of the

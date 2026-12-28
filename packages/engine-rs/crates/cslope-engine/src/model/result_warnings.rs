@@ -9,6 +9,7 @@ use crate::js;
 use crate::math::polygon::outline_crossing;
 use crate::model::drawdown::drawdown_notes;
 use crate::model::input_limits::{clamped_options, option_notes};
+use crate::model::reinforcement::short_embedments;
 use crate::model::search::plane_key;
 use crate::model::slope::{AnalysisOptionsPatch, SearchPlane, Slope};
 use crate::model::solvers::{
@@ -271,6 +272,24 @@ fn combined_in_tension_message(n: usize) -> String {
     format!(
         "{} the undrained strength of a combined material because the drained strength is negative (tension at the base). The guidance takes the lower of the drained and undrained strength for every part of the slip surface (SGI Vägledning 8; TK Geo 11) and does not treat a negative drained strength. Check the pore pressure at these slices, and consider a tension crack if they are near the crest.",
         slices_text(n, ["takes", "take"])
+    )
+}
+
+/// Text of "reinforcement-short-embedment", for the elements at these indices.
+fn short_embedment_message(elements: &[usize]) -> String {
+    let numbers: Vec<String> = elements.iter().map(|k| (k + 1).to_string()).collect();
+    let (names, reach, carry, them) = match numbers.as_slice() {
+        [one] => (one.clone(), "reaches", "carries", "it"),
+        [rest @ .., last] => (
+            format!("{} and {last}", rest.join(", ")),
+            "reach",
+            "carry",
+            "them",
+        ),
+        [] => return String::new(),
+    };
+    format!(
+        "Reinforcement {names} {reach} less than the minimum embedment length behind the critical surface and {carry} no force there (FHWA-NHI-10-025, 2009, p. 9-14: only reinforcement that extends 1 m beyond the surface counts). Make {them} longer, or change the minimum embedment."
     )
 }
 
@@ -671,6 +690,10 @@ pub(crate) fn show_point(x: f64, y: f64) -> String {
 ///   (combined_slices_in_tension). The guidance takes the lower of the two
 ///   for every part of the slip surface (SGI Vägledning 8, p. 49; TK Geo 11,
 ///   section 2.2.2) and does not say what a negative drained strength is.
+/// - "reinforcement-short-embedment": elements with interface pullout that
+///   carry nothing on the critical surface because they reach less than
+///   their minimum embedment length behind it (reinforcement.rs,
+///   short_embedments; FHWA-NHI-10-025, 2009, p. 9-14).
 ///
 /// Only the critical surface is checked (all surfaces when none solved, and
 /// those left out for "lower-bishop-factor").
@@ -842,6 +865,13 @@ pub fn analysis_warnings(
                 combined_in_tension_message(in_tension),
             )
         });
+    }
+    let short = short_embedments(slope, crit_slices);
+    if !short.is_empty() {
+        warnings.push(warn(
+            AnalysisWarningCode::ReinforcementShortEmbedment,
+            short_embedment_message(&short),
+        ));
     }
 
     // (solved on a copy: see the documentation above)

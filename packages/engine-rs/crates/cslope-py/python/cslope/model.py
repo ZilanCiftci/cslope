@@ -604,6 +604,8 @@ _REINFORCEMENT_FIELDS = {
     "prestress": "prestress",
     "adhesion": "adhesion",
     "interface_friction": "interfaceFriction",
+    "scale_factor": "scaleFactor",
+    "min_embedment": "minEmbedment",
     "development_length1": "developmentLength1",
     "development_length2": "developmentLength2",
     "end1_capacity": "end1Capacity",
@@ -635,6 +637,13 @@ def _pos(what: str) -> Callable[[Any], float]:
     return lambda v: _positive(v, what)
 
 
+def _scale_factor(v: Any) -> float:
+    a = _positive(v, "scale_factor")
+    if a > 1:
+        raise ValueError("scale_factor must be at most 1, not {!r}".format(v))
+    return a
+
+
 def _text(v: Any) -> str:
     if not isinstance(v, str):
         raise TypeError("A label is text, not {!r}".format(v))
@@ -648,6 +657,10 @@ class Reinforcement(_Item):
     (``tensile_capacity`` kN, ``spacing`` m, ``pullout`` "none", "bond",
     "interface" or "development", ``bond_strength`` kN/m, ``bonded_length``
     m, ``prestress`` kN, ``adhesion`` kPa, ``interface_friction`` °,
+    ``scale_factor`` (α on the interface friction: 0.8, the default, for a
+    geogrid, 0.6 for a geotextile, 1 for none), ``min_embedment`` m (an
+    element with interface pullout that reaches less behind the slip surface
+    carries nothing there; default 1, 0 for no minimum),
     ``development_length1`` and ``2`` m, ``end1_capacity`` and
     ``end2_capacity`` kN, ``direction`` "axial", "tangent" or "bisector",
     ``application`` "active" or "passive", ``label``)."""
@@ -670,6 +683,8 @@ class Reinforcement(_Item):
     prestress = _field("prestress", "prestress", _nn("prestress"), optional=True)
     adhesion = _field("adhesion", "adhesion", _nn("adhesion"))
     interface_friction = _field("interfaceFriction", "interface friction", _nn("interface_friction"))
+    scale_factor = _field("scaleFactor", "scale factor", _scale_factor)
+    min_embedment = _field("minEmbedment", "minimum embedment", _nn("min_embedment"))
     development_length1 = _field("developmentLength1", "development length 1", _nn("development_length1"), optional=True)
     development_length2 = _field("developmentLength2", "development length 2", _nn("development_length2"), optional=True)
     end1_capacity = _field("end1Capacity", "end 1 capacity", _nn("end1_capacity"))

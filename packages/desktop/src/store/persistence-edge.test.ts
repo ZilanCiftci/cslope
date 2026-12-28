@@ -335,6 +335,13 @@ describe("parseProjectFile: models", () => {
     expect(isResultOutOfDate(oldResult(1.03))).toBe(false);
     expect(isResultOutOfDate(oldResult(1.2))).toBe(true);
     expect(isResultOutOfDate(parseOne({ runState: "done", result: { ...result, sgi3d: { ...sgi3d, factorOfSafety: 1.2 } } }).result)).toBe(false);
+    // so is the result of a model with interface friction from before its scale factor and minimum embedment
+    const element = (more: object) => ({ id: "g", type: "geosynthetic", x1: 8, y1: 2, x2: 2, y2: 2, pullout: "interface", interfaceFriction: 20, ...more });
+    const withElement = (more: object) => parseOne({ runState: "done", result, reinforcements: [element(more)] });
+    expect(isResultOutOfDate(withElement({}).result)).toBe(true);
+    expect(withElement({}).reinforcements?.[0]).toMatchObject({ scaleFactor: 0.8, minEmbedment: 1 });
+    expect(isResultOutOfDate(withElement({ scaleFactor: 0.8, minEmbedment: 1 }).result)).toBe(false);
+    expect(isResultOutOfDate(withElement({ pullout: "none" }).result)).toBe(false);
     expect(parseOne({ runState: "error", errorMessage: "x" })).toMatchObject({
       runState: "error",
       progress: 0,

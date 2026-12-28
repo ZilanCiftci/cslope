@@ -86,6 +86,11 @@
           "type": "string"
         },
         {
+          "const": "reinforcement-short-embedment",
+          "description": "Reinforcement with less than its minimum embedment behind the critical surface.",
+          "type": "string"
+        },
+        {
           "const": "option-clamped",
           "description": "Not in TypeScript: an option the engine held to its range.",
           "type": "string"

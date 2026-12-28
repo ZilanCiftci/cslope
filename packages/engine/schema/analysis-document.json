@@ -2614,7 +2614,7 @@
       ]
     },
     "ReinforcementPullout": {
-      "description": "Pullout resistance along the element (per element, per metre of its\nlength):\n- \"bond\": a constant bond strength, over the whole element or only over\n  the bonded length at end 2 (grouted tiebacks);\n- \"interface\": r = 2·(a + σ′v·tan δ)·Rc per metre of slope, soil\n  bearing on both faces of a sheet, with σ′v the effective vertical\n  stress at the element (the weight of the soil column above it less the\n  pore pressure) and Rc the coverage ratio (1 for a continuous sheet,\n  strip width / spacing for strips; FHWA's F*·α·σ′v·C·Rc). Rc only sets\n  the width of soil contact: the tensile and end capacities are per\n  element (per strip), so they are not multiplied by it. A\n  geosynthetic \"coverage\" A (as commercial programs define it) scales all strengths given per metre of\n  material width (T·A, (C + 2·L·τ)·A); there enter the tensile and end\n  capacities × A with spacing 1 (per metre of slope), and coverage A;\n- \"development\": the tensile capacity develops linearly over the given\n  length from each end (0: that end is fully anchored).",
+      "description": "Pullout resistance along the element (per element, per metre of its\nlength):\n- \"bond\": a constant bond strength, over the whole element or only over\n  the bonded length at end 2 (grouted tiebacks);\n- \"interface\": r = 2·(a + α·σ′v·tan δ)·Rc per metre of slope, soil\n  bearing on both faces of a sheet, with σ′v the effective vertical\n  stress at the element (the weight of the soil column above it less the\n  pore pressure), α the scale effect correction factor and Rc the\n  coverage ratio (1 for a continuous sheet, strip width / spacing for\n  strips): FHWA's F*·α·σ′v·C·Rc (FHWA-NHI-10-024, 2009, eqs. 3-2 and\n  4-35) with C = 2 and F* = tan δ; the adhesion is not in it. An element\n  that reaches less than `minEmbedment` behind the slip surface carries\n  nothing there (FHWA-NHI-10-025, 2009, p. 9-14). Rc only sets\n  the width of soil contact: the tensile and end capacities are per\n  element (per strip), so they are not multiplied by it. A\n  geosynthetic \"coverage\" A (as commercial programs define it) scales all strengths given per metre of\n  material width (T·A, (C + 2·L·τ)·A); there enter the tensile and end\n  capacities × A with spacing 1 (per metre of slope), and coverage A;\n- \"development\": the tensile capacity develops linearly over the given\n  length from each end (0: that end is fully anchored).",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -2662,6 +2662,22 @@
             "kind": {
               "const": "interface",
               "type": "string"
+            },
+            "minEmbedment": {
+              "description": "Minimum embedment length behind the slip surface (m): a shorter\nelement carries nothing on that surface. Default 1; 0: no minimum.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "scaleFactor": {
+              "description": "Scale effect correction factor α on the friction term, above 0 and\nat most 1. Default 0.8 (geogrids; 0.6 for geotextiles, 1 for steel).",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
             }
           },
           "required": [

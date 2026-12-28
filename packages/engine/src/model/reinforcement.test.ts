@@ -152,10 +152,13 @@ describe("Capacity envelope", () => {
     expect(envelopeAt(env, 8)).toBeCloseTo(40, 9);
   });
 
-  it("interface friction from the overburden: r = 2σ′v tan δ", () => {
+  it("interface friction from the overburden: r = 2α σ′v tan δ", () => {
     // 5 m of soil above the line: σ′v = 100 kPa, r = 2·100·tan 20°.
-    const env = buildEnvelope(slope, { ...line, tensileCapacity: 1e6, pullout: { kind: "interface", adhesion: 0, frictionAngle: 20 } });
+    const env = buildEnvelope(slope, { ...line, tensileCapacity: 1e6, pullout: { kind: "interface", adhesion: 0, frictionAngle: 20, scaleFactor: 1 } });
     expect(pulloutBeyond(env, 6)).toBeCloseTo(2 * 100 * Math.tan((20 * Math.PI) / 180) * 4, 6);
+    // without the scale factor α it is 0.8 (geogrids, FHWA-NHI-10-024 p. 3-16)
+    const byDefault = buildEnvelope(slope, { ...line, tensileCapacity: 1e6, pullout: { kind: "interface", adhesion: 0, frictionAngle: 20 } });
+    expect(pulloutBeyond(byDefault, 6)).toBeCloseTo(0.8 * pulloutBeyond(env, 6), 6);
   });
 
   it("no interface outside the soil", () => {
@@ -200,6 +203,8 @@ describe("Capacity envelope", () => {
     expect(() => slope.setReinforcements([{ ...line, spacing: 0 }])).toThrow();
     expect(() => slope.setReinforcements([{ ...line, pullout: { kind: "bond", strength: -2 } }])).toThrow();
     expect(() => slope.setReinforcements([{ ...line, pullout: { kind: "interface", adhesion: 0, frictionAngle: 95 } }])).toThrow();
+    expect(() => slope.setReinforcements([{ ...line, pullout: { kind: "interface", adhesion: 0, frictionAngle: 20, scaleFactor: 1.2 } }])).toThrow(/scale factor/);
+    expect(() => slope.setReinforcements([{ ...line, pullout: { kind: "interface", adhesion: 0, frictionAngle: 20, minEmbedment: -1 } }])).toThrow(/minimum embedment/);
   });
 });
 

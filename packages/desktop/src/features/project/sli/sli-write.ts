@@ -22,6 +22,7 @@ import { MATERIAL_MODEL_LABELS, WATER_UNIT_WEIGHT, hoekBrownOf, toCanonicalSlope
 import { buildSlopeDTOFromModel } from "../../../store/helpers";
 import type { ModelEntry } from "../../../store/types";
 import { computeRegions } from "../../../utils/regions";
+import { DEFAULT_MIN_EMBEDMENT, DEFAULT_SCALE_FACTOR } from "../../../utils/reinforcement";
 import { sharedRings } from "../../../utils/region-rings";
 import { writeZip } from "../../../utils/zip";
 import { surfaceYAtX } from "../../view/surface";
@@ -391,8 +392,13 @@ export function modelToSli(model: ModelEntry): { text: string; notes: string[] }
       // a geosynthetic, per metre of slope with its coverage
       const a = r.pullout.coverage ?? 1, sp = r.spacing ?? 1;
       if (sp !== 1) notes.push(`Reinforcement ${i + 1}: a geosynthetic is written per meter of slope (its strengths divided by the spacing ${sp} m); its pullout is not divided.`);
+      // the format has neither the scale factor α nor a minimum embedment: α goes on tan δ
+      const alpha = r.pullout.scaleFactor ?? DEFAULT_SCALE_FACTOR;
+      const friction = alpha === 1 ? r.pullout.frictionAngle : (Math.atan(alpha * Math.tan((r.pullout.frictionAngle * Math.PI) / 180)) * 180) / Math.PI;
+      if (alpha !== 1) notes.push(`Reinforcement ${i + 1}: the scale factor α = ${n(alpha)} is written as a lower interface friction angle (α·tan δ).`);
+      if ((r.pullout.minEmbedment ?? DEFAULT_MIN_EMBEDMENT) > 0) notes.push(`Reinforcement ${i + 1}: its minimum embedment is not written; the receiving program also counts it on surfaces that it hardly passes.`);
       const conn = (r.end1Capacity ?? 0) > 0 ? ` anch: 2 conn_strength: ${n(r.end1Capacity! / sp / a)}` : " anch: 0";
-      anchorTypes.push(`  anchor${k} = type: 4 fa: ${fa} ts: ${n(r.tensileCapacity / sp / a)}${conn} po_type: 1 po_adh: ${n(r.pullout.adhesion)} po_fric: ${n(r.pullout.frictionAngle)} cov_perc: ${n(100 * a)}`);
+      anchorTypes.push(`  anchor${k} = type: 4 fa: ${fa} ts: ${n(r.tensileCapacity / sp / a)}${conn} po_type: 1 po_adh: ${n(r.pullout.adhesion)} po_fric: ${n(friction)} cov_perc: ${n(100 * a)}`);
     }
     else if (r.pullout.kind === "bond") {
       const len = Math.hypot(r.x2 - r.x1, r.y2 - r.y1) || 1;

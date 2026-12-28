@@ -716,6 +716,8 @@ pub enum AnalysisWarningCode {
     DrawdownNoEnvelope,
     /// A combined material takes Su where its drained strength is negative.
     CombinedUndrainedInTension,
+    /// Reinforcement with less than its minimum embedment behind the critical surface.
+    ReinforcementShortEmbedment,
     /// Not in TypeScript: an option the engine held to its range.
     OptionClamped,
     /// Not in TypeScript: a value that is hardly meant (model/input_limits.rs).

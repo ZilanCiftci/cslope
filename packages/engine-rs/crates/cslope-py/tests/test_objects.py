@@ -267,6 +267,16 @@ def test_reinforcement_and_piles_take_the_apps_presets():
     assert (nail.tensile_capacity, nail.spacing, nail.pullout, nail.application) == (100, 1.5, "bond", "passive")
     tie = m.add_reinforcement((20, 12), (10, 8), kind="tieback", tensile_capacity=250)
     assert tie.tensile_capacity == 250 and tie.bonded_length == 5
+    sheet = m.add_reinforcement((20, 12), (10, 12), kind="geosynthetic")
+    assert (sheet.pullout, sheet.scale_factor, sheet.min_embedment) == ("interface", 0.8, 1)
+    sheet.scale_factor, sheet.min_embedment = 0.6, 0
+    pullout = m.definition["definition"]["reinforcements"][-1]["pullout"]
+    assert (pullout["scaleFactor"], pullout["minEmbedment"]) == (0.6, 0)
+    for bad in (0, 1.1, -0.5):
+        with pytest.raises(ValueError, match="scale_factor must be"):
+            sheet.scale_factor = bad
+    with pytest.raises(ValueError, match="min_embedment"):
+        sheet.min_embedment = -1
     with pytest.raises(TypeError, match="Unknown reinf field"):
         m.add_reinforcement((20, 12), (10, 8), capacity=3)
     pile = m.add_pile((30, 7.5), (30, 0), mode="force", force=50)
@@ -497,6 +507,7 @@ def every_field() -> Model:
     m.add_line_load(x=12, p=30, angle=10, y=15)
     m.add_reinforcement((20, 12), (10, 8), kind="tieback", prestress=50)
     m.add_reinforcement((22, 11), (14, 9), kind="anchor", pullout="development", development_length1=1, development_length2=2)
+    m.add_reinforcement((24, 10), (14, 10), kind="geosynthetic", scale_factor=0.6, min_embedment=0.5)
     m.add_pile((30, 7.5), (30, 0), mode="force", force=50, shear_capacity=10, moment_capacity=5,
                bending_stiffness=1e4, direction="angle", location="slip-surface")
     m.add_pile((40, 5), (40, 0), kind="sheet-pile")

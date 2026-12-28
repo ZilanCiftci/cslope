@@ -114,7 +114,7 @@ class AnalysisWarning(TypedDict):
     count: NotRequired[Optional[int]]
     message: str
 
-AnalysisWarningCode = Literal["dangling-boundary", "negative-effective-normal", "low-m-alpha", "bishop-non-circular", "frictional-surface-slide", "shallow-cohesionless-surface", "steep-entry-no-equilibrium", "steep-entry-tension", "search-edge", "model-edge", "local-surface", "outline-crosses-itself", "lower-bishop-factor", "pile-bending-at-surface", "drawdown-shansep-not-checked", "drawdown-no-envelope", "combined-undrained-in-tension", "option-clamped", "unusual-input"]
+AnalysisWarningCode = Literal["dangling-boundary", "negative-effective-normal", "low-m-alpha", "bishop-non-circular", "frictional-surface-slide", "shallow-cohesionless-surface", "steep-entry-no-equilibrium", "steep-entry-tension", "search-edge", "model-edge", "local-surface", "outline-crosses-itself", "lower-bishop-factor", "pile-bending-at-surface", "drawdown-shansep-not-checked", "drawdown-no-envelope", "combined-undrained-in-tension", "reinforcement-short-embedment", "option-clamped", "unusual-input"]
 
 AngleRange = Optional[Tuple[float, float]]
 
@@ -507,6 +507,8 @@ class ReinforcementPullout2(TypedDict):
     coverage: NotRequired[Optional[float]]
     frictionAngle: float
     kind: Literal["interface"]
+    minEmbedment: NotRequired[Optional[float]]
+    scaleFactor: NotRequired[Optional[float]]
 
 class ReinforcementPullout3(TypedDict):
     kind: Literal["development"]

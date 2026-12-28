@@ -17,6 +17,10 @@
 //! element carries no force at a crossing where the movement pushes it, and
 //! what it carries at the other crossings is then limited by the pullout
 //! between them (`limit_between_crossings`).
+//!
+//! An element with interface pullout that reaches less than its minimum
+//! embedment length into the stable ground behind the slip surface carries
+//! nothing there (`short_of_embedment`).
 
 use crate::error::{EngineError, Result};
 use crate::js;
@@ -31,7 +35,8 @@ use crate::types::material::MaterialId;
 use crate::types::material_models::MaterialModel;
 use crate::types::reinforcement::{
     Pile, PileForceDirection, PileForceLocation, Reinforcement, ReinforcementApplication,
-    ReinforcementDirection, ReinforcementForce, ReinforcementPullout,
+    ReinforcementDirection, ReinforcementForce, ReinforcementPullout, DEFAULT_MIN_EMBEDMENT,
+    DEFAULT_SCALE_FACTOR,
 };
 use crate::types::strength::{
     design_strength, needs_layer_top, resolve_strength, resolve_unit_weight, StrengthContext,
@@ -251,6 +256,21 @@ fn ground_crossings(slope: &Slope, r: &Reinforcement, length: f64) -> Vec<f64> {
     out
 }
 
+/// Interface resistance per metre of a sheet with soil on both faces and full
+/// coverage: 2·(a + α·σ′v·tan δ).
+///
+/// The friction term is the normalized pullout resistance Pr = F*·α·σ′v·Le·C
+/// (FHWA-NHI-10-024, Berg et al. 2009, eq. 3-2, p. 3-16) with C = 2 for sheets
+/// and F* = tan δ (Table 3-6, p. 3-17: tan ρ from tests; without them
+/// F* = 2/3·tan φ, eq. 3-8, p. 3-21). α, the scale effect correction factor,
+/// accounts for "a non linear stress reduction over the embedded length of
+/// highly extensible reinforcements". The manual's equation has no adhesion,
+/// and says nothing of α on one: here α is on the friction term only and the
+/// adhesion is as entered.
+fn interface_resistance(adhesion: f64, sigma_v: f64, tan_delta: f64, scale_factor: f64) -> f64 {
+    2.0 * (adhesion + scale_factor * (sigma_v * tan_delta))
+}
+
 /// Capacity envelope of an element in the slope (per element).
 pub fn build_envelope(slope: &Slope, r: &Reinforcement) -> ReinforcementEnvelope {
     let length = js::math::hypot(&[r.x2 - r.x1, r.y2 - r.y1]);
@@ -311,8 +331,11 @@ pub fn build_envelope(slope: &Slope, r: &Reinforcement) -> ReinforcementEnvelope
             adhesion,
             friction_angle,
             coverage,
+            scale_factor,
+            min_embedment: _,
         } => {
-            // Interface friction: r = 2(a + σ′v tan δ), integrated along the element.
+            // Interface friction, integrated along the element.
+            let alpha = scale_factor.unwrap_or(DEFAULT_SCALE_FACTOR);
             let n = js::math::min(200.0, js::math::max(20.0, (length / 0.1).ceil())) as usize;
             let nf = n as f64;
             let mut s = vec![0.0; n + 1];
@@ -328,8 +351,8 @@ pub fn build_envelope(slope: &Slope, r: &Reinforcement) -> ReinforcementEnvelope
                 // No interface outside the soil.
                 let in_soil = surf.is_some_and(|surf| y < get_y_at_x(&surf.x, &surf.y, x));
                 let rate = if in_soil {
-                    2.0 * (adhesion + effective_vertical_stress(slope, x, y) * tan_delta)
-                        * per_element
+                    let sigma_v = effective_vertical_stress(slope, x, y);
+                    interface_resistance(adhesion, sigma_v, tan_delta, alpha) * per_element
                 } else {
                     0.0
                 };
@@ -519,6 +542,125 @@ fn crossings(slices: &[Slice], x1: f64, y1: f64, x2: f64, y2: f64) -> Vec<Crossi
     out
 }
 
+/// Unit vector along an element (direction (ax, ay) from end 1 to end 2)
+/// into the stable ground at a crossing: +a points into the sliding mass when
+/// it lies above (to the left of) the base direction.
+fn into_stable_ground(c: &Crossing, ax: f64, ay: f64) -> (f64, f64) {
+    if c.tx * ay - c.ty * ax > 0.0 {
+        (-ax, -ay)
+    } else {
+        (ax, ay)
+    }
+}
+
+/// Whether the movement pushes a passive element at a crossing, where it then
+/// carries nothing (the rule and its sources are in `apply_reinforcement`).
+fn is_pushed(c: &Crossing, ax: f64, ay: f64, passive: bool, near_normal: f64) -> bool {
+    let (dx, dy) = into_stable_ground(c, ax, ay);
+    passive && dx * c.tx + dy * c.ty >= near_normal
+}
+
+/// Rounding of the minimum embedment length (m): an element drawn to reach
+/// exactly the minimum counts.
+const EMBEDMENT_ROUNDING: f64 = 1e-6;
+
+/// Whether an element with interface pullout reaches less than its minimum
+/// embedment length into the stable ground at a crossing (`c` of `found`, all
+/// its crossings with the slip surface), so that it does not count there:
+/// "Only count reinforcement that extends 3 ft (1 m) beyond the surface to
+/// account for pullout resistance" (FHWA-NHI-10-025, Berg et al. 2009,
+/// p. 9-14; Le ≥ 1 m also in eq. 4-36 of FHWA-NHI-10-024, p. 4-51, and on
+/// p. 9-5). Le is "the embedment or adherence length in the resisting zone
+/// behind the failure surface" (FHWA-NHI-10-024, p. 3-16): measured along the
+/// element from the crossing to its end in the stable ground, or to where it
+/// enters the sliding mass again, without parts in the air. The manual sets no
+/// minimum for the side in the sliding mass, nor here. The rule is the same
+/// for every trial surface.
+fn short_of_embedment(
+    slope: &Slope,
+    r: &Reinforcement,
+    env: &ReinforcementEnvelope,
+    found: &[Crossing],
+    c: &Crossing,
+) -> bool {
+    let Some(ReinforcementPullout::Interface { min_embedment, .. }) = &r.pullout else {
+        return false;
+    };
+    let min = min_embedment.unwrap_or(DEFAULT_MIN_EMBEDMENT) - EMBEDMENT_ROUNDING;
+    if !(min > 0.0) {
+        return false;
+    }
+    let length = env.length;
+    let (ax, ay) = ((r.x2 - r.x1) / length, (r.y2 - r.y1) / length);
+    let (dx, dy) = into_stable_ground(c, ax, ay);
+    // The part in the stable ground, as distances from end 1.
+    let s = c.t * length;
+    let (from, to) = if dx * ax + dy * ay > 0.0 {
+        let next = found
+            .iter()
+            .filter(|o| o.t > c.t)
+            .fold(1.0, |t, o| js::math::min(t, o.t));
+        (s, next * length)
+    } else {
+        let next = found
+            .iter()
+            .filter(|o| o.t < c.t)
+            .fold(0.0, |t, o| js::math::max(t, o.t));
+        (next * length, s)
+    };
+    if to - from < min {
+        return true;
+    }
+    let mut breaks = vec![from, to];
+    breaks.extend(
+        ground_crossings(slope, r, length)
+            .into_iter()
+            .filter(|&u| u > from && u < to),
+    );
+    js::array::sort_by_number(&mut breaks, |&u| u);
+    let embedded: f64 = breaks
+        .windows(2)
+        .filter(|w| {
+            let mid = (w[0] + w[1]) / 2.0;
+            in_soil(slope, r.x1 + mid * ax, r.y1 + mid * ay)
+        })
+        .map(|w| w[1] - w[0])
+        .sum();
+    embedded < min
+}
+
+/// The elements (indices) that carry no force where the slip surface of these
+/// slices crosses them because they reach less than their minimum embedment
+/// length behind it (`short_of_embedment`), and would carry one without the
+/// minimum.
+pub fn short_embedments(slope: &Slope, slices: &[Slice]) -> Vec<usize> {
+    let elements = slope.reinforcements();
+    if elements.is_empty() {
+        return Vec::new();
+    }
+    let near_normal = near_normal();
+    let carries_nothing = |(r, env): (&Reinforcement, &ReinforcementEnvelope)| {
+        if !(env.length > 0.0) {
+            return false;
+        }
+        let (ax, ay) = ((r.x2 - r.x1) / env.length, (r.y2 - r.y1) / env.length);
+        let passive = is_passive(r.application.as_ref());
+        let found = crossings(slices, r.x1, r.y1, r.x2, r.y2);
+        found.iter().any(|c| {
+            !is_pushed(c, ax, ay, passive, near_normal)
+                && envelope_at(env, c.t * env.length) > 0.0
+                && short_of_embedment(slope, r, env, &found, c)
+        })
+    };
+    elements
+        .iter()
+        .zip(slope.reinforcement_envelopes())
+        .enumerate()
+        .filter(|&(_, element)| carries_nothing(element))
+        .map(|(k, _)| k)
+        .collect()
+}
+
 /// Add a force (fx, fy per metre, +x sliding, +y up) acting at `at` (the
 /// crossing [force.x, force.y] unless given) to a slice's reinforcement
 /// loads; (cx, cy) the centre / axis point.
@@ -547,8 +689,11 @@ fn add_force(s: &mut Slice, force: ReinforcementForce, cx: f64, cy: f64, at: Opt
 /// element in stable ground. A passive element that the movement would
 /// push (compress) more than 2° past the normal to the base carries
 /// nothing there, and at its other crossings no more than the pullout
-/// between them (when it goes on in stable ground beyond the first); an active element always carries its force (the rules and
-/// their sources are in the loop). (cx, cy) is the centre / axis point for
+/// between them (when it goes on in stable ground beyond the first); an
+/// active element carries its force whatever the movement (the rules and
+/// their sources are in the loop). An element with interface pullout and too
+/// short an embedment behind the surface carries nothing there either
+/// (`short_of_embedment`), with the same limit at its other crossings. (cx, cy) is the centre / axis point for
 /// moments, the solvers' convention: driving moment of a force
 /// (Fx, Fdown) at (x, y) is Fdown·(cx − x) + Fx·(cy − y).
 ///
@@ -582,20 +727,12 @@ pub fn apply_reinforcement(
         let ay = (r.y2 - r.y1) / env.length;
         let passive = is_passive(r.application.as_ref());
         let found = crossings(slices, r.x1, r.y1, r.x2, r.y2);
-        // Unit vector along the element into the stable ground at a crossing:
-        // +a points into the sliding mass when it lies above (to the left of)
-        // the base direction.
-        let stable = |c: &Crossing| {
-            if c.tx * ay - c.ty * ax > 0.0 {
-                (-ax, -ay)
-            } else {
-                (ax, ay)
-            }
-        };
-        // The crossings where a passive element carries nothing (below).
-        let pushed = |c: &Crossing| {
-            let (dx, dy) = stable(c);
-            passive && dx * c.tx + dy * c.ty >= near_normal
+        let stable = |c: &Crossing| into_stable_ground(c, ax, ay);
+        // The crossings where the element carries nothing: a passive one that
+        // is pushed (below), or too short an embedment behind the surface.
+        let carries_nothing = |c: &Crossing| {
+            is_pushed(c, ax, ay, passive, near_normal)
+                || short_of_embedment(slope, r, env, &found, c)
         };
         // Of those, the ones beyond which the element goes on in stable
         // ground. An end on the slip surface has nothing beyond it, and where
@@ -615,7 +752,7 @@ pub fn apply_reinforcement(
         let free: Vec<f64> = if found.len() > 1 {
             found
                 .iter()
-                .filter(|c| pushed(c) && goes_on(c))
+                .filter(|c| carries_nothing(c) && goes_on(c))
                 .map(|c| c.t * env.length)
                 .collect()
         } else {
@@ -654,7 +791,7 @@ pub fn apply_reinforcement(
             // anchor (Practical Rock Engineering), which takes the anchor at its
             // real angle to the normal.
             let along = dx * tx + dy * ty;
-            if pushed(c) {
+            if carries_nothing(c) {
                 continue;
             }
             let s = t * env.length;

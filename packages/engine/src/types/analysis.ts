@@ -423,6 +423,7 @@ export type AnalysisWarningCode =
   | "drawdown-shansep-not-checked"
   | "drawdown-no-envelope"
   | "combined-undrained-in-tension"
+  | "reinforcement-short-embedment"
   | "option-clamped"
   | "unusual-input";
 

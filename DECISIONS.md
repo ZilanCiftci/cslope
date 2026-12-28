@@ -52,6 +52,20 @@ Asked for by the maintainer: several providers with a key each, their model list
 
 ## Engine
 
+### 2026-12-28: Interface pullout has the scale factor α and the minimum embedment of FHWA GEC 11, by default also in existing models
+
+The interface pullout of a geosynthetic was 2(a + σ′v·tan δ) per metre over the whole length behind the slip surface. It now has two fields, `scaleFactor` (α, default 0.8) and `minEmbedment` (default 1 m), after Berg, Christopher & Samtani (2009), FHWA-NHI-10-024 (vol. I) and -025 (vol. II):
+
+- **α.** Eq. 3-2 (vol. I, p. 3-16): Pr = F*·α·σ′v·Le·C, with α "a scale effect correction factor to account for a non linear stress reduction over the embedded length of highly extensible reinforcements". "In the absence of test data, α = 0.8 for geogrids and α = 0.6 for geotextiles (extensible sheets) is recommended"; 1.0 for steel (Table 3-6, p. 3-17). The equation has no adhesion and the manual says nothing of α on one, so α is on the friction term only and an adhesion is used as entered.
+- **Minimum embedment.** "Only count reinforcement that extends 3 ft (1 m) beyond the surface to account for pullout resistance" (vol. II, p. 9-14; also p. 9-5, and Le ≥ 1 m in eq. 4-36, vol. I, p. 4-51). An element that reaches less into the stable ground carries nothing at that crossing, on every trial surface, and the result warns when it happens on the critical surface (`reinforcement-short-embedment`).
+- **Documented, not applied:** the factor of safety on pullout, 1.5 in granular and 2 in cohesive soil (vol. II, p. 9-5), and no cohesion for long-term pullout (p. 9-14). The user enters them.
+
+The pages were read in the original by an agent (the text of the PDFs; pp. 3-16 and 3-17 of vol. I and p. 9-14 of vol. II also as page images).
+
+The maintainer's own choices, not the manual's: one default of 0.8 for every sheet (cSlope does not know a geotextile from a geogrid; the documentation says to enter 0.6), and that models and files without the fields get the defaults, so their results move and their saved results are out of date. cSlope's own reading where the manual is silent: the length is measured along the element from the crossing to its end in stable ground or to where it enters the sliding mass again, without parts in the air; a crossing that is too short counts as a crossing without force for the limit between crossings (2026-12-26); the rule also holds for active elements and for a sheet with an anchorage at end 2; there is no minimum on the side of the sliding mass. The other kinds of pullout have neither field. The finite element analysis takes α but not the minimum, because it has no slip surface.
+
+The importers set α = 1 and no minimum, because the files have neither, with a line in the import message. The verification problems with interface pullout (V010, V010b) have both set explicitly to 1 and 0, because their sources use neither, so no verification result moves. Decided by the maintainer 2026-12-28. Implemented in `packages/engine-rs/crates/cslope-engine/src/model/reinforcement.rs` (`interface_resistance`, `short_of_embedment`).
+
 ### 2026-12-28: V066d is the paper's full water case, and its old input is V066f; the circles of V108 are read from the book's figure
 
 - **V066d.** Leshchinsky & Han (2004, p. 1232) have the water table "3 m high above the toe in either side of the wall", in an effective stress analysis. The problem had pore pressure in the foundation only and no free water, the input that program D's 1.01 belongs to. Decided by the maintainer: model the paper's case and report what cSlope gives. The water table is now level at el. 9 through all soils, with free water in front, and the development lengths follow the effective overburden. The check is the paper's Bishop 1.00, as on V066c, on the circle the problem already had: cSlope 1.015 (+1.5 %). The paper prints no circle. A search gives 0.974 (−2.6 %), which the public note says; the tolerance for a searched surface would be 2.5 %. The fixed circle is kept, as on the other tiered walls. Turned down: a searched surface.
