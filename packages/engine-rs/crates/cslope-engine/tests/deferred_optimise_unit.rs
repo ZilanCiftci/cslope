@@ -225,6 +225,8 @@ fn a_normal_load_enters_the_sgi3d_driving_moment() {
                 overstrong_f2d: None,
                 exclude_materials: None,
                 cell_size: None,
+                // the equation's F3D: the moment is seen through it, not through the limit
+                cap_f3d: Some(false),
             },
         )
         .unwrap()

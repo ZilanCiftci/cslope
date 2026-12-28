@@ -281,6 +281,19 @@ describe("OptionsDialogApp", () => {
     expect(opts().sgi3d?.excludeMaterials).toEqual([]);
   });
 
+  it("limits F3D to 1.25 × F2D by default, also in a model without the setting, and can turn it off", async () => {
+    render(<OptionsDialogApp />);
+    hydrate({ options: { partialFactors: null, sgi3d: { enabled: true, length: 12, overstrongF2D: null, excludeMaterials: [] } } });
+    const limit = screen.getByRole("checkbox", { name: "Limit F3D to 1.25 × F2D" });
+    expect(limit).toBeChecked();
+    await userEvent.click(limit);
+    expect(opts().sgi3d).toEqual({ enabled: true, length: 12, overstrongF2D: null, excludeMaterials: [], capF3D: false });
+    expect(limit).not.toBeChecked();
+    await userEvent.click(limit);
+    expect(opts().sgi3d?.capF3D).toBe(true);
+    expect(limit).toBeChecked();
+  });
+
   it("forms the Swedish factors from the safety class and η", async () => {
     render(<OptionsDialogApp />);
     hydrate({ options: { partialFactors: null } });

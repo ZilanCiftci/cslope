@@ -11,7 +11,7 @@ use cslope_engine::model::canonical::to_canonical_slope_definition;
 use cslope_engine::model::sgi3d::sgi3d_factor_of_safety;
 use cslope_engine::model::slope::{AnalysisOptionsPatch, Slope};
 use cslope_engine::model::solvers::analyse_slope;
-use cslope_engine::types::sgi3d::{Sgi3dEquation, Sgi3dOptions};
+use cslope_engine::types::sgi3d::{Sgi3dEquation, Sgi3dOptions, Sgi3dResult};
 use cslope_engine::types::SlopeDefinition;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
@@ -79,12 +79,14 @@ fn analysed(def: &Value) -> Slope {
     s
 }
 
+/// The equations without the limit to 1.25 × F2D (its own tests are at the end).
 fn o(length: f64) -> Sgi3dOptions {
     Sgi3dOptions {
         length,
         overstrong_f2d: None,
         exclude_materials: None,
         cell_size: None,
+        cap_f3d: Some(false),
     }
 }
 
@@ -127,7 +129,7 @@ fn close(a: f64, b: f64, digits: i32) -> bool {
 }
 
 #[test]
-fn integrates_the_end_faces_and_the_driving_moment_and_applies_2_2_and_2_3() {
+fn integrates_the_end_faces_and_the_driving_moment_and_applies_2_1_and_2_3() {
     let s = analysed(&cut(false));
     let r = sgi3d_factor_of_safety(
         &s,
@@ -150,7 +152,7 @@ fn integrates_the_end_faces_and_the_driving_moment_and_applies_2_2_and_2_3() {
     ));
     assert!(close(r.factor_of_safety, c.f2d + 0.75 * (c.fp - c.f2d), 12));
     assert!(r.factor_of_safety > r.f2d_critical);
-    assert_eq!(r.equation, Sgi3dEquation::Eq2_3);
+    assert_eq!(r.equation, Sgi3dEquation::Eq2_1);
 }
 
 #[test]
@@ -293,4 +295,63 @@ fn rejects_a_bad_length_or_overstrong_f2d() {
     .unwrap_err()
     .message
     .contains("overstrong"));
+}
+
+#[test]
+fn f3d_is_limited_to_1_25_times_the_critical_f2d_unless_turned_off() {
+    let s = analysed(&cut(false));
+    let run = |options: Value| {
+        let o: Sgi3dOptions = serde_json::from_value(options).unwrap();
+        sgi3d_factor_of_safety(&s, &o).unwrap().unwrap()
+    };
+    let off = run(json!({ "length": 10, "capF3D": false }));
+    let limit = 1.25 * off.f2d_critical;
+    assert!(off.factor_of_safety > limit + 0.05);
+    assert!(!off.capped && !off.options.cap_f3d);
+    assert_eq!(off.f3d_uncapped, Some(off.factor_of_safety));
+    assert_eq!(off.warnings, ["F3D is more than 25 % above the critical F2D: SGI's guidance asks for the 3D factor to be judged with care (section 2.1.2)."]);
+
+    // on when asked for, and in options from before the setting
+    for options in [
+        json!({ "length": 10 }),
+        json!({ "length": 10, "capF3D": true }),
+    ] {
+        let on = run(options);
+        assert_eq!(on.factor_of_safety, limit);
+        assert!(on.capped && on.options.cap_f3d);
+        assert_eq!(on.f3d_uncapped, Some(off.factor_of_safety));
+        // the surface of the smallest F3D by the equations
+        assert_eq!(on.critical, off.critical);
+        assert_eq!(on.warnings, [format!("F3D was limited to 1.25 × the critical F2D: {:.3} instead of {:.3}. SGI's guidance asks for a 3D factor more than about 25 % above the critical F2D to be judged with care (section 2.1.2).", limit, off.factor_of_safety)]);
+    }
+
+    // below the limit nothing changes, and nothing is said
+    for options in [
+        json!({ "length": 30 }),
+        json!({ "length": 10, "overstrongF2D": 2.0 }),
+    ] {
+        let mut without = options.clone();
+        without["capF3D"] = json!(false);
+        let (on, off) = (run(options), run(without));
+        assert!(!on.capped && on.warnings.is_empty() && off.warnings.is_empty());
+        assert_eq!(on.factor_of_safety, off.factor_of_safety);
+        assert_eq!(on.f3d_uncapped, Some(on.factor_of_safety));
+    }
+}
+
+#[test]
+fn a_result_from_before_the_limit_reads_as_not_limited() {
+    let r = sgi3d_factor_of_safety(&analysed(&cut(false)), &o(10.0))
+        .unwrap()
+        .unwrap();
+    let mut v = serde_json::to_value(&r).unwrap();
+    assert_eq!(v["equation"], "2-1");
+    v["equation"] = json!("2-3");
+    v.as_object_mut().unwrap().remove("capped");
+    v.as_object_mut().unwrap().remove("f3dUncapped");
+    v["options"].as_object_mut().unwrap().remove("capF3D");
+    let old: Sgi3dResult = serde_json::from_value(v).unwrap();
+    assert_eq!(old.equation, Sgi3dEquation::Eq2_1);
+    assert_eq!(old.factor_of_safety, r.factor_of_safety);
+    assert!(!old.capped && old.f3d_uncapped.is_none() && !old.options.cap_f3d);
 }

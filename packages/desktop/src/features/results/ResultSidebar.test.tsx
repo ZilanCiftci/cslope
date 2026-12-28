@@ -951,6 +951,31 @@ describe("ResultSidebar annotation properties", () => {
   });
 });
 
+describe("ResultSidebar 3D effects", () => {
+  const sgi3d = {
+    factorOfSafety: 1.1, capped: true, f3dUncapped: 1.267, f2dCritical: 0.88, equation: "2-1",
+    critical: { ...surface(0.904), f2d: 0.904, fp: 1.388, f3d: 1.267, drivingMoment: 1300, endFaceArea: 43, endFaceMoment: 2202 },
+    options: { length: 7, overstrongF2D: null, excludeMaterials: [], capF3D: true },
+    warnings: ["F3D was limited to 1.25 × the critical F2D: 1.100 instead of 1.267."],
+  };
+  const row = (label: string) => screen.queryByText(label)?.parentElement;
+
+  it("shows the limited F3D, the value before the limit and the note", () => {
+    act(() => useAppStore.setState({ result: result({ sgi3d } as never) }));
+    render(<ResultSidebar />);
+    expect(row("F3D (SGI, L = 7 m)")).toHaveTextContent("1.100");
+    expect(row("F3D without the limit")).toHaveTextContent("1.267");
+    expect(screen.getByText(/^F3D was limited to 1\.25/)).toBeInTheDocument();
+  });
+
+  it("shows one F3D when the limit did not take effect", () => {
+    act(() => useAppStore.setState({ result: result({ sgi3d: { ...sgi3d, factorOfSafety: 1.05, f3dUncapped: 1.05, capped: false, warnings: [] } } as never) }));
+    render(<ResultSidebar />);
+    expect(row("F3D (SGI, L = 7 m)")).toHaveTextContent("1.050");
+    expect(row("F3D without the limit")).toBeUndefined();
+  });
+});
+
 describe("ResultSidebar Insert variable", () => {
   it("inserts a tag into the selected text annotation at the caret", () => {
     act(() => useAppStore.setState({ result: result({
@@ -958,8 +983,10 @@ describe("ResultSidebar Insert variable", () => {
         factorOfSafety: 1.5,
         f2dCritical: 1.234,
         critical: { ...surface(1.234), f2d: 1.234, fp: 2, f3d: 1.5, drivingMoment: 1, endFaceArea: 1, endFaceMoment: 1 },
-        equation: "2-3",
-        options: { length: 10, overstrongF2D: null, excludeMaterials: [] },
+        equation: "2-1",
+        capped: false,
+        f3dUncapped: 1.5,
+        options: { length: 10, overstrongF2D: null, excludeMaterials: [], capF3D: false },
         warnings: [],
       },
     } as never) }));

@@ -112,7 +112,7 @@ function richModel(): ModelEntry {
     backgrounds: [BACKGROUND],
     locks: { backgrounds: ["bg-1"], exterior: true },
     parameters: [{ id: "p-1", name: "H", expression: "35" }],
-    options: { ...m.options, sgi3d: { enabled: false, length: 15, overstrongF2D: null, excludeMaterials: ["Smith clay", "Lower"] } },
+    options: { ...m.options, sgi3d: { enabled: false, length: 15, overstrongF2D: null, excludeMaterials: ["Smith clay", "Lower"], capF3D: false } },
     resultViewSettings: {
       ...m.resultViewSettings!,
       annotations: [
@@ -186,6 +186,7 @@ describe("anonymizeProject", () => {
     expect(m.materials.map((x) => x.model)).toEqual(project.models[0].materials.map((x) => x.model));
     expect(m.materials.map((x) => x.color)).toEqual(project.models[0].materials.map((x) => x.color));
     expect(m.options.sgi3d!.excludeMaterials).toEqual(["Material 1", "Material 3"]);
+    expect(m.options.sgi3d!.capF3D).toBe(false);
     expect(summary.materialsRenamed).toBe(6);
     // The result's names and messages follow; the method is not a name.
     const result = m.result as unknown as typeof RESULT;

@@ -550,24 +550,28 @@ SearchMethod = Literal["circular", "block"]
 
 Severity = Literal["error", "warning"]
 
-Sgi3dEquation = Literal["2-3", "2-4"]
+Sgi3dEquation = Literal["2-1", "2-4"]
 
 class Sgi3dResult(TypedDict):
+    capped: NotRequired[bool]
     critical: Sgi3dSurface
     equation: Sgi3dEquation
     f2dCritical: float
+    f3dUncapped: NotRequired[Optional[float]]
     factorOfSafety: float
     options: Sgi3dResultOptions
     warnings: List[str]
 
 class Sgi3dResultOptions(TypedDict):
     """The options a 3D result was computed with (`Sgi3dResult.options`)."""
+    capF3D: NotRequired[bool]
     excludeMaterials: List[str]
     length: float
     overstrongF2D: NotRequired[Optional[float]]
 
 class Sgi3dSettings(TypedDict):
     """The analysis option: 3D effects after the 2D analysis (AnalysisOptions.sgi3d)."""
+    capF3D: NotRequired[Optional[bool]]
     cellSize: NotRequired[Optional[float]]
     enabled: bool
     excludeMaterials: List[str]

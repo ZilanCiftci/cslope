@@ -48,7 +48,7 @@ Text annotations can show values from the model. They are replaced when the shee
 | `#Title`, `#Subtitle`, `#Client`, `#ProjectNumber`, `#Revision`, `#Author`, `#Checker`, `#Date`, `#Description` | The model's project information (right-click the model in the Models panel, then *Model properties*) |
 | `#Method` | The analysis method |
 | `#FOS`, `#MinFOS` | F of the critical surface (*N/A* without a result); the two tags are the same |
-| `#FOS3D` | The smallest 3D factor of safety after SGI Vägledning 8 ([3D effects](/docs/analysis#3d-effects-temporary-slopes)); *N/A* when the analysis has no 3D result |
+| `#FOS3D` | The smallest 3D factor of safety after SGI Vägledning 8, limited to 1.25 × F2D unless the limit is off ([3D effects](/docs/analysis#3d-effects-temporary-slopes)); *N/A* when the analysis has no 3D result |
 | `#name` | The value of the parameter *name* |
 | `{{expression}}` | The value of an expression with parameters, for example `{{H / 2}}` |
 
@@ -135,7 +135,7 @@ The summary pages follow the drawing, on the same paper. Each has the heading *A
 | Section | Content |
 | --- | --- |
 | **Result** | The minimum factor of safety (or the over-design factor with partial factors), the method, the critical surface (a circle's center and radius, a composite circle, or the number of points of a non-circular surface) with its entry and exit, the sliding direction (and the other direction's factor when both were analyzed), the number of surfaces analyzed, those not converged or below the minimum size, each custom surface with its factor or reason, and the result's warnings |
-| **3D effects (SGI Vägledning 8)** | With the [3D effects](/docs/analysis#3d-effects-temporary-slopes) option: F3D, the stage length, the adjacent stability, F2D,krit,min and its surface, the end face's moment, the excluded materials and any warning; or why it was not computed |
+| **3D effects (SGI Vägledning 8)** | With the [3D effects](/docs/analysis#3d-effects-temporary-slopes) option: F3D, its value without the limit to 1.25 × F2D when the limit took effect, the limit, the stage length, the adjacent stability, F2D,krit,min and its surface, the end face's moment, the excluded materials and any warning; or why it was not computed |
 | **Search** | The kind of surfaces (circles, block search, custom surfaces only), the search limits, the number of trial surfaces, both directions, composite surfaces, the number of slices, the convergence tolerance and the minimum entry–exit distance, slip depth and slip area |
 | **Water and tension crack** | The piezometric lines and the main line, how the pore pressure is measured, suction, water above the ground, rapid drawdown, head and reference lines, the unit weight of water, the tension crack and the water in it |
 | **Partial factors** | γcu, γc', γφ' and γQ, with their basis; or *characteristic (no partial factors)* |

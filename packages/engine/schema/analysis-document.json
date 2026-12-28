@@ -2710,6 +2710,13 @@
       "additionalProperties": false,
       "description": "The analysis option: 3D effects after the 2D analysis (AnalysisOptions.sgi3d).",
       "properties": {
+        "capF3D": {
+          "description": "Limit F_3D to 1.25 × F_2D,krit,min. Not set: limited. The annex asks\nfor care above about 25 % and sets no limit; this one is cSlope's choice.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "cellSize": {
           "description": "Size of the integration cells (m) (`Sgi3dOptions.cellSize`).",
           "format": "double",
@@ -2735,7 +2742,7 @@
         },
         "overstrongF2D": {
           "default": null,
-          "description": "F_2D,överstark,min (eq. 2-4); null: infinitely overstrong (eq. 2-3).",
+          "description": "F_2D,överstark,min (eq. 2-4); null: infinitely overstrong (eq. 2-1).",
           "format": "double",
           "type": [
             "number",

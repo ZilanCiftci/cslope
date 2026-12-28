@@ -63,5 +63,6 @@ export const OPTION_VARIANTS: { name: string; patch: Patch }[] = [
   // material names that are array indices: JavaScript lists such keys first, in numeric order
   { name: "fem material stages", patch: fem({ materialStages: { "10": 2, "2": 1, "1": 0, Clay: 3 } }) },
   { name: "sgi3d", patch: { sgi3d: { enabled: true, length: 20, overstrongF2D: 1.2, excludeMaterials: ["10", "2"] } } },
+  ...[true, false].map((capF3D) => ({ name: `sgi3d capF3D ${capF3D}`, patch: { sgi3d: { enabled: true, length: 10, overstrongF2D: null, excludeMaterials: [], capF3D } } })),
   { name: "sgi3d off", patch: { sgi3d: { enabled: false, length: 15, overstrongF2D: null, excludeMaterials: [] } } },
 ];

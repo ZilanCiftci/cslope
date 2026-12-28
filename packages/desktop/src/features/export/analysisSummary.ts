@@ -338,12 +338,14 @@ export function buildAnalysisSummary(input: AnalysisSummaryInput): SummarySectio
       title: "3D effects (SGI Vägledning 8)",
       rows: [
         { label: "F3D", value: g.factorOfSafety.toFixed(3) },
+        ...(g.capped ? [{ label: "F3D without the limit", value: g.f3dUncapped.toFixed(3) }] : []),
+        { label: "Limit of F3D", value: g.options.capF3D ? "1.25 × F2D,krit,min" : "none" },
         { label: "Stage length L", value: `${fmt(g.options.length)} m` },
         {
           label: "Adjacent stability",
           value: g.options.overstrongF2D != null
             ? `finite, F2D,överstark,min = ${fmt(g.options.overstrongF2D)} (eq. 2-4)`
-            : "infinitely overstrong (eq. 2-3)",
+            : "infinitely overstrong (eq. 2-1)",
         },
         { label: "F2D,krit,min", value: g.f2dCritical.toFixed(3) },
         { label: "Its surface", value: `center (${fmtM(c.cx)}, ${fmtM(c.cy)}), R = ${fmtM(c.radius)} m; F2D = ${c.f2d.toFixed(3)}, FP = ${c.fp.toFixed(3)}` },
@@ -352,8 +354,8 @@ export function buildAnalysisSummary(input: AnalysisSummaryInput): SummarySectio
         ...g.warnings.map((w) => ({ label: "Warning", value: w })),
       ],
       note:
-        "F_P = F_2D + 2 ∫c_u r dA / (L M_E) over the end faces' cohesive soil (undrained, without anisotropy; design values with partial factors), " +
-        "F_3D = F_2D + k · 0.75 (F_P − F_2D) with k = 1 (eq. 2-3) or 1 − F_2D,krit,min / F_2D,överstark,min (eq. 2-4), the smallest over the circular surfaces.",
+        "F_P = F_2D + 2 ∫c_u r dA / (L M_E) (eq. 2-3) over the end faces' cohesive soil (undrained, without anisotropy; design values with partial factors), " +
+        "F_3D = F_2D + k · 0.75 (F_P − F_2D) with k = 1 (eq. 2-1) or 1 − F_2D,krit,min / F_2D,överstark,min (eq. 2-4), the smallest over the circular surfaces.",
     });
   } else if (result.sgi3dError) {
     sections.push({ title: "3D effects (SGI Vägledning 8)", rows: [{ label: "Not computed", value: result.sgi3dError }] });

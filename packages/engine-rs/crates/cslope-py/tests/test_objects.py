@@ -598,6 +598,18 @@ def test_the_unit_weight_of_water_is_an_option_of_the_model(tmp_path):
     assert Options(water_unit_weight=9.82).to_dict()["waterUnitWeight"] == 9.82
 
 
+def test_the_limit_of_f3d_is_kept_in_a_project(tmp_path):
+    p = Project()
+    for cap in (True, False, None):
+        m = slope()
+        m.name = str(cap)
+        m.options.sgi3d = {"enabled": True, "length": 5, "excludeMaterials": [], **({} if cap is None else {"capF3D": cap})}
+        p.add_model(m)
+    p.save(tmp_path / "f3d.cslp")
+    read = [m.options.sgi3d for m in Project.open(tmp_path / "f3d.cslp").models]
+    assert [o.get("capF3D") for o in read] == [True, False, None]
+
+
 def test_analyse_passes_on_the_inputs_warnings():
     """(#254) Warnings of the validation, and a region left to the first
     material, are Python warnings of the package's own category."""
