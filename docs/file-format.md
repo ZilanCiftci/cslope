@@ -125,7 +125,7 @@ A reader validates every member by name as the app does for a JSON project (`par
 | `materials`, `materialBoundaries`, `regionMaterials` | the materials (each with a `model` of the engine's `MaterialModel`), the boundaries between layers, the material of each region |
 | `piezometricLine`, `waternet` | water: the piezometric lines (with `freeWater`, `mainLineId`, `rapidDrawdown`), head and reference lines |
 | `udls`, `lineLoads` | distributed and line loads |
-| `reinforcements`, `piles` | reinforcement and piles |
+| `reinforcements`, `piles` | reinforcement and piles. A reinforcement row with `pullout` `"interface"` has `scaleFactor` (α on the interface friction, above 0 and at most 1) and `minEmbedment` (m, ≥ 0); a file without them (written before 2026-12-28) is read with 0.8 and 1, and its saved result is then out of date |
 | `customSearchPlanes`, `customPlanesOnly`, `blockSearchObjects`, `analysisLimits` | the search: custom surfaces, block search objects, entry and exit ranges |
 | `options` | the engine's `AnalysisOptions` (method, slices, tolerances, partial factors, seismic loads, the unit weight of water, finite element settings, 3D effects). `sgi3d.capF3D` limits F3D to 1.25 × F2D; without the member it is limited |
 | `earlierStage`, `importNotes` | an earlier construction stage; what an import from another program's file noted |

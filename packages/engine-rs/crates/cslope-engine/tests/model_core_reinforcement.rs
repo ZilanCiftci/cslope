@@ -100,12 +100,12 @@ fn development_lengths_0_is_a_fully_anchored_end() {
 
 #[test]
 fn interface_friction_from_the_overburden() {
-    // 5 m of soil above the line: σ′v = 100 kPa, r = 2·100·tan 20°.
+    // 5 m of soil above the line: σ′v = 100 kPa, r = 2·100·tan 20° (α = 1).
     let env = build_envelope(
         &envelope_slope(),
         &reinf(with(
             &line(),
-            json!({ "tensileCapacity": 1e6, "pullout": { "kind": "interface", "adhesion": 0, "frictionAngle": 20 } }),
+            json!({ "tensileCapacity": 1e6, "pullout": { "kind": "interface", "adhesion": 0, "frictionAngle": 20, "scaleFactor": 1 } }),
         )),
     );
     close(
@@ -113,6 +113,56 @@ fn interface_friction_from_the_overburden() {
         2.0 * 100.0 * (20.0 * PI / 180.0).tan() * 4.0,
         6,
     );
+}
+
+/// The scale effect correction factor α is on the friction term, 0.8 by
+/// default (FHWA-NHI-10-024, eq. 3-2 and p. 3-16); the adhesion is as entered.
+#[test]
+fn the_scale_factor_reduces_the_friction_term() {
+    let total = |pullout: Value| {
+        pullout_beyond(
+            &build_envelope(
+                &envelope_slope(),
+                &reinf(with(
+                    &line(),
+                    json!({ "tensileCapacity": 1e6, "pullout": pullout }),
+                )),
+            ),
+            6.0,
+        )
+    };
+    let interface = |adhesion: f64, friction: f64, extra: Value| {
+        with(
+            &json!({ "kind": "interface", "adhesion": adhesion, "frictionAngle": friction }),
+            extra,
+        )
+    };
+    let tan = (20.0 * PI / 180.0).tan();
+    let full = 2.0 * 100.0 * tan * 4.0;
+    // α = 1 is the formula of before the factor; without the field it is 0.8
+    close(
+        total(interface(0.0, 20.0, json!({ "scaleFactor": 1 }))),
+        full,
+        6,
+    );
+    close(total(interface(0.0, 20.0, json!({}))), 0.8 * full, 6);
+    close(
+        total(interface(0.0, 20.0, json!({ "scaleFactor": 0.6 }))),
+        0.6 * full,
+        6,
+    );
+    // the adhesion is not reduced
+    let adhesion = 2.0 * 10.0 * 4.0;
+    close(total(interface(10.0, 0.0, json!({}))), adhesion, 6);
+    close(
+        total(interface(10.0, 20.0, json!({}))),
+        adhesion + 0.8 * full,
+        6,
+    );
+    // with F* = tan δ = 0.45 and α = 0.8, σ′v = 100 kPa and Le = 4 m:
+    // Pr = 0.45·0.8·100·4·2 = 288 kN/m
+    let delta = 0.45f64.atan().to_degrees();
+    close(total(interface(0.0, delta, json!({}))), 288.0, 6);
 }
 
 #[test]
@@ -967,7 +1017,7 @@ fn coverage_scales_the_interface_pullout_but_not_the_per_element_capacities() {
     let element = |coverage: f64| {
         reinf(json!({
             "x1": 2, "y1": -3, "x2": 12, "y2": -3, "tensileCapacity": 1e6, "spacing": 1.5, "end1Capacity": 40, "end2Capacity": 0,
-            "pullout": { "kind": "interface", "adhesion": 0, "frictionAngle": 25, "coverage": coverage },
+            "pullout": { "kind": "interface", "adhesion": 0, "frictionAngle": 25, "scaleFactor": 1, "coverage": coverage },
         }))
     };
     let full = build_envelope(&slope, &element(1.0));

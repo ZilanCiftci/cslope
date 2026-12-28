@@ -797,6 +797,18 @@ function isFemSummary(raw: unknown): raw is FemResultSummary {
   );
 }
 
+/** Whether a saved element with interface friction lacks the scale factor α or the minimum embedment. */
+function hasInterfacePulloutOfEarlierVersion(raw: unknown): boolean {
+  return (
+    Array.isArray(raw) &&
+    raw.some((r: unknown) => {
+      if (sanitizeReinforcement(r, "")?.pullout !== "interface") return false;
+      const row = r as Partial<ReinforcementRow>;
+      return row.scaleFactor === undefined || row.minEmbedment === undefined;
+    })
+  );
+}
+
 /**
  * The saved outcome of a run, if it is one the app can show: a result
  * with its factor of safety and surface lists, or an error message. A run
@@ -829,6 +841,8 @@ function savedRun(model: Record<string, unknown>): Pick<ModelEntry, "runState" |
       if (raw.capped === undefined && sgi3d.factorOfSafety > 1.25 * sgi3d.f2dCritical) markResultOutOfDate(result);
     } else delete result.sgi3d;
   }
+  // from before the pullout's scale factor and minimum embedment: a new run takes their defaults
+  if (result && hasInterfacePulloutOfEarlierVersion(model.reinforcements)) markResultOutOfDate(result);
   if (result && result.sgi3dError !== undefined && typeof result.sgi3dError !== "string") delete result.sgi3dError;
   const errorMessage = typeof model.errorMessage === "string" ? model.errorMessage : null;
   if (model.runState === "done" && result) return { runState: "done", progress: 1, result, errorMessage: null };

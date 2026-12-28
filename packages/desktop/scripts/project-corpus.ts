@@ -297,6 +297,7 @@ const SYNTHETIC_FULL = {
     // a prestress without a bonded length is not passed on
     { id: "r-3", type: "nail", x1: 34, y1: 16, x2: 24, y2: 13, tensileCapacity: 100, spacing: 1.5, pullout: "bond", bondStrength: 15, bondedLength: 0, prestress: 50, adhesion: 0, interfaceFriction: 0, end1Capacity: 50, end2Capacity: 0, direction: "axial", application: "passive" },
     { id: "r-4", type: "geosynthetic", x1: 45, y1: 18, x2: 35, y2: 18, tensileCapacity: 50, spacing: 1, pullout: "interface", bondStrength: 0, bondedLength: 0, adhesion: 2, interfaceFriction: 20, end1Capacity: 0, end2Capacity: 0, direction: "tangent", application: "passive" },
+    { id: "r-7", type: "geosynthetic", x1: 45, y1: 17, x2: 35, y2: 17, tensileCapacity: 50, spacing: 1, pullout: "interface", bondStrength: 0, bondedLength: 0, adhesion: 0, interfaceFriction: 20, scaleFactor: 0.6, minEmbedment: 0, end1Capacity: 0, end2Capacity: 0, direction: "tangent", application: "passive" },
     { id: "r-5", type: "anchor", x1: 36, y1: 17, x2: 26, y2: 14, tensileCapacity: 150, spacing: 1, pullout: "development", developmentLength1: 1.5, developmentLength2: 2, bondStrength: 0, bondedLength: 0, adhesion: 0, interfaceFriction: 0, end1Capacity: 0, end2Capacity: 0, direction: "axial", application: "active" },
     { id: "r-6", type: "anchor", x1: 38, y1: 18, x2: 28, y2: 15, tensileCapacity: 150, spacing: 1, pullout: "development", bondStrength: 0, bondedLength: 0, adhesion: 0, interfaceFriction: 0, end1Capacity: 0, end2Capacity: 0, direction: "axial", application: "passive" },
   ],
@@ -446,6 +447,7 @@ const DEF_FULL: SlopeDefinition = {
     { x1: 32, y1: 15, x2: 20, y2: 10, tensileCapacity: 300, spacing: 2, pullout: { kind: "bond", strength: 60, bondedLength: 5 }, prestress: 100, end1Capacity: 300, direction: "bisector", application: "active" },
     { x1: 34, y1: 16, x2: 24, y2: 13, tensileCapacity: 100, spacing: 1.5, pullout: { kind: "bond", strength: 15 }, end1Capacity: 50, end2Capacity: 10, application: "passive" },
     { x1: 45, y1: 18, x2: 35, y2: 18, tensileCapacity: 50, pullout: { kind: "interface", adhesion: 2, frictionAngle: 20, coverage: 1 }, direction: "tangent" },
+    { x1: 45, y1: 17, x2: 35, y2: 17, tensileCapacity: 50, pullout: { kind: "interface", adhesion: 0, frictionAngle: 20, scaleFactor: 0.6, minEmbedment: 0 }, direction: "tangent" },
     { x1: 36, y1: 17, x2: 26, y2: 14, tensileCapacity: 150, pullout: { kind: "development", length1: 1.5, length2: 2 } },
     { x1: 37, y1: 17, x2: 27, y2: 14, tensileCapacity: 150, direction: "tangent" },
   ],

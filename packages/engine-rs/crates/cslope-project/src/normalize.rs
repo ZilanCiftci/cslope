@@ -43,6 +43,7 @@ use cslope_engine::types::{
     try_validate_material_model, MaterialModel, SwedishFactorBasis, ITERATIONS_RANGE,
     REFINED_ITERATIONS_RANGE, SLICES_RANGE,
 };
+use cslope_engine::types::{DEFAULT_MIN_EMBEDMENT, DEFAULT_SCALE_FACTOR};
 use serde_json::{json, Map, Value};
 use std::cell::{Cell, RefCell};
 
@@ -1294,6 +1295,8 @@ fn reinforcement(raw: &Value, index: usize, cx: &Ctx) -> Option<Value> {
             "prestress",
             "adhesion",
             "interfaceFriction",
+            "scaleFactor",
+            "minEmbedment",
             "end1Capacity",
             "end2Capacity",
             "direction",
@@ -1373,6 +1376,18 @@ fn reinforcement(raw: &Value, index: usize, cx: &Ctx) -> Option<Value> {
         json!(num(r.get("interfaceFriction"))
             .filter(|f| (0.0..90.0).contains(f))
             .unwrap_or(friction)),
+    );
+    // Written out also for a file from before the fields: its input hash then
+    // differs from the saved result's, which is out of date.
+    out.insert(
+        "scaleFactor".into(),
+        json!(num(r.get("scaleFactor"))
+            .filter(|a| *a > 0.0 && *a <= 1.0)
+            .unwrap_or(DEFAULT_SCALE_FACTOR)),
+    );
+    out.insert(
+        "minEmbedment".into(),
+        json!(at_least("minEmbedment", DEFAULT_MIN_EMBEDMENT, 0.0)),
     );
     out.insert(
         "end1Capacity".into(),

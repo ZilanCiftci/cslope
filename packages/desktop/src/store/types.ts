@@ -183,6 +183,10 @@ export interface ReinforcementRow {
   /** Interface adhesion (kPa) and friction angle (°), both faces. */
   adhesion: number;
   interfaceFriction: number;
+  /** Scale effect correction factor α of the interface friction, above 0 and at most 1; not set: 0.8. */
+  scaleFactor?: number;
+  /** Minimum embedment behind the slip surface (m), interface friction; not set: 1. 0: no minimum. */
+  minEmbedment?: number;
   /** Development lengths from end 1 and end 2 (m); 0 = that end fully anchored. */
   developmentLength1?: number;
   developmentLength2?: number;

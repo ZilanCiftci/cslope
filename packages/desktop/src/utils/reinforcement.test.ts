@@ -29,7 +29,7 @@ describe("reinforcement rows", () => {
     expect(nail.pullout).toEqual({ kind: "bond", strength: 15 });
     expect(nail.application).toBe("passive");
     const geo = toEngineReinforcement({ ...base, ...reinforcementPreset("geosynthetic") });
-    expect(geo.pullout).toEqual({ kind: "interface", adhesion: 0, frictionAngle: 20 });
+    expect(geo.pullout).toEqual({ kind: "interface", adhesion: 0, frictionAngle: 20, scaleFactor: 0.8, minEmbedment: 1 });
     expect(geo.direction).toBe("tangent");
   });
 
@@ -38,6 +38,19 @@ describe("reinforcement rows", () => {
     expect(ltr.x2).toBeLessThan(ltr.x1);
     expect(ltr.y2).toBeLessThan(ltr.y1);
     expect(newReinforcement("b", "nail", ground, "rtl").x2).toBeGreaterThan(ltr.x1);
+  });
+
+  it("gives a row from before the scale factor and the minimum embedment their defaults", () => {
+    const before = newReinforcement("g", "geosynthetic", ground, "ltr");
+    delete before.scaleFactor;
+    delete before.minEmbedment;
+    expect(sanitizeReinforcement(before, "g")).toMatchObject({ scaleFactor: 0.8, minEmbedment: 1 });
+    expect(toEngineReinforcement(before).pullout).toMatchObject({ scaleFactor: 0.8, minEmbedment: 1 });
+    const set = { ...before, scaleFactor: 0.6, minEmbedment: 0 };
+    expect(sanitizeReinforcement(set, "g")).toMatchObject({ scaleFactor: 0.6, minEmbedment: 0 });
+    expect(toEngineReinforcement(set).pullout).toMatchObject({ scaleFactor: 0.6, minEmbedment: 0 });
+    for (const bad of [0, -1, 1.5, "1"]) expect(sanitizeReinforcement({ ...set, scaleFactor: bad }, "g")!.scaleFactor).toBe(0.8);
+    expect(sanitizeReinforcement({ ...set, minEmbedment: -1 }, "g")!.minEmbedment).toBe(1);
   });
 
   it("drops invalid file entries and repairs invalid values", () => {

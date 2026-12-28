@@ -1455,6 +1455,41 @@ fn a_pile_with_a_moment_capacity_says_what_the_bending_check_leaves_out() {
     assert!(!run(def(pile)).contains(&AnalysisWarningCode::PileBendingAtSurface));
 }
 
+#[test]
+fn reinforcement_with_a_short_embedment_is_named() {
+    // a clay slope with one circle; the sheets end `behind` metres past it
+    let sheets = |behind: &[f64], pullout: Value| {
+        let d = json!({
+            "coordinates": [[-20, -15], [-20, 0], [0, 0], [10, 5], [30, 5], [30, -15]],
+            "materials": [{ "name": "Clay", "model": { "kind": "undrained", "unitWeight": 18, "undrainedShearStrength": 25 } }],
+            "customSearchPlanes": [{ "cx": 2, "cy": 8, "radius": 10 }],
+            "customPlanesOnly": true,
+            // at y = 0 the circle is at x = 2 ± 6: 8 on the crest side
+            "reinforcements": behind.iter().map(|b| json!({
+                "x1": 3, "y1": 0, "x2": 8.0 + b, "y2": 0, "tensileCapacity": 100, "application": "passive", "pullout": pullout,
+            })).collect::<Vec<_>>(),
+        });
+        let d: SlopeDefinition = serde_json::from_value(d).unwrap();
+        let mut s = build_slope(&to_canonical_slope_definition(&d, None).unwrap()).unwrap();
+        analyse_slope(&mut s, &mut RunCtx::default()).unwrap();
+        warnings(&s, None)
+            .into_iter()
+            .find(|w| w.code == AnalysisWarningCode::ReinforcementShortEmbedment)
+            .map(|w| w.message)
+    };
+    let interface = json!({ "kind": "interface", "adhesion": 0, "frictionAngle": 20 });
+    assert_eq!(sheets(&[1.5], interface.clone()), None);
+    let one = sheets(&[1.5, 0.5], interface.clone()).unwrap();
+    assert!(
+        one.starts_with("Reinforcement 2 reaches less than the minimum embedment length"),
+        "{one}"
+    );
+    let two = sheets(&[0.5, 1.5, 0.2, 0.9], interface).unwrap();
+    assert!(two.starts_with("Reinforcement 1, 3 and 4 reach "), "{two}");
+    let off = json!({ "kind": "interface", "adhesion": 0, "frictionAngle": 20, "minEmbedment": 0 });
+    assert_eq!(sheets(&[0.5], off), None);
+}
+
 // ── rapid drawdown and combined strengths ─────────────────────────
 
 /// An upstream face, 15 m high at 2:1, with the reservoir drawn down from 13 m to its toe.

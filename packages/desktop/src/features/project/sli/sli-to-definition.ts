@@ -17,6 +17,7 @@
 import { WATER_UNIT_WEIGHT, type AnalysisOptions, type MaterialModel, type SlopeDefinition } from "@cslope/engine";
 import { fields, num, vertexLists, type Fields, type Pt, type SliFile, type SliScenario } from "./sli-read";
 import { MAX_REGIONS } from "../gsz/gsz-to-definition";
+import { INTERFACE_PULLOUT_NOTE } from "../import-notes";
 import { negativeDistributedLoad, negativeLineLoad, noteNegativeLoads, type NegativeLoad } from "../negative-loads";
 
 export interface SliImport {
@@ -912,8 +913,9 @@ export function sliToDefinition(file: SliFile, index: number, fileName = "model.
       if (anch !== 0 && anch !== 2) notes.push(`Support "${f.material}": its anchorage is ${fileOption(anch)}; it is taken as none (only an anchorage at the slope face, the first end, is imported); enter it by hand if needed.`);
       reinforcements.push({
         x1: ax, y1: ay, x2: bx, y2: by, tensileCapacity: ((num(t.ts) ?? 0) * cover * u.F) / u.L, spacing: 1, direction, application,
+        // (the format's pullout has no scale effect factor and no minimum embedment)
         // (the coverage on the pullout as a lower adhesion and friction: 2·(a + σ′v·tan δ)·A; the model takes no coverage of its own)
-        pullout: { kind: "interface", adhesion: (num(t.po_adh) ?? 0) * u.P * cover, frictionAngle: (Math.atan(Math.tan(((num(t.po_fric) ?? 0) * Math.PI) / 180) * cover) * 180) / Math.PI },
+        pullout: { kind: "interface", adhesion: (num(t.po_adh) ?? 0) * u.P * cover, frictionAngle: (Math.atan(Math.tan(((num(t.po_fric) ?? 0) * Math.PI) / 180) * cover) * 180) / Math.PI, scaleFactor: 1, minEmbedment: 0 },
         ...(anch === 2 ? { end1Capacity: ((num(t.conn_strength) ?? num(t.ts) ?? 0) * cover * u.F) / u.L } : {}),
       });
     }
@@ -927,6 +929,7 @@ export function sliToDefinition(file: SliFile, index: number, fileName = "model.
       });
     } else unsupported.set(String(type), (unsupported.get(String(type)) ?? 0) + 1);
   }
+  if (reinforcements.some((r) => r.pullout?.kind === "interface")) notes.push(INTERFACE_PULLOUT_NOTE);
   const supportNames: Record<string, string> = { "3": "soil nail", "5": "pile", "6": "user-defined" };
   for (const [type, n] of unsupported) {
     const what = `${n} support element${n === 1 ? "" : "s"}`;

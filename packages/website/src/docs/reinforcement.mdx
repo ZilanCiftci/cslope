@@ -34,12 +34,50 @@ Where the slip surface crosses the element, the force it can carry is the smalle
 
 - **None (ends fully anchored)**: the element is held at both ends; only T limits the force.
 - **Bond strength along the element**: a pullout resistance per meter of element, **Bond strength (kN/m)**, acting over the **Bonded length, end 2 (m)** (0 means the whole element, as for a soil nail). In a definition written for Python or as JSON, leave out `bondedLength` for the whole element: `0` there means no bond at all.
-- **Interface friction (overburden)**: for a geosynthetic, the resistance per meter is $r = 2\,(a + \sigma'_v \tan\delta)$, with the **Adhesion a (kPa)**, the **Interface friction δ (°)** and the vertical effective stress at the element. This resistance is per meter of slope and is not divided by S; T, the plate and the anchorage are. The app takes contact over the full width: for a sheet that covers a fraction A of the slope, reduce a and tan δ by the same fraction (a definition has `coverage` for this). $\sigma'_v$ is the weight of the soil and of water standing on the ground above the element, less the pore pressure. A surface load above the element does not raise it, which is on the safe side.
+- **Interface friction (overburden)**: for a geosynthetic, the resistance per meter is $r = 2\,(a + \alpha\,\sigma'_v \tan\delta)$, with the **Adhesion a (kPa)**, the **Interface friction δ (°)**, the **Scale factor α** and the vertical effective stress at the element. A sheet that reaches less than **Min. embedment (m)** behind the slip surface carries nothing ([Geosynthetics: pullout by FHWA GEC 11](#geosynthetics-pullout-by-fhwa-gec-11)). This resistance is per meter of slope and is not divided by S; T, the plate and the anchorage are. The app takes contact over the full width: for a sheet that covers a fraction A of the slope, reduce a and tan δ by the same fraction (a definition has `coverage` for this). $\sigma'_v$ is the weight of the soil and of water standing on the ground above the element, less the pore pressure. A surface load above the element does not raise it, which is on the safe side.
 - **Development length from each end**: the tensile capacity develops linearly from each end over **Development length, end 1 (m)** and **Development length, end 2 (m)**; 0 means that end is fully anchored.
 
 With pullout, **Plate / connection, end 1 (kN)** and **Anchorage, end 2 (kN)** limit the force that the ends can take. Where the slip surface crosses the free length of a tieback, between the head and the bonded length, the plate is all that holds the head: with **Plate / connection, end 1 (kN)** at 0 the element carries nothing on such a surface. The app starts a grouted tieback with the plate equal to T; in a definition `end1Capacity` is 0 when it is left out.
 
 cSlope applies the force where the element crosses the base of the slip surface. An element that crosses the [tension crack](/docs/analysis#tension-crack) instead carries nothing on that surface, so the factor of safety can drop when a crack becomes deep enough to reach an anchor near the crest.
+
+#### Geosynthetics: pullout by FHWA GEC 11
+
+Two fields of the interface friction follow the manual of the US Federal Highway Administration, GEC 11 (Berg et al. 2009). The manual writes the pullout resistance of a sheet, per meter of slope, as
+
+$$P_r = F^* \, \alpha \, \sigma'_v \, L_e \, C$$
+
+(vol. I, eq. 3-2, p. 3-16; here with full coverage). In cSlope:
+
+| Term | Meaning | In cSlope |
+| --- | --- | --- |
+| $F^*$ | Friction between the sheet and the soil. From pullout tests; without them $\tfrac{2}{3}\tan\varphi$ for a geosynthetic (vol. I, eq. 3-8, p. 3-21) | $\tan\delta$, from **Interface friction δ** |
+| $\alpha$ | Scale effect correction factor: a sheet that stretches does not mobilize its friction evenly along its length | **Scale factor α** |
+| $\sigma'_v$ | Vertical effective stress at the sheet | Computed at each point along the element |
+| $L_e$ | Length behind the slip surface, in the stable ground | Measured for each slip surface |
+| $C$ | 2, the two faces of the sheet | 2 |
+
+The manual gives four rules. cSlope applies the first two for you; the other two depend on what you enter.
+
+1. **Scale factor α.** Without test data the manual recommends 0.8 for geogrids and 0.6 for geotextiles, and gives 1.0 for steel (vol. I, p. 3-16 and Table 3-6, p. 3-17). The default is 0.8. **For a geotextile, enter 0.6**: cSlope does not know which product the sheet is. The factor reduces the friction only. The manual's equation has no adhesion, so an adhesion that you enter is used as it is.
+2. **Minimum embedment.** *Only count reinforcement that extends 3 ft (1 m) beyond the surface to account for pullout resistance* (vol. II, p. 9-14). The default is 1 m. On every slip surface of the search, a sheet with a shorter length behind that surface carries nothing, also when it has an anchorage at end 2. When this happens on the critical surface, a note in the result names the elements. The length is measured along the element from the slip surface to its end, or to where it enters the sliding mass again; a part in the air does not count. The manual sets no minimum for the side in the sliding mass, and cSlope has none there. 0 turns the rule off.
+3. **Factor of safety on pullout.** The manual uses 1.5 in granular soil and 2 in cohesive soil (vol. II, p. 9-5). **cSlope does not apply it.** To include it, divide the adhesion and tan δ by it: for δ = 20° and 1.5, enter δ = atan(tan 20° / 1.5) = 13.6°. This is besides the division by F of a passive element.
+4. **No adhesion in the long term.** For long-term pullout in cohesive soil the manual uses the effective friction angle with zero cohesion (vol. II, p. 9-14). **Enter 0 as the adhesion**, unless you check a short-term case with values from tests.
+
+**Example.** A geogrid with δ = 20° and no adhesion lies under 2 m of soil of 20 kN/m³, so $\sigma'_v$ = 40 kPa, and reaches 3 m behind the slip surface:
+
+- $r = 2 \times 0.8 \times 40 \times \tan 20° = 23.3$ kN/m per meter, and the pullout resistance is 23.3 × 3 = 69.9 kN/m.
+- With α = 1 it would be 87.4 kN/m, and for a geotextile, α = 0.6, 52.4 kN/m.
+- With a factor of safety of 1.5 on pullout (δ = 13.6°), 46.6 kN/m.
+- If the geogrid reached only 0.8 m behind the slip surface it would carry nothing: 0.8 m is less than 1 m. Without the minimum it would carry 18.6 kN/m.
+
+The force that the element carries is the smallest of this, the pullout on the side of the sliding mass and T.
+
+**Models from before these fields** get the defaults, α = 0.8 and 1 m, when they are opened. The friction part of their pullout is then 20 % lower, sheets that hardly pass the slip surface no longer count, and the factor of safety can be lower. A saved result of such a model is marked as out of date. To get the earlier calculation back, set **Scale factor α** to 1 and **Min. embedment (m)** to 0. The other kinds of pullout, bond strength and development length, have neither field and do not change.
+
+The finite element analysis uses α, but not the minimum embedment: it has no slip surface to measure from.
+
+- Berg, R.R., Christopher, B.R. & Samtani, N.C. (2009). *Design and Construction of Mechanically Stabilized Earth Walls and Reinforced Soil Slopes*. FHWA-NHI-10-024 (vol. I) and FHWA-NHI-10-025 (vol. II), FHWA GEC 011. Federal Highway Administration, Washington, D.C.
 
 #### An element crossed more than once
 
