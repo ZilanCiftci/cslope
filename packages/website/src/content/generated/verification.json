@@ -1,10 +1,10 @@
 {
  "summary": {
-  "problems": 191,
-  "results": 403,
-  "publishedValues": 248,
-  "problemsWithPublished": 152,
-  "literatureProblems": 181,
+  "problems": 194,
+  "results": 406,
+  "publishedValues": 250,
+  "problemsWithPublished": 154,
+  "literatureProblems": 184,
   "reliabilityQuantities": 26
  },
  "problems": [
@@ -5076,10 +5076,10 @@
    "published": [
     {
      "value": 1,
-     "method": "Bishop simplified, circular",
-     "source": "Leshchinsky & Han (2004)",
+     "source": "Leshchinsky & Han",
+     "method": "Bishop simplified",
      "analysis": "Bishop simplified",
-     "computed": 1.01
+     "computed": 1.0148
     },
     {
      "value": 1.01,
@@ -5091,14 +5091,11 @@
    "results": [
     {
      "method": "Bishop simplified",
-     "computed": 1.01,
-     "programs": {
-      "min": 1.01,
-      "max": 1.01
-     }
+     "computed": 1.0148,
+     "programs": null
     }
    ],
-   "note": "Leshchinsky & Han give 1.00 with Bishop's method for every variant of the wall (the reinforcement was designed for that value), and a finite-difference value."
+   "note": "Leshchinsky & Han give 1.00 with Bishop's method for every variant of the wall (the reinforcement was designed for that value), and a finite-difference value. They print no circle for this case; the circle here is the critical one of another program's version of it. A search with cSlope finds a lower Bishop value, 0.974 (2.6 % below the paper), on a circle that ends vertically at the crest."
   },
   {
    "id": "V066e",
@@ -5134,6 +5131,27 @@
     }
    ],
    "note": "Leshchinsky & Han give 1.00 with Bishop's method for every variant of the wall (the reinforcement was designed for that value), and a finite-difference value. Here the reinforcement keeps the baseline strength of 10 kN/m, as in the program compared with, not the 11.6 kN/m designed for the surcharge, so the published 1.00 is not directly comparable."
+  },
+  {
+   "id": "V066f",
+   "title": "Leshchinsky & Han MSE wall, another program's version of the water case",
+   "reference": "A slope stability program's version of the water case of Leshchinsky & Han (2004), J. Geotech. Geoenviron. Eng. 130(12); not the paper's case (V066d).",
+   "literature": true,
+   "commercial": false,
+   "surface": "fixed",
+   "units": "SI",
+   "published": [],
+   "results": [
+    {
+     "method": "Bishop simplified",
+     "computed": 1.01,
+     "programs": {
+      "min": 1.01,
+      "max": 1.01
+     }
+    }
+   ],
+   "note": "Leshchinsky & Han's factors of safety are not shown here: their wall has water on both sides and an effective stress analysis (V066d), and this version has neither the water in front of the wall nor the pore pressure in the fill. The problem compares cSlope with another program on the same input, and covers a material with its own water table."
   },
   {
    "id": "V101",
@@ -6773,6 +6791,57 @@
     }
    ],
    "note": "The manual computes the example by hand with 12 slices. Its second stage, with the undrained strength on every slice, has F = 1.52 with both methods; in the third stage the drained strength is lower on slices at both ends of the surface, which gives 1.44. cSlope reports the factor of the third stage."
+  },
+  {
+   "id": "V108a",
+   "title": "Duncan, Wright & Brandon fig. 8.4, reinforced slope on rock, force not divided by F (method A)",
+   "reference": "Duncan, Wright & Brandon (2014), Soil Strength and Slope Stability, 2nd ed., §8.7, fig. 8.4, pp. 164–165.",
+   "literature": true,
+   "commercial": false,
+   "surface": "fixed",
+   "units": "SI",
+   "published": [
+    {
+     "value": 1.62,
+     "source": "Duncan, Wright & Brandon",
+     "method": "Spencer",
+     "analysis": "Spencer",
+     "computed": 1.6204
+    }
+   ],
+   "results": [
+    {
+     "method": "Spencer",
+     "computed": 1.6204,
+     "programs": null
+    }
+   ],
+   "note": "The book gives 1.62 for forces that are not divided by the factor of safety (method A) and 1.46 for forces that are (method B, V108b), each on its own critical circle, from the crest to just above the toe."
+  },
+  {
+   "id": "V108b",
+   "title": "Duncan, Wright & Brandon fig. 8.4, reinforced slope on rock, force divided by F (method B)",
+   "reference": "Duncan, Wright & Brandon (2014), Soil Strength and Slope Stability, 2nd ed., §8.7, fig. 8.4, pp. 164–165.",
+   "literature": true,
+   "commercial": false,
+   "surface": "fixed",
+   "units": "SI",
+   "published": [
+    {
+     "value": 1.46,
+     "source": "Duncan, Wright & Brandon",
+     "method": "Spencer",
+     "analysis": "Spencer",
+     "computed": 1.4591
+    }
+   ],
+   "results": [
+    {
+     "method": "Spencer",
+     "computed": 1.4591,
+     "programs": null
+    }
+   ]
   },
   {
    "id": "V090",
