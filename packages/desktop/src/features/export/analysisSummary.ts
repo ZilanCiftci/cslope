@@ -424,6 +424,12 @@ export function buildAnalysisSummary(input: AnalysisSummaryInput): SummarySectio
   if (options.minFailureDist) {
     search.push({ label: "Minimum entry-exit distance", value: `${fmt(options.minFailureDist)} m` });
   }
+  if (options.maxEntryAngle) {
+    search.push({ label: "Largest entry angle", value: `${fmt(options.maxEntryAngle)}°` });
+  }
+  if (options.maxExitAngle) {
+    search.push({ label: "Largest exit angle", value: `${fmt(options.maxExitAngle)}°` });
+  }
   if (options.minSlipDepth) {
     search.push({ label: "Minimum slip depth", value: `${fmt(options.minSlipDepth)} m` });
   }

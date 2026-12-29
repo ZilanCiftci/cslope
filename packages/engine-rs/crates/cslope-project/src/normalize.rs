@@ -1584,7 +1584,7 @@ fn custom_plane(raw: &Value, index: usize, cx: &Ctx) -> Option<Value> {
 
 // ── Options ─────────────────────────────────────────────────────
 
-const OPTION_KEYS: [&str; 31] = [
+const OPTION_KEYS: [&str; 33] = [
     "slices",
     "iterations",
     "refinedIterations",
@@ -1601,6 +1601,8 @@ const OPTION_KEYS: [&str; 31] = [
     "tensionCrackAuto",
     "tensionCrackStrength",
     "tensionCrackAngle",
+    "maxEntryAngle",
+    "maxExitAngle",
     "compositeSurfaces",
     "compositeBase",
     "seismicHorizontal",
@@ -1759,6 +1761,12 @@ fn analysis_options(raw: &Value, cx: &Ctx) -> Obj {
     }
     if let Some(a) = num(o.get("tensionCrackAngle")).filter(|a| *a > 0.0 && *a < 90.0) {
         set(&mut out, "tensionCrackAngle", json!(a));
+    }
+    // absent: no limit
+    for key in ["maxEntryAngle", "maxExitAngle"] {
+        if let Some(a) = num(o.get(key)).filter(|a| *a > 0.0 && *a < 90.0) {
+            set(&mut out, key, json!(a));
+        }
     }
     if str_of(o.get("searchMethod")) == Some("block") {
         set(&mut out, "searchMethod", json!("block"));
@@ -2996,6 +3004,40 @@ mod tests {
             assert_eq!(read(other), None);
         }
         assert!(cx.unknown.borrow().is_empty());
+    }
+
+    #[test]
+    fn the_largest_entry_and_exit_angles_are_kept_in_their_range() {
+        let cx = Ctx {
+            strict: true,
+            today: "2026-12-29",
+            next_id: Cell::new(100),
+            unknown: RefCell::new(Vec::new()),
+            notes: RefCell::new(Vec::new()),
+        };
+        for key in ["maxEntryAngle", "maxExitAngle"] {
+            let read = |v: Value| {
+                analysis_options(&serde_json::json!({ key: v }), &cx)
+                    .get(key)
+                    .cloned()
+            };
+            assert_eq!(read(serde_json::json!(60)), Some(serde_json::json!(60.0)));
+            // 0 is no limit, the default, and is not written
+            for other in [
+                serde_json::json!(0),
+                serde_json::json!(-5),
+                serde_json::json!(90),
+                serde_json::json!("60"),
+                Value::Null,
+            ] {
+                assert_eq!(read(other), None);
+            }
+        }
+        assert!(cx.unknown.borrow().is_empty());
+        assert_eq!(
+            analysis_options(&serde_json::json!({}), &cx).get("maxEntryAngle"),
+            None
+        );
     }
 
     #[test]

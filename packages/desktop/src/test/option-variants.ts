@@ -34,6 +34,8 @@ export const OPTION_VARIANTS: { name: string; patch: Patch }[] = [
   { name: "tension crack depth and water", patch: { tensionCrackDepth: 2, tensionCrackWater: 0.5 } },
   ...[true, false].map((v) => ({ name: `tensionCrackAuto ${v}`, patch: { tensionCrackAuto: v } })),
   { name: "tensionCrackAngle 60", patch: { tensionCrackAngle: 60 } },
+  { name: "maxEntryAngle 60", patch: { maxEntryAngle: 60 } },
+  { name: "maxExitAngle 30", patch: { maxExitAngle: 30 } },
   ...[true, false].map((v) => ({ name: `compositeSurfaces ${v}`, patch: { compositeSurfaces: v } })),
   ...[true, false].map((v) => ({ name: `compositeBase ${v}`, patch: { compositeBase: v } })),
   { name: "seismic loads", patch: { seismicHorizontal: 0.1, seismicVertical: -0.05 } },

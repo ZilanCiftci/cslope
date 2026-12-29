@@ -449,6 +449,7 @@ export function modelToSli(model: ModelEntry): { text: string; notes: string[] }
   if (opts.partialFactors) notes.push("The partial factors are not written; the analysis uses the given values.");
   if (opts.fem?.enabled) notes.push("The finite element analysis is not written.");
   if (opts.bothDirections) notes.push("The analysis of both directions is not written; the model's direction is.");
+  if (opts.maxEntryAngle || opts.maxExitAngle) notes.push("The largest entry and exit angles of the surfaces are not written.");
   if (opts.minSlipDepth || opts.minSlipArea) notes.push("The minimum depth and area of the surfaces are not written.");
   if (def.earlierStage) notes.push("The earlier stage is not written.");
   for (const m of def.materials) if (m.depthRange) notes.push(`"${m.name}": its depth range is not written.`);

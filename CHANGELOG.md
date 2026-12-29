@@ -4,6 +4,8 @@ All notable changes to cSlope. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+- Search: the **largest entry angle** and the **largest exit angle** of a slip surface can be set, for every kind of surface (**Max. entry angle** and **Max. exit angle** in the analysis options; `maxEntryAngle` and `maxExitAngle`, in Python `options.max_entry_angle` and `options.max_exit_angle`). A steeper surface gets no factor of safety, and a custom surface says why. No limit is the default, and existing models give the same results.
+- Documentation: what the largest entry and exit angles are for, which angles the sources give, and why a limit can only raise the factor of safety on circles, with the effect on the verification problems.
 - Tension crack: the automatic depth can use the **developed strength**, c/F and tan φ/F with the factor of safety of each surface, after the US Army Corps of Engineers' EM 1110-2-1902 (**Strength in the crack depth** in the analysis options; `tensionCrackStrength: "developed"`, in Python `options.tension_crack_strength`). Full strength is still the default, and existing models give the same results. The crack is shallower when F is above 1, and a search takes about three times as long. A surface whose depth does not settle gets no factor of safety, and a note counts them (warning code `crack-depth-not-settled`).
 - Results: the summary and the PDF give the depth of the tension crack on the critical surface, and for an automatic depth the strength it was computed with (`criticalSurface.crack.strength`).
 - Documentation: how the automatic crack depth is computed with either strength, when it can give too high a factor, and how to model a cracked dry crust after SGI Vägledning 8.

@@ -90,7 +90,7 @@ trait Codec {
 }
 
 /// In the order of the enum (checked in the tests).
-const REJECTIONS: [SurfaceRejection; 11] = [
+const REJECTIONS: [SurfaceRejection; 13] = [
     SurfaceRejection::NoGroundCrossing,
     SurfaceRejection::NotThroughSoil,
     SurfaceRejection::OutsideModel,
@@ -101,6 +101,8 @@ const REJECTIONS: [SurfaceRejection; 11] = [
     SurfaceRejection::NoDrivingMoment,
     SurfaceRejection::Drawdown,
     SurfaceRejection::CrackDepthNotSettled,
+    SurfaceRejection::EntryTooSteep,
+    SurfaceRejection::ExitTooSteep,
     SurfaceRejection::NotConverged,
 ];
 
@@ -404,7 +406,9 @@ mod tests {
                 | SurfaceRejection::NoDrivingMoment
                 | SurfaceRejection::Drawdown
                 | SurfaceRejection::NotConverged
-                | SurfaceRejection::CrackDepthNotSettled => {}
+                | SurfaceRejection::CrackDepthNotSettled
+                | SurfaceRejection::EntryTooSteep
+                | SurfaceRejection::ExitTooSteep => {}
             }
         }
     }

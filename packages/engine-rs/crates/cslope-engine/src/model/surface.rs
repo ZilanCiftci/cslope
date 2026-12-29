@@ -11,7 +11,9 @@ use crate::js;
 use crate::math::interpolation::get_y_at_x;
 use crate::model::composite::unique_numbers;
 use crate::model::geometry_ops::{polyline_y_from, Polyline, Side};
-use crate::model::slope::Slope;
+use crate::model::slope::{SearchPlane, Slope};
+use crate::types::analysis::SurfaceRejection;
+use crate::types::geometry::Slice;
 use std::collections::HashSet;
 use std::f64::consts::PI;
 
@@ -272,6 +274,94 @@ pub fn fit_polyline_to_ground(slope: &Slope, input: &[Pt]) -> Option<Vec<Pt>> {
     }
     out.push(exit_pt);
     Some(out)
+}
+
+/// Tolerance (°) in comparing an end's inclination with an angle: a numerical
+/// one, for an end drawn at the angle itself (a block surface's end segment,
+/// the crack at a limiting base inclination, which is found with finite
+/// steps along the surface).
+pub const END_ANGLE_TOLERANCE: f64 = 1e-3;
+
+/// Inclinations (°) of an evaluated surface at its two ends: at the entry
+/// positive descending into the soil, at the exit positive rising to the
+/// ground.
+///
+/// Where they are measured is an implementation choice: SGI Vägledning 8
+/// (p. 58) speaks of the entry and exit angles ("in- och utfallsvinklarna")
+/// and does not say how they are measured on a circle. Here it is on the
+/// surface as analysed, at the end points themselves: the tangent of a
+/// circle, which is steepest there, and the outermost straight part of a
+/// polyline or of the floor that a composite circle follows. A tension crack
+/// is not a part of the surface: below one the entry is the crack's bottom.
+pub fn end_inclinations(plane: &SearchPlane, slices: &[Slice]) -> Option<[f64; 2]> {
+    let (first, last) = (slices.first()?, slices.last()?);
+    let degrees = |dy: f64, dx: f64| (js::math::atan2(dy, dx) * 180.0) / PI;
+    if let Some(points) = plane.points.as_deref().filter(|p| p.len() >= 2) {
+        let n = points.len();
+        // The crack at a limiting inclination lies up to 1e-6 of the length
+        // before the kink where the polyline flattens (find_angle_crack_x).
+        let start = match plane.crack {
+            Some(c) => {
+                let x = c[0] + 2e-6 * (points[n - 1][0] - points[0][0]);
+                (0..n - 1).rev().find(|&i| points[i][0] <= x).unwrap_or(0)
+            }
+            None => 0,
+        };
+        let ([ax, ay], [bx, by]) = (points[start], points[start + 1]);
+        let ([cx, cy], [dx, dy]) = (points[n - 2], points[n - 1]);
+        return Some([degrees(ay - by, bx - ax), degrees(dy - cy, dx - cx)]);
+    }
+    // (a plane built without its circle has no inclination)
+    if plane.radius <= 0.0 {
+        return None;
+    }
+    // (positive left of the centre)
+    let tangent = |x: f64| {
+        let t = js::math::max(-1.0, js::math::min(1.0, (plane.cx - x) / plane.radius));
+        (js::math::asin(t) * 180.0) / PI
+    };
+    // The end slice of a composite circle that is on the floor there.
+    let on_floor = |s: &Slice| s.circular == Some(false);
+    let chord = |s: &Slice| degrees(s.y0_bottom - s.y1_bottom, s.x_right - s.x_left);
+    let entry = if on_floor(first) {
+        chord(first)
+    } else {
+        tangent(plane.crack.unwrap_or(plane.lc)[0])
+    };
+    let exit = if on_floor(last) {
+        -chord(last)
+    } else {
+        -tangent(plane.rc[0])
+    };
+    Some([entry, exit])
+}
+
+/// Whether an evaluated surface is steeper at an end than the options
+/// `maxEntryAngle` and `maxExitAngle` allow, and at which (the entry first).
+/// None without a limit.
+///
+/// SGI Vägledning 8 (2023, pp. 57–58; read in the original): circular
+/// surfaces can become steeper in the active and passive zones "än de
+/// brottvinklar som uppstår vid respektive typ av brott i friktionsjord",
+/// which gives errors where drained strength governs there; "Då bör in- och
+/// utfallsvinklarna begränsas". Duncan, Wright & Brandon (2014, p. 241): it
+/// is "helpful to place constraints on the inclination of the slip surface
+/// in an automatic search". The limits are the user's: no source gives a
+/// value for every soil, and the engine has none of its own.
+pub fn steep_end(slope: &Slope, plane: &SearchPlane, slices: &[Slice]) -> Option<SurfaceRejection> {
+    let (max_entry, max_exit) = (slope.max_entry_angle(), slope.max_exit_angle());
+    if max_entry.is_none() && max_exit.is_none() {
+        return None;
+    }
+    let [entry, exit] = end_inclinations(plane, slices)?;
+    let above = |angle: f64, max: Option<f64>| max.is_some_and(|m| angle > m + END_ANGLE_TOLERANCE);
+    if above(entry, max_entry) {
+        Some(SurfaceRejection::EntryTooSteep)
+    } else if above(exit, max_exit) {
+        Some(SurfaceRejection::ExitTooSteep)
+    } else {
+        None
+    }
 }
 
 /// Kinematic and geometric admissibility of a polyline surface: x strictly

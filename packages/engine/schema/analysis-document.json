@@ -125,6 +125,20 @@
             "null"
           ]
         },
+        "maxEntryAngle": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "maxExitAngle": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "maxIterations": {
           "format": "uint32",
           "minimum": 0,

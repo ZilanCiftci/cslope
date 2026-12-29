@@ -17,6 +17,7 @@ No trial surface gave a factor of safety. Every surface was skipped for one of t
 - **A slope that faces the other way.** Without search limits the message says *The ground is higher at the left end of the model than at the right end, but the sliding direction is right to left: if the slope faces the other way, change the sliding direction.* Change the direction in the options.
 - **Ranges that miss the slope.** Ranges on level ground, or so narrow that no circle between them passes through the soil, find nothing. Widen them, or untick **Restrict entry/exit ranges** to let surfaces enter and exit anywhere on the ground.
 - **Minimum size.** A **Min. slip depth** or **Min. slip area** larger than the slope leaves no surface. Set them to 0. (A **Min. entry–exit distance** is never taken longer than 0.9 × the length of the ground, so it alone does not.)
+- **Entry and exit angles.** With a **Max. entry angle** or **Max. exit angle** the message says how many of the surfaces were steeper than allowed. Raise the angle, or set it to 0 for no limit ([Entry and exit angles](/docs/search#entry-and-exit-angles)).
 - **Bedrock or high strength** under the whole sliding mass: surfaces that would enter it are not analyzed. Turn on **Composite surfaces along bedrock** (on by default) so that circles follow its top.
 - **Custom surfaces only.** With **Only analyze these surfaces**, the message adds why each custom surface has no factor, for example *Custom surface 1: …*.
 

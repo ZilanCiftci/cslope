@@ -1,7 +1,7 @@
 {
-  "sourceHash": "b3642d4d21a98c74274f9d7bb7a8ffff5fef0c163daa8d1be4410252a79030d8",
-  "bundleSha256": "a090a971863730ab0fd6900216d1231a20d217ec07aec0f611655b805e00a6e7",
-  "bytes": 1327219,
+  "sourceHash": "b04df69a9947806fea84238284685d6fa33dd37d7c8b599057f658b173cdaa30",
+  "bundleSha256": "2048854779d59ee46dd0f7b227a37e1a063cb450ab0a94b3a669e6ff8362d84a",
+  "bytes": 1327396,
   "jspdf": "4.2.1",
   "sources": [
     "packages/desktop/src/assets/fonts/LiberationSans-Bold.ttf",

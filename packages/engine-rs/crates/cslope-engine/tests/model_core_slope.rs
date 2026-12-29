@@ -712,6 +712,9 @@ fn rejects_invalid_options() {
             "porePressureHead must be",
         ),
         (json!({ "searchMethod": 5 }), "searchMethod must be"),
+        (json!({ "maxEntryAngle": 90 }), "maxEntryAngle must be"),
+        (json!({ "maxEntryAngle": "NaN" }), "maxEntryAngle must be"),
+        (json!({ "maxExitAngle": -1 }), "maxExitAngle must be"),
         (
             json!({ "tensionCrackStrength": "mobilized" }),
             "tensionCrackStrength must be 'full' or 'developed'",

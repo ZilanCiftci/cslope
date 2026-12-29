@@ -403,6 +403,17 @@ describe("parseProjectFile: analysis options", () => {
     }
   });
 
+  it("keeps a largest entry and exit angle between 0 and 90°, and drops any other value", () => {
+    for (const key of ["maxEntryAngle", "maxExitAngle"] as const) {
+      const read = (v: unknown) => parseOne({ options: { [key]: v } }).options;
+      expect(read(60)[key]).toBe(60);
+      // 0 is no limit, the default, and is not stored
+      for (const v of [0, -5, 90, NaN, "60", null, undefined]) {
+        expect(read(v), String(v)).not.toHaveProperty(key);
+      }
+    }
+  });
+
   it("keeps valid choices, data points and opt-in flags", () => {
     const { options } = parseOne({
       options: {

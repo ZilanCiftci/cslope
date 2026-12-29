@@ -60,6 +60,8 @@ class AnalysisOptions(TypedDict):
     intersliceFunction: NotRequired[Optional[IntersliceFunctionType]]
     iterations: NotRequired[Optional[int]]
     janbuCorrection: NotRequired[Optional[bool]]
+    maxEntryAngle: NotRequired[Optional[float]]
+    maxExitAngle: NotRequired[Optional[float]]
     maxIterations: NotRequired[Optional[int]]
     method: NotRequired[Optional[AnalysisMethod]]
     minFailureDist: NotRequired[Optional[float]]
