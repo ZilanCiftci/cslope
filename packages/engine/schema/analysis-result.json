@@ -96,11 +96,6 @@
           "type": "string"
         },
         {
-          "const": "steep-drained-end",
-          "description": "An end of the critical surface is steeper than the failure angle of\nthe soil there (45° + φ′/2 at the entry, 45° − φ′/2 at the exit),\ndrained strength governs there, and the end has no largest angle set.",
-          "type": "string"
-        },
-        {
           "const": "option-clamped",
           "description": "Not in TypeScript: an option the engine held to its range.",
           "type": "string"

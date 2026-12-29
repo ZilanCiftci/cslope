@@ -16,7 +16,6 @@ use crate::model::solvers::{
     combined_slices_in_tension, evaluate_plane, janbu_correction_factor, solved_effective_normals,
     EvalScratch, MpSolver,
 };
-use crate::model::surface::{end_inclinations, END_ANGLE_TOLERANCE};
 use crate::model::surface_slide::{frictional_surface_slide, surface_slide_message};
 use crate::types::analysis::{
     AnalysisMethod, AnalysisWarning, AnalysisWarningCode, SearchMethod, SurfaceRejection,
@@ -304,92 +303,6 @@ fn crack_not_settled_message(n: usize) -> String {
             format!("{n} trial surfaces have")
         }
     )
-}
-
-/// Whether drained strength with friction governs at a slice's base: φ′ > 0
-/// and, in a combined analysis, not the undrained strength. Not a curved
-/// strength envelope (Hoek–Brown, a shear-normal function): the sources of
-/// "steep-drained-end" give the failure angles for one φ′.
-fn drained_friction(s: &Slice) -> bool {
-    s.phi > 0.0
-        && s.undrained_governs != Some(true)
-        && s.hoek_brown.is_none()
-        && s.shear_normal.is_none()
-}
-
-/// The critical surface is steeper at an end than the failure angle of the
-/// soil there, where drained strength governs, and that end has no largest
-/// angle in the options. None when it does not apply.
-///
-/// Sources, read in the original:
-/// - SGI Vägledning 8 (2023), pp. 57–58: "Antagandet av en cirkulär-
-///   cylindrisk glidyta kan medföra att glidytor i såväl aktiv- som
-///   passivzoner blir brantare än de brottvinklar som uppstår vid respektive
-///   typ av brott i friktionsjord. Detta medför beräkningsfel i de fall där
-///   dränerad skjuvhållfasthet är dimensionerande i dessa zoner. Då bör in-
-///   och utfallsvinklarna begränsas". It gives no angles there. Its annex on
-///   clay (Tillämpningsbilaga 1, p. 30) has failure planes at 45° − φ′/2 to
-///   the direction of the largest principal stress.
-/// - USACE EM 1110-2-1902 (2003): 45° − φ′/2 for the exit (eq. C-32,
-///   p. C-34), where the ground and the interslice force are horizontal;
-///   45° + φ′D/2 and 45° − φ′D/2 for the ends of a wedge (p. C-8), "only
-///   appropriate where the top surfaces of the active and passive wedges are
-///   horizontal but provides reasonable results for gently inclined slopes"
-///   (p. C-10).
-/// - Duncan, Wright & Brandon (2014), p. 241: a steep exit is best remedied
-///   by an inclination closer to that of the shear plane for passive earth
-///   pressures.
-///
-/// The angle at failure has φ′ in full, not φ′D = atan(tan φ′/F): SGI's
-/// words are the angles "vid brott", and eq. C-32 has φ′. Implementation
-/// choices: φ′ is the one the analysis uses (divided by the partial factor,
-/// as in the block search), of the end slice's base; the inclination is that
-/// of `end_inclinations`; the inclination of the ground is not considered.
-pub fn steep_drained_end_message(
-    slope: &Slope,
-    plane: &SearchPlane,
-    slices: &[Slice],
-) -> Option<String> {
-    let [entry, exit] = end_inclinations(plane, slices)?;
-    let part = |s: &Slice, angle: f64, max: Option<f64>, sign: f64| -> Option<String> {
-        let failure = 45.0 + (sign * (s.phi * 180.0)) / PI / 2.0;
-        if max.is_some() || !drained_friction(s) || angle <= failure + END_ANGLE_TOLERANCE {
-            return None;
-        }
-        Some(format!(
-            "{}° at the {} (45° {} φ′/2 = {}°)",
-            js::num::to_fixed(angle, 1),
-            if sign > 0.0 { "entry" } else { "exit" },
-            if sign > 0.0 { "+" } else { "−" },
-            js::num::to_fixed(failure, 1)
-        ))
-    };
-    let entry = part(slices.first()?, entry, slope.max_entry_angle(), 1.0);
-    let exit = part(slices.last()?, exit, slope.max_exit_angle(), -1.0);
-    let angles = match (&entry, &exit) {
-        (Some(_), Some(_)) => "the largest entry and exit angles",
-        (Some(_), None) => "the largest entry angle",
-        (None, Some(_)) => "the largest exit angle",
-        (None, None) => return None,
-    };
-    let crack = if entry.is_some() {
-        ", or cut off the steep part at the crest with a tension crack (Options › Crack at base angle)"
-    } else {
-        ""
-    };
-    // (a limit only leaves circles out, and the end of a circle cannot be
-    // flattened alone: EM 1110-2-1902, p. C-34; Duncan, Wright & Brandon
-    // 2014, p. 240)
-    let circles = if plane.points.is_none() {
-        " On circles a limit can only raise the factor of safety: compare with the non-circular optimization."
-    } else {
-        ""
-    };
-    let parts: Vec<String> = [entry, exit].into_iter().flatten().collect();
-    Some(format!(
-        "The critical surface is steeper than the failure angle of the soil where drained strength governs: {}. The factor of safety may be wrong (SGI Vägledning 8, pp. 57–58). Set {angles} (Options › Search){crack}.{circles}",
-        parts.join(" and ")
-    ))
 }
 
 /// Warning text for a dangling boundary, numbered from 1 as the user knows it.
@@ -796,11 +709,6 @@ pub(crate) fn show_point(x: f64, y: f64) -> String {
 /// - "crack-depth-not-settled": trial surfaces that lost their factor to a
 ///   crack depth that did not settle (solvers.rs,
 ///   evaluate_developed_crack), with their number.
-/// - "steep-drained-end": the critical surface is steeper at its entry than
-///   45° + φ′/2 or at its exit than 45° − φ′/2, where drained strength
-///   governs and the option `maxEntryAngle` or `maxExitAngle` for that end is
-///   not set (steep_drained_end_message; SGI Vägledning 8, pp. 57–58; USACE
-///   EM 1110-2-1902, 2003, eq. C-32).
 ///
 /// Only the critical surface is checked (all surfaces when none solved, and
 /// those left out for "lower-bishop-factor").
@@ -1070,9 +978,6 @@ pub fn analysis_warnings(
             count: Some(entry_count),
             ..warn(AnalysisWarningCode::SteepEntryTension, t)
         });
-    }
-    if let Some(m) = steep_drained_end_message(slope, crit, slices) {
-        warnings.push(warn(AnalysisWarningCode::SteepDrainedEnd, m));
     }
     let named = warnings.iter().any(|w| {
         matches!(

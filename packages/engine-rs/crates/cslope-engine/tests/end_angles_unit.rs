@@ -1,7 +1,6 @@
 //! The largest entry and exit angles of a slip surface (`maxEntryAngle`,
-//! `maxExitAngle`), for every kind of surface, and the warning
-//! "steep-drained-end" when they are not set (SGI Vägledning 8, pp. 57–58;
-//! USACE EM 1110-2-1902, 2003, eq. C-32).
+//! `maxExitAngle`), for every kind of surface (SGI Vägledning 8, pp. 57–58;
+//! USACE EM 1110-2-1902, 2003, p. C-34).
 #![allow(clippy::disallowed_methods)]
 
 mod common;
@@ -11,11 +10,10 @@ use cslope_engine::api::ctx::RunCtx;
 use cslope_engine::api::run_analysis::run_analysis;
 use cslope_engine::model::build_slope::build_slope;
 use cslope_engine::model::canonical::to_canonical_slope_definition;
-use cslope_engine::model::result_warnings::analysis_warnings;
 use cslope_engine::model::slope::{AnalysisOptionsPatch, SearchPlane, Slope};
 use cslope_engine::model::solvers::analyse_slope;
 use cslope_engine::model::surface::{end_inclinations, END_ANGLE_TOLERANCE};
-use cslope_engine::types::{AnalysisWarningCode, SlopeDefinition, SurfaceRejection};
+use cslope_engine::types::{SlopeDefinition, SurfaceRejection};
 use model_core_support::close;
 use serde_json::{json, Value};
 
@@ -460,95 +458,4 @@ fn says_that_the_limits_left_no_surface() {
             && m.contains("steeper at the entry than allowed. Raise the largest entry angle (Options › Search)"),
         "{m}"
     );
-}
-
-// ── The warning ───────────────────────────────────────────────────
-
-fn steep_message(def: Value, options: Value) -> Option<String> {
-    let s = analysed(&def, options);
-    critical(&s);
-    analysis_warnings(&s, None)
-        .unwrap()
-        .into_iter()
-        .find(|w| w.code == AnalysisWarningCode::SteepDrainedEnd)
-        .map(|w| w.message)
-}
-
-fn on_circle(material: Value, [cx, cy, radius]: [f64; 3]) -> Value {
-    with(
-        slope_def(material),
-        json!({ "customSearchPlanes": [{ "cx": cx, "cy": cy, "radius": radius }], "customPlanesOnly": true }),
-    )
-}
-
-#[test]
-fn warns_of_an_end_steeper_than_the_failure_angle() {
-    // 82.3° > 60° at the entry and 36.9° > 30° at the exit
-    let d = || on_circle(soil(10.0, 30.0), STEEP_EXIT);
-    assert_eq!(
-        steep_message(d(), json!({})).unwrap(),
-        "The critical surface is steeper than the failure angle of the soil where drained strength governs: 82.3° at the entry (45° + φ′/2 = 60.0°) and 36.9° at the exit (45° − φ′/2 = 30.0°). The factor of safety may be wrong (SGI Vägledning 8, pp. 57–58). Set the largest entry and exit angles (Options › Search), or cut off the steep part at the crest with a tension crack (Options › Crack at base angle). On circles a limit can only raise the factor of safety: compare with the non-circular optimization."
-    );
-    // an end with a limit is the user's choice, whatever its value
-    let m = steep_message(d(), json!({ "maxEntryAngle": 85 })).unwrap();
-    assert!(
-        !m.contains("at the entry") && m.contains("36.9° at the exit"),
-        "{m}"
-    );
-    assert!(!m.contains("tension crack"), "{m}");
-    let m = steep_message(d(), json!({ "maxExitAngle": 40 })).unwrap();
-    assert!(
-        m.contains("at the entry") && !m.contains("at the exit"),
-        "{m}"
-    );
-    assert_eq!(
-        steep_message(d(), json!({ "maxEntryAngle": 85, "maxExitAngle": 40 })),
-        None
-    );
-}
-
-#[test]
-fn does_not_warn_at_the_failure_angle_itself() {
-    // block surfaces with the default end angles, 60° and 30°
-    let d = block_def(soil(15.0, 30.0));
-    let o = json!({ "searchMethod": "block", "iterations": 300, "refinedIterations": 60 });
-    assert_eq!(steep_message(d, o), None);
-}
-
-#[test]
-fn does_not_warn_where_undrained_strength_governs() {
-    assert_eq!(
-        steep_message(on_circle(clay(60.0), STEEP_EXIT), json!({})),
-        None
-    );
-    let combined = |su: f64| json!({ "kind": "mohr-coulomb", "unitWeight": 20, "cohesion": 10, "frictionAngle": 30, "cFactor": 1, "cohesionUndrained": su });
-    // Each end by its own strength: a high undrained strength governs nowhere;
-    // one of 8 kPa at the exit, but not at the steep entry, where the normal
-    // stress is so low that the drained strength is lower still.
-    let m = |su| steep_message(on_circle(combined(su), STEEP_EXIT), json!({})).unwrap();
-    assert!(m(500.0).contains("at the entry") && m(500.0).contains("at the exit"));
-    assert!(m(8.0).contains("at the entry") && !m(8.0).contains("at the exit"));
-}
-
-#[test]
-fn the_friction_angle_is_the_one_of_the_analysis() {
-    // tan 30°/1.25: 24.79°, 57.4° and 32.6°
-    let m = steep_message(
-        on_circle(soil(10.0, 30.0), STEEP_EXIT),
-        json!({ "partialFactors": { "cu": 1.4, "cohesion": 1.25, "tanPhi": 1.25, "variableLoad": 1.3 } }),
-    )
-    .unwrap();
-    assert!(
-        m.contains("45° + φ′/2 = 57.4°") && m.contains("45° − φ′/2 = 32.6°"),
-        "{m}"
-    );
-}
-
-#[test]
-fn a_crack_at_the_failure_angle_removes_the_warning_at_the_entry() {
-    let d = on_circle(soil(10.0, 30.0), toe_circle());
-    assert!(steep_message(d.clone(), json!({}))
-        .unwrap()
-        .contains("68.4° at the entry"));
-    assert_eq!(steep_message(d, json!({ "tensionCrackAngle": 60 })), None);
 }

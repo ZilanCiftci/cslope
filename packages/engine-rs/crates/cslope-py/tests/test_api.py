@@ -72,18 +72,13 @@ def test_examples(name, method):
     assert math.isclose(r["minFOS"], EXPECTED[(name, method)], rel_tol=1e-6, abs_tol=0)
     assert r["criticalSurface"]["fos"] == r["minFOS"]
     assert r["criticalSlices"] and r["allSurfaces"]
-    # The examples' warnings, exactly. The loaded clay crust's
+    # Every example but the loaded clay crust runs without a warning. Its
     # critical circle has a steepest slice with N' < 0, reported as
     # negative-effective-normal and steep-entry-tension: while the steep ends
     # of a circle were cut into narrower slices (until 2026-11-11) for
     # Bishop, and again since the search's first pass of 11 radii along the
     # ground (#158, #160) found a lower circle with a steeper entry.
-    # It and the slope with a water table have a critical circle steeper than
-    # the failure angle in soil with friction (steep-drained-end, 2026-12-29).
-    warnings = {
-        "clay_crust_with_load": ["negative-effective-normal", "steep-entry-tension", "steep-drained-end"],
-        "slope_with_water_table": ["steep-drained-end"],
-    }.get(name, [])
+    warnings = ["negative-effective-normal", "steep-entry-tension"] if name == "clay_crust_with_load" else []
     assert [w["code"] for w in r["warnings"]] == warnings
 
 

@@ -456,7 +456,6 @@ export type AnalysisWarningCode =
   | "combined-undrained-in-tension"
   | "reinforcement-short-embedment"
   | "crack-depth-not-settled"
-  | "steep-drained-end"
   | "option-clamped"
   | "unusual-input";
 

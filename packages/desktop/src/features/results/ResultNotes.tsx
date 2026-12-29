@@ -22,10 +22,6 @@ const WARNING_HELP: Partial<Record<AnalysisWarningCode, { helpTopic: string; hel
     helpTopic: "Crack depth that does not settle",
     helpPage: "troubleshooting#crack-depth-that-does-not-settle",
   },
-  "steep-drained-end": {
-    helpTopic: "Critical surface steeper than the failure angle",
-    helpPage: "troubleshooting#critical-surface-steeper-than-the-failure-angle",
-  },
 };
 
 interface ResultNote {

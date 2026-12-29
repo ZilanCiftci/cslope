@@ -102,26 +102,6 @@ With **Developed strength** the crack depth and the factor of safety are compute
 - Run with **Full strength** and compare the factors.
 - Or clear the automatic depth and enter a depth no larger than the thickness of the upper layer. The crack should not go into a weak foundation (EM 1110-2-1902, p. C-36).
 
-## Critical surface steeper than the failure angle
-
-> The critical surface is steeper than the failure angle of the soil where drained strength governs: … at the entry (45° + φ′/2 = …) and … at the exit (45° − φ′/2 = …). The factor of safety may be wrong (SGI Vägledning 8, pp. 57–58). …
-
-The warning is common: most critical circles in soil with friction are steep at the crest. It is shown for an end of the critical surface when all of these hold:
-
-- the soil at the base of the outermost slice has φ′ > 0, and in a combined analysis its undrained strength does not govern there. Soil with both c′ and φ′ counts; undrained soil does not, nor soil with a curved strength envelope;
-- the surface is steeper there than 45° + φ′/2 (entry) or 45° − φ′/2 (exit). φ′ is that of the analysis, so with partial factors tan φ′ is divided by its factor;
-- no largest angle is set for that end.
-
-The angles are those for level ground; the warning does not take the inclination of the ground into account. Where the ground is inclined at the end of the surface, judge the angle yourself.
-
-What to do:
-
-- Run Morgenstern-Price with **Non-circular optimization** and compare the factors.
-- Set **Max. entry angle** and **Max. exit angle** in the options, under Search. On circles alone this raises the factor ([Entry and exit angles](/docs/search#entry-and-exit-angles)).
-- At the crest, set **Crack at base angle**, which cuts the steep part off ([Tension crack](/docs/analysis#tension-crack)).
-
-An angle you have set for an end is taken as your choice, and the warning for that end is not shown.
-
 ## Lower factor on a surface without equilibrium
 
 > The minimum may be too high: a circle left out because it did not reach equilibrium, from (-7.642, 10) to (5.67, 0.18), has F = 1.189 with Bishop's method, below the reported 1.239. Run Bishop to compare.

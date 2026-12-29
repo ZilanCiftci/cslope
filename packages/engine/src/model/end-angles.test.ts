@@ -6,7 +6,6 @@
 
 import { describe, it, expect } from "vitest";
 import type { SlopeDefinition } from "../types/slope-definition";
-import { runAnalysis } from "../api/run-analysis";
 import { buildSlope } from "./build-slope";
 import { toCanonicalSlopeDefinition } from "./canonical";
 import { analyseSlope } from "./solvers";
@@ -45,12 +44,5 @@ describe("the largest entry and exit angles", () => {
     expect([s.maxEntryAngle, s.maxExitAngle]).toEqual([60, 30]);
     expect(() => s.updateAnalysisOptions({ maxEntryAngle: 90 })).toThrow(/maxEntryAngle/);
     expect(() => s.updateAnalysisOptions({ maxExitAngle: -1 })).toThrow(/maxExitAngle/);
-  });
-
-  it("have a warning when they are not set", () => {
-    const codes = (o: Partial<AnalysisOptions>) =>
-      (runAnalysis(def, { ...DEFAULT_ANALYSIS_OPTIONS, method: "Bishop", ...o }).warnings ?? []).map((w) => w.code);
-    expect(codes({})).toContain("steep-drained-end");
-    expect(codes({ maxEntryAngle: 85, maxExitAngle: 40 })).not.toContain("steep-drained-end");
   });
 });

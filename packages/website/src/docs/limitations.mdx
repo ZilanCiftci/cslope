@@ -21,7 +21,7 @@ cSlope is an early version: its number on the [changelog](/changelog) starts wit
 - **Non-circular optimization in soil with little or no friction.** The optimized factor can be well below the circle's and below the finite element and limit analysis results, with every method; Bishop's also depends on the axis point. Compare them before you rely on it ([Too low a factor after the optimization](/docs/search#too-low-a-factor-after-the-optimization)).
 - **Very thin slides** parallel to a cohesionless slope face are below what the slices can represent. The result warns when the face's infinite-slope factor tan φ′/tan β is lower than the critical surface's, or when the critical surface is a shallow slide in cohesionless soil ([Troubleshooting](/docs/troubleshooting#shallow-slides-in-cohesionless-soil)).
 - **Steep entries.** Where a surface enters steeper than 70°, cohesion can hold the slices only with tension at the base, which soil cannot take. The result warns, and a tension crack at a base angle removes the steep part.
-- **Circles steeper than the failure angle.** A circle can be steeper at its ends than the angles at which soil with friction fails, 45° + φ′/2 at the crest and 45° − φ′/2 at the toe. cSlope does not limit the angles by itself. The result warns, and you can set the largest entry and exit angles ([Entry and exit angles](/docs/search#entry-and-exit-angles)).
+- **Circles steeper than the failure angle.** A circle can be steeper at its ends than the angles at which soil with friction fails, 45° + φ′/2 at the crest and 45° − φ′/2 at the toe. cSlope does not limit the angles by itself. You can set the largest entry and exit angles ([Entry and exit angles](/docs/search#entry-and-exit-angles)).
 
 ## Water
 

@@ -788,10 +788,6 @@ pub enum AnalysisWarningCode {
     /// Trial surfaces without a factor: the depth of their tension crack
     /// with developed strength did not settle.
     CrackDepthNotSettled,
-    /// An end of the critical surface is steeper than the failure angle of
-    /// the soil there (45° + φ′/2 at the entry, 45° − φ′/2 at the exit),
-    /// drained strength governs there, and the end has no largest angle set.
-    SteepDrainedEnd,
     /// Not in TypeScript: an option the engine held to its range.
     OptionClamped,
     /// Not in TypeScript: a value that is hardly meant (model/input_limits.rs).
