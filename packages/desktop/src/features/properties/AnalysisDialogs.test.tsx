@@ -94,6 +94,28 @@ describe("OptionsDialogApp", () => {
     expect(sent.rapidDrawdown!.waterBefore.map((p) => p[0])).toEqual([0, 40]);
   });
 
+  it.each([
+    ["Maximum entry angle", "maxEntryAngle"],
+    ["Maximum exit angle", "maxExitAngle"],
+  ] as const)("sets and removes the %s", (label, key) => {
+    render(<OptionsDialogApp />);
+    hydrate();
+    const field = screen.getByLabelText(label);
+    expect(field).toHaveValue("0");
+    fireEvent.change(field, { target: { value: "60" } });
+    fireEvent.blur(field);
+    expect(opts()[key]).toBe(60);
+    expect(lastSent().options[key]).toBe(60);
+    // 90° is no angle to limit to
+    fireEvent.change(field, { target: { value: "90" } });
+    fireEvent.blur(field);
+    expect(opts()[key]).not.toBe(90);
+    // 0: no limit, the default, not stored
+    fireEvent.change(field, { target: { value: "0" } });
+    fireEvent.blur(field);
+    expect(opts()[key]).toBeUndefined();
+  });
+
   it("switches the analysis direction", async () => {
     render(<OptionsDialogApp />);
     hydrate();

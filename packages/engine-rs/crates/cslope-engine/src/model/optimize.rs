@@ -835,6 +835,10 @@ impl LayerSeeds {
             return Ok(None);
         }
 
+        // End segments no steeper than the largest entry and exit angles (°).
+        let capped = |angle: f64, max: Option<f64>| {
+            max.map_or(angle, |m| js::math::min(angle, (m * PI) / 180.0))
+        };
         let mut candidates: Vec<Candidate> = Vec::new();
         for a in &grid {
             let phi_a = phi_above(slope, mi, a.x, a.top)?;
@@ -843,7 +847,7 @@ impl LayerSeeds {
                 a.x,
                 a.y,
                 -1.0,
-                js::math::tan(PI / 4.0 + phi_a / 2.0),
+                js::math::tan(capped(PI / 4.0 + phi_a / 2.0, slope.max_entry_angle())),
             );
             let Some(entry) = entry else { continue };
             if entry[0] < entry_l - 1e-9 || entry[0] > entry_r + 1e-9 {
@@ -854,8 +858,13 @@ impl LayerSeeds {
                     continue;
                 }
                 let phi_b = phi_above(slope, mi, b.x, b.top)?;
-                let exit =
-                    ray_to_ground(ground, b.x, b.y, 1.0, js::math::tan(PI / 4.0 - phi_b / 2.0));
+                let exit = ray_to_ground(
+                    ground,
+                    b.x,
+                    b.y,
+                    1.0,
+                    js::math::tan(capped(PI / 4.0 - phi_b / 2.0, slope.max_exit_angle())),
+                );
                 let Some(exit) = exit else { continue };
                 if exit[0] < exit_l - 1e-9 || exit[0] > exit_r + 1e-9 {
                     continue;

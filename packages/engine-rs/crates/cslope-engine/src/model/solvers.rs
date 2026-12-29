@@ -26,6 +26,7 @@ use crate::model::search::{
 use crate::model::slices::{get_slices_at, SliceScratch, WATER_LINE_GAP};
 use crate::model::slope::{Pt, SearchPlane, Slope};
 use crate::model::steps::{run_steps_with_hint, BoxedSteps, PlaneSteps, Step};
+use crate::model::surface::steep_end;
 use crate::types::analysis::{
     AnalysisMethod, IntersliceFunctionType, SearchMethod, SurfaceRejection,
 };
@@ -1948,10 +1949,25 @@ pub fn evaluate_plane(
     scratch: &mut EvalScratch,
 ) -> Result<()> {
     if slope.developed_crack() {
-        evaluate_developed_crack(slope, plane, mp_solver, scratch)
+        evaluate_developed_crack(slope, plane, mp_solver, scratch)?;
+        // The largest entry and exit angles apply to the surface below the
+        // crack it ends up with, not to those tried on the way.
+        if plane.fos.is_some() {
+            if let Some(why) = steep_end(slope, plane, plane.slices.as_deref().unwrap_or(&[])) {
+                reject_steep(plane, why);
+            }
+        }
+        Ok(())
     } else {
         evaluate_plane_at(slope, plane, None, mp_solver, scratch)
     }
+}
+
+/// Leaves a plane without a factor: steeper at an end than the options allow.
+fn reject_steep(plane: &mut SearchPlane, why: SurfaceRejection) {
+    plane.fos = None;
+    plane.converged = Some(true);
+    plane.rejection = Some(why);
 }
 
 /// A plane whose tension crack has the depth with developed strength, which
@@ -2084,6 +2100,16 @@ fn evaluate_plane_at(
             pts.push([s.x_right, s.y1_bottom]);
         }
         plane.composite = Some(pts);
+    }
+
+    // Steeper at an end than the options allow (with a crack depth that
+    // depends on F: checked when it has settled, in evaluate_plane).
+    if crack_fos.is_none() {
+        if let Some(why) = steep_end(slope, plane, &slices) {
+            reject_steep(plane, why);
+            plane.slices = Some(slices);
+            return Ok(());
+        }
     }
 
     // Minimum depth: shallower surfaces are not analysed. Surfaces that

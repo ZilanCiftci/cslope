@@ -169,6 +169,32 @@ pub struct AnalysisOptions {
         deserialize_with = "crate::types::json::opt_num"
     )]
     pub tension_crack_angle: Option<f64>,
+    /// Largest inclination (°, 0 < angle < 90; not set or 0: no limit) of a
+    /// slip surface where it goes down into the soil at the crest, for every
+    /// kind of surface. A steeper surface is not analysed (rejection
+    /// "entry-too-steep"). Measured on the surface as analysed, below a
+    /// tension crack when there is one: `tensionCrackAngle` cuts the steep
+    /// part off first, and this limit rejects what is still too steep. SGI
+    /// Vägledning 8, pp. 57–58, asks for limited entry and exit angles where
+    /// drained strength governs at the ends; it gives no value.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::types::json::opt_num"
+    )]
+    pub max_entry_angle: Option<f64>,
+    /// Largest inclination (°, 0 < angle < 90; not set or 0: no limit) of a
+    /// slip surface where it rises to the ground at the toe, for every kind
+    /// of surface. A steeper surface is not analysed (rejection
+    /// "exit-too-steep"). A surface that still descends at its exit is never
+    /// too steep. SGI Vägledning 8, pp. 57–58; USACE EM 1110-2-1902 (2003),
+    /// p. C-34; Duncan, Wright & Brandon (2014), p. 241.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::types::json::opt_num"
+    )]
+    pub max_exit_angle: Option<f64>,
     /// Composite circles (default true): a circle that reaches impenetrable
     /// material (bedrock on the base of the model) follows its top there
     /// instead of being rejected (model/composite.ts). False: such circles are
@@ -400,6 +426,8 @@ pub fn default_analysis_options() -> AnalysisOptions {
         tension_crack_auto: None,
         tension_crack_strength: None,
         tension_crack_angle: None,
+        max_entry_angle: None,
+        max_exit_angle: None,
         composite_surfaces: None,
         composite_base: None,
         seismic_horizontal: None,
@@ -610,6 +638,10 @@ pub enum SurfaceRejection {
     /// The depth of the tension crack with developed strength, which depends
     /// on the factor of safety, did not settle.
     CrackDepthNotSettled,
+    /// Steeper at its entry than the option `maxEntryAngle`.
+    EntryTooSteep,
+    /// Steeper at its exit than the option `maxExitAngle`.
+    ExitTooSteep,
     /// The solver did not converge (or gave a negative factor, or a slice with m_α ≤ 0).
     NotConverged,
 }
@@ -637,6 +669,12 @@ impl SurfaceRejection {
             }
             SurfaceRejection::CrackDepthNotSettled => {
                 "the depth of the tension crack with developed strength did not settle"
+            }
+            SurfaceRejection::EntryTooSteep => {
+                "the surface is steeper at its entry than the largest entry angle"
+            }
+            SurfaceRejection::ExitTooSteep => {
+                "the surface is steeper at its exit than the largest exit angle"
             }
             SurfaceRejection::NotConverged => "the solver did not converge",
         }
@@ -750,6 +788,10 @@ pub enum AnalysisWarningCode {
     /// Trial surfaces without a factor: the depth of their tension crack
     /// with developed strength did not settle.
     CrackDepthNotSettled,
+    /// An end of the critical surface is steeper than the failure angle of
+    /// the soil there (45° + φ′/2 at the entry, 45° − φ′/2 at the exit),
+    /// drained strength governs there, and the end has no largest angle set.
+    SteepDrainedEnd,
     /// Not in TypeScript: an option the engine held to its range.
     OptionClamped,
     /// Not in TypeScript: a value that is hardly meant (model/input_limits.rs).

@@ -525,6 +525,7 @@ def every_field() -> Model:
     o.min_slip_depth, o.tension_crack_depth, o.tension_crack_water = 0.5, 1.0, 0.5
     o.tension_crack_auto, o.tension_crack_angle = True, 60
     o.tension_crack_strength = "developed"
+    o.max_entry_angle, o.max_exit_angle = 60, 30
     o.max_iterations, o.min_failure_dist, o.min_slip_area = 20, 0.1, 0.1
     o.janbu_correction = o.non_circular_optimization = o.composite_base = True
     o.interslice_function = "data-point-specified"
@@ -635,6 +636,29 @@ def test_the_strength_in_the_automatic_crack_depth(tmp_path):
     assert Project.open(tmp_path / "c.cslp").models[0].options.tension_crack_strength == "developed"
     m.options.tension_crack_strength = None
     assert "tensionCrackStrength" not in m.data["options"]
+
+
+def test_the_largest_entry_and_exit_angles(tmp_path):
+    m = quick(slope())
+    assert m.options.max_entry_angle is None and "maxEntryAngle" not in m.data["options"]
+    free = m.analyse(threads=2)
+    m.options.max_entry_angle = 45
+    m.options.max_exit_angle = 20
+    held = m.analyse(threads=2)
+    # surfaces are left out, so the lowest factor cannot be lower
+    assert held.fos > free.fos
+    p = Project()
+    p.add_model(m)
+    p.save(tmp_path / "a.cslp")
+    read = Project.open(tmp_path / "a.cslp").models[0].options
+    assert (read.max_entry_angle, read.max_exit_angle) == (45, 20)
+    m.options.max_entry_angle = 0  # no limit, not written
+    m.options.max_exit_angle = None
+    assert "maxEntryAngle" not in m.data["options"] and "maxExitAngle" not in m.data["options"]
+    assert m.analyse(threads=2).fos == free.fos
+    for value in (90, -1):
+        with pytest.raises(ValueError, match="max_entry_angle"):
+            m.options.max_entry_angle = value
 
 
 def test_the_limit_of_f3d_is_kept_in_a_project(tmp_path):

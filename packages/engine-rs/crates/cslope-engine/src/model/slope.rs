@@ -241,6 +241,18 @@ pub struct AnalysisOptionsPatch {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::types::json::present_num"
+    )]
+    pub max_entry_angle: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::types::json::present_num"
+    )]
+    pub max_exit_angle: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
         deserialize_with = "crate::types::json::truthy"
     )]
     pub composite_surfaces: Option<bool>,
@@ -505,6 +517,8 @@ impl AnalysisOptionsPatch {
             tension_crack_auto,
             tension_crack_strength,
             tension_crack_angle,
+            max_entry_angle,
+            max_exit_angle,
             composite_surfaces,
             composite_base,
             seismic_horizontal,
@@ -545,6 +559,8 @@ impl From<&AnalysisOptions> for AnalysisOptionsPatch {
             tension_crack_auto: o.tension_crack_auto,
             tension_crack_strength: o.tension_crack_strength.map(Into::into),
             tension_crack_angle: o.tension_crack_angle,
+            max_entry_angle: o.max_entry_angle,
+            max_exit_angle: o.max_exit_angle,
             composite_surfaces: o.composite_surfaces,
             composite_base: o.composite_base,
             seismic_horizontal: o.seismic_horizontal,
@@ -699,6 +715,8 @@ pub struct Slope {
     tension_crack_auto: bool,
     tension_crack_strength: TensionCrackStrength,
     tension_crack_angle: f64,
+    max_entry_angle: f64,
+    max_exit_angle: f64,
     composite_surfaces: bool,
     composite_base: bool,
     drawdown_before: Option<Box<Slope>>,
@@ -804,6 +822,8 @@ impl Slope {
                 .tension_crack_strength
                 .unwrap_or(TensionCrackStrength::Full),
             tension_crack_angle: d.tension_crack_angle.unwrap_or(0.0),
+            max_entry_angle: d.max_entry_angle.unwrap_or(0.0),
+            max_exit_angle: d.max_exit_angle.unwrap_or(0.0),
             composite_surfaces: d.composite_surfaces.unwrap_or(true),
             composite_base: d.composite_base.unwrap_or(false),
             drawdown_before: None,
@@ -1264,6 +1284,16 @@ impl Slope {
     /// Limiting base inclination of a tension crack (°; 0: none).
     pub fn tension_crack_angle(&self) -> f64 {
         self.tension_crack_angle
+    }
+
+    /// Largest inclination of a surface at its entry (°; None: no limit).
+    pub fn max_entry_angle(&self) -> Option<f64> {
+        (self.max_entry_angle > 0.0).then_some(self.max_entry_angle)
+    }
+
+    /// Largest inclination of a surface at its exit (°; None: no limit).
+    pub fn max_exit_angle(&self) -> Option<f64> {
+        (self.max_exit_angle > 0.0).then_some(self.max_exit_angle)
     }
 
     /// Whether circles follow the top of impenetrable material (composite surfaces).
@@ -2269,6 +2299,26 @@ impl Slope {
                 ));
             }
             self.tension_crack_angle = a;
+        }
+        for (key, given, own) in [
+            (
+                "maxEntryAngle",
+                opts.max_entry_angle,
+                &mut self.max_entry_angle,
+            ),
+            (
+                "maxExitAngle",
+                opts.max_exit_angle,
+                &mut self.max_exit_angle,
+            ),
+        ] {
+            let Some(a) = given else { continue };
+            if !a.is_finite() || a < 0.0 || a >= 90.0 {
+                return Err(EngineError::new(format!(
+                    "{key} must be ≥ 0 and less than 90°"
+                )));
+            }
+            *own = a;
         }
         if let Some(w) = opts.tension_crack_water {
             if !w.is_finite() || w < 0.0 || w > 1.0 {

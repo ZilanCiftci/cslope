@@ -94,6 +94,8 @@ _OPTION_RANGES = {
     "seismicHorizontal": "more than 0 and at most 1 (0: none)",
     "seismicVertical": "-1 to 1 (0: none)",
     "tensionCrackAngle": "more than 0 and less than 90 (None: none)",
+    "maxEntryAngle": "more than 0 and less than 90 (None: no limit)",
+    "maxExitAngle": "more than 0 and less than 90 (None: no limit)",
     "tensionCrackWater": "0 to 1",
     "waterUnitWeight": "more than 0 (None: 9.807)",
 }

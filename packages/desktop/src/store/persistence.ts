@@ -1634,6 +1634,13 @@ function normalizeAnalysisOptions(raw: unknown): AnalysisOptions {
     ...(typeof o.tensionCrackAngle === "number" && Number.isFinite(o.tensionCrackAngle) && o.tensionCrackAngle > 0 && o.tensionCrackAngle < 90
       ? { tensionCrackAngle: o.tensionCrackAngle }
       : {}),
+    // absent: no limit
+    ...(typeof o.maxEntryAngle === "number" && Number.isFinite(o.maxEntryAngle) && o.maxEntryAngle > 0 && o.maxEntryAngle < 90
+      ? { maxEntryAngle: o.maxEntryAngle }
+      : {}),
+    ...(typeof o.maxExitAngle === "number" && Number.isFinite(o.maxExitAngle) && o.maxExitAngle > 0 && o.maxExitAngle < 90
+      ? { maxExitAngle: o.maxExitAngle }
+      : {}),
     ...(o.searchMethod === "block" ? { searchMethod: "block" as const } : {}),
     ...(angleRangeOrNull(o.blockActiveAngle) ? { blockActiveAngle: angleRangeOrNull(o.blockActiveAngle) } : {}),
     ...(angleRangeOrNull(o.blockPassiveAngle) ? { blockPassiveAngle: angleRangeOrNull(o.blockPassiveAngle) } : {}),

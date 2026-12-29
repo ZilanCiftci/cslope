@@ -135,11 +135,44 @@ The script compares the regenerated verification table with the committed one an
 | 2026-12-28 | Verification: V066d as the paper's full case (water on both sides), the earlier model as V066f; V108a/b, a reinforced slope on a rock foundation | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.940 → 0.930 | 1.515 → 1.507 | 25 s (4 workers, load 2.8 at start) |
 | 2026-12-28 | Geosynthetic pullout: scale factor alpha (default 0.8) and minimum embedment (default 1 m) after FHWA GEC 11 | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.930 → 0.930 | 1.507 → 1.507 | 370 s (4 workers, load 0.2 at start) |
 | 2026-12-29 | Tension crack: developed strength (c/F, tan φ/F) as an option for the automatic depth; full strength stays the default | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.930 → 0.930 | 1.507 → 1.507 | not run; the engine's tests against the golden results passed (143 s) |
+| 2026-12-29 | Largest entry and exit angles of the slip surface as options (off by default) and the warning steep-drained-end | 0 | 0.315 → 0.315 | 0.454 → 0.454 | 0.930 → 0.930 | 1.507 → 1.507 | not run; the engine's tests against the golden results passed (154 s) |
 <!-- summary-end -->
 
 ## Entries
 
 <!-- entries -->
+
+### 2026-12-29: Largest entry and exit angles of the slip surface as options (off by default) and the warning steep-drained-end
+
+Compared with ae7dc2e. Errors are relative to the reference, in percent. Verification run time: not run; the engine's tests against the golden results passed (154 s).
+
+**Against other programs (midpoint of their range):** 0 moved (0 closer to the reference, 0 further).
+
+| Result | Reference | Before | After | Error before | Error after |
+|---|---|---|---|---|---|
+| **Mean error (n = 301)** | | | | -0.199 % | -0.199 % |
+| **Mean absolute error** | | | | 0.315 % | 0.315 % |
+| **RMS error** | | | | 0.454 % | 0.454 % |
+| **Largest error** | | | | 2.009 % | 2.009 % |
+
+**Against the papers:** 0 moved (0 closer to the reference, 0 further).
+
+| Result | Reference | Before | After | Error before | Error after |
+|---|---|---|---|---|---|
+| **Mean error (n = 130)** | | | | -0.119 % | -0.119 % |
+| **Mean absolute error** | | | | 0.930 % | 0.930 % |
+| **RMS error** | | | | 1.507 % | 1.507 % |
+| **Largest error** | | | | 6.591 % | 6.591 % |
+
+**Finite elements against their references (FE, finite differences, limit analysis, theory):** 0 moved (0 closer to the reference, 0 further).
+
+| Result | Reference | Before | After | Error before | Error after |
+|---|---|---|---|---|---|
+| **Mean error (n = 34)** | | | | -0.278 % | -0.278 % |
+| **Mean absolute error** | | | | 2.011 % | 2.011 % |
+| **RMS error** | | | | 2.733 % | 2.733 % |
+| **Largest error** | | | | 6.325 % | 6.325 % |
+
 
 ### 2026-12-29: Tension crack: developed strength (c/F, tan φ/F) as an option for the automatic depth; full strength stays the default
 

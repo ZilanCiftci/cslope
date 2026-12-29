@@ -116,6 +116,15 @@ describe("analysis summary", () => {
     expect(value(full, "Result", "Tension crack")).toBeUndefined();
   });
 
+  it("gives the largest entry and exit angles when they are set", () => {
+    const s = buildAnalysisSummary(input({ options: { ...DEFAULT_ANALYSIS_OPTIONS, maxEntryAngle: 60, maxExitAngle: 27.5 } }));
+    expect(value(s, "Search", "Largest entry angle")).toBe("60°");
+    expect(value(s, "Search", "Largest exit angle")).toBe("27.5°");
+    const none = buildAnalysisSummary(input({ options: DEFAULT_ANALYSIS_OPTIONS }));
+    expect(value(none, "Search", "Largest entry angle")).toBeUndefined();
+    expect(value(none, "Search", "Largest exit angle")).toBeUndefined();
+  });
+
   it("warns of a Morgenstern-Price closest pair, not of an iteration limit", () => {
     const cs = { ...RESULT.criticalSurface!, converged: false, closestPair: true, equilibriumGap: 0.0196 };
     const s = buildAnalysisSummary(input({ result: { ...RESULT, criticalSurface: cs } }));

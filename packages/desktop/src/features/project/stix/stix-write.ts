@@ -348,6 +348,7 @@ export function modelToStixDocuments(model: ModelEntry): { docs: Map<string, Jso
     notes.push(`The direction of sliding (to the ${def.orientation === "rtl" ? "left" : "right"}) is not written, and an import of the file into cSlope would take the other; set the search to the right slope there.`);
   }
   if (def.analysisLimits) notes.push("The entry and exit ranges are not written (the format limits the search with zones).");
+  if (opts.maxEntryAngle || opts.maxExitAngle) notes.push("The largest entry and exit angles of the surfaces are not written.");
   if (opts.partialFactors) notes.push("The partial factors are not written; the calculation is deterministic with the given values.");
   if (opts.tensionCrackDepth || opts.tensionCrackAuto || opts.tensionCrackAngle) notes.push("The tension crack is not written.");
   if (analysisType === "Spencer" && opts.method === "Morgenstern-Price" && opts.intersliceFunction && opts.intersliceFunction !== "constant") notes.push(`Morgenstern-Price with the ${opts.intersliceFunction} interslice function is written as Spencer (a constant function).`);

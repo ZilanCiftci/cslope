@@ -522,6 +522,16 @@ export class Slope {
     return this._get("tensionCrackAngle");
   }
 
+  /** Largest inclination of a surface at its entry (°; 0: no limit). */
+  get maxEntryAngle(): number {
+    return this._get("maxEntryAngle");
+  }
+
+  /** Largest inclination of a surface at its exit (°; 0: no limit). */
+  get maxExitAngle(): number {
+    return this._get("maxExitAngle");
+  }
+
   /** Whether circles follow the top of impenetrable material (composite surfaces). */
   get compositeSurfaces(): boolean {
     return this._get("compositeSurfaces");

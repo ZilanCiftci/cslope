@@ -508,6 +508,33 @@ export function OptionsSection({ plain = false }: OptionsSectionProps) {
             />
           </label>
           <label className="flex flex-col gap-0.5">
+            <Label>Max. entry angle (°)</Label>
+            <DraftNumberInput
+              value={options.maxEntryAngle ?? 0}
+              min={0}
+              max={89.9}
+              step={5}
+              // no limit is the default and is not stored
+              onValueChange={(v) => v >= 0 && v < 90 && setOptions({ maxEntryAngle: v || undefined })}
+              onClear={() => setOptions({ maxEntryAngle: undefined })}
+              aria-label="Maximum entry angle"
+              title="Surfaces steeper than this where they enter the soil at the crest are not analyzed. Failure angle in drained soil below level ground: 45° + φ′/2 (USACE EM 1110-2-1902). 0 = no limit."
+            />
+          </label>
+          <label className="flex flex-col gap-0.5">
+            <Label>Max. exit angle (°)</Label>
+            <DraftNumberInput
+              value={options.maxExitAngle ?? 0}
+              min={0}
+              max={89.9}
+              step={5}
+              onValueChange={(v) => v >= 0 && v < 90 && setOptions({ maxExitAngle: v || undefined })}
+              onClear={() => setOptions({ maxExitAngle: undefined })}
+              aria-label="Maximum exit angle"
+              title="Surfaces rising more steeply than this where they leave the soil at the toe are not analyzed. Failure angle in drained soil below level ground: 45° − φ′/2 (USACE EM 1110-2-1902). 0 = no limit."
+            />
+          </label>
+          <label className="flex flex-col gap-0.5">
             <Label>Min. entry–exit distance (m)</Label>
             <DraftNumberInput
               value={options.minFailureDist ?? 0}

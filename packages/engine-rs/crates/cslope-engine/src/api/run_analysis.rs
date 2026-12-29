@@ -295,6 +295,27 @@ fn limits_direction_message(slope: &Slope) -> Option<String> {
     None
 }
 
+/// Of the surfaces tried, those steeper at an end than the options
+/// `maxEntryAngle` and `maxExitAngle` allow. None without any.
+fn too_steep_message(tried: usize, entry: usize, exit: usize) -> Option<String> {
+    let (ends, angles) = match (entry, exit) {
+        (0, 0) => return None,
+        (_, 0) => ("entry", "largest entry angle"),
+        (0, _) => ("exit", "largest exit angle"),
+        _ => ("entry or exit", "largest entry and exit angles"),
+    };
+    let n = entry + exit;
+    let are = if n == 1 {
+        "was left out because it is"
+    } else {
+        "were left out because they are"
+    };
+    Some(format!(
+        "{n} of {tried} trial {} {are} steeper at the {ends} than allowed. Raise the {angles} (Options › Search) or change the search limits.",
+        if tried == 1 { "surface" } else { "surfaces" }
+    ))
+}
+
 /// The ground rises in the sliding direction: a guess (a hillside behind a
 /// ditch also does), so it is said only when no other cause is known.
 fn ground_direction_message(slope: &Slope) -> Option<String> {
@@ -373,11 +394,24 @@ pub fn analysis_result(
                 }
             )
         });
+        let count = |why| {
+            slope
+                .search()
+                .iter()
+                .filter(|p| p.rejection == Some(why))
+                .count()
+        };
+        let too_steep = too_steep_message(
+            tried,
+            count(SurfaceRejection::EntryTooSteep),
+            count(SurfaceRejection::ExitTooSteep),
+        );
         return Err(crate::error::EngineError::new(format!(
             "No valid slip surface was found. {}{}",
             limits_direction_message(slope)
                 .or(steep)
                 .or(not_converged)
+                .or(too_steep)
                 .or_else(|| ground_direction_message(slope))
                 .unwrap_or_else(|| {
                     "Check the search limits, the geometry and the material strengths.".to_string()

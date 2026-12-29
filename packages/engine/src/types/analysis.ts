@@ -95,6 +95,22 @@ export interface AnalysisOptions {
    */
   tensionCrackAngle?: number;
   /**
+   * Largest inclination (°, 0 < angle < 90; not set or 0: no limit) of a slip
+   * surface where it goes down into the soil at the crest, for every kind of
+   * surface. A steeper surface is not analysed (rejection "entry-too-steep").
+   * Measured below a tension crack when there is one: `tensionCrackAngle`
+   * cuts the steep part off first, and this limit rejects what is still too
+   * steep. SGI Vägledning 8, pp. 57–58.
+   */
+  maxEntryAngle?: number;
+  /**
+   * Largest inclination (°, 0 < angle < 90; not set or 0: no limit) of a slip
+   * surface where it rises to the ground at the toe, for every kind of
+   * surface. A steeper surface is not analysed (rejection "exit-too-steep").
+   * SGI Vägledning 8, pp. 57–58; USACE EM 1110-2-1902 (2003), p. C-34.
+   */
+  maxExitAngle?: number;
+  /**
    * Composite circles (default true): a circle that reaches impenetrable
    * material (bedrock on the base of the model) follows its top there
    * instead of being rejected (model/composite.ts). False: such circles are
@@ -365,6 +381,8 @@ export type SurfaceRejection =
   | "no-driving-moment"
   | "drawdown"
   | "crack-depth-not-settled"
+  | "entry-too-steep"
+  | "exit-too-steep"
   | "not-converged";
 
 /**
@@ -438,6 +456,7 @@ export type AnalysisWarningCode =
   | "combined-undrained-in-tension"
   | "reinforcement-short-embedment"
   | "crack-depth-not-settled"
+  | "steep-drained-end"
   | "option-clamped"
   | "unusual-input";
 

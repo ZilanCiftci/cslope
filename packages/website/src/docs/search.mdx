@@ -66,6 +66,39 @@ Very shallow surfaces at the ground surface can give a low factor of safety that
 - **Min. slip area (m²)**: surfaces whose sliding mass (cross-section area per meter) is smaller than this are left out of the search. 0 means no limit, the default. A limit hides small surfaces, such as a low cut at the toe; use it to skip shallow slips you do not want to analyze.
 - **Min. entry–exit distance (m)**: surfaces whose entry and exit points are closer than this (the straight distance between them; horizontally for planar surfaces) are not analyzed. 0 means no limit; a distance longer than 0.9 × the length of the ground is taken as that. In a cohesionless fill (a road bank's 45° edge, a loose fill over clay) the search otherwise finds a thin slide in the fill before any deeper mechanism; when the critical surface is such a slide (its base on average less than 1 m, or a tenth of the ground relief around it, below the ground, with half its base or more in cohesionless soil), the result warns and points to this setting, the minimum depth and the minimum area.
 
+## Entry and exit angles
+
+Two settings in the options leave out surfaces with a steep end. They apply to every kind of surface: circles, composite circles, block surfaces, optimized surfaces and custom surfaces.
+
+- **Max. entry angle (°)**: surfaces steeper than this where they enter the soil at the crest are not analyzed. 0 means no limit, the default.
+- **Max. exit angle (°)**: surfaces rising more steeply than this where they leave the soil at the toe are not analyzed. 0 means no limit, the default.
+
+**Why.** Soil with friction fails along planes at a certain angle. Below level ground the angle is
+
+$$
+45° + \frac{\varphi'}{2} \ \text{at the crest (active)}, \qquad 45° - \frac{\varphi'}{2} \ \text{at the toe (passive)}
+$$
+
+A circle can be steeper than that at its ends. SGI Vägledning 8 (2023, pp. 57–58) says that this gives errors in the calculation where drained strength governs in these zones, and that the entry and exit angles should then be limited. It gives no values there. The US Army Corps of Engineers' manual EM 1110-2-1902 (2003, p. C-34) gives 45° − φ′/2 for the exit, where the ground and the forces between the slices are horizontal, and warns that a surface that exits too steeply can give a factor that is much too high or much too low.
+
+**What the angles are measured on.** The surface as it is analyzed, at its two ends: the tangent of a circle, the outermost segment of a polyline, or the bedrock where a composite circle ends along it. With a tension crack the surface begins at the bottom of the crack, and the entry angle is the one there. A **Crack at base angle** no larger than the max. entry angle therefore cuts the steep part off, and no surface is left out for its entry.
+
+**Which angles to set.** cSlope has no values of its own; the choice is yours. The formulas above are for level ground. According to the manual (p. C-10), such angles give reasonable results also for gently inclined ground. In layered soil, take φ′ of the soil at that end. In the block search, an end angle left empty is never steeper than the limit.
+
+**Example.** Benchmark V001 (Arai & Tagyo 1985, example 1) has φ′ = 15°, so the angles are 52.5° and 37.5°. The critical circle enters at 67.4° and the result warns.
+
+| Analysis | Factor of safety |
+| --- | --- |
+| Bishop, circles, no limits | 1.404 |
+| Bishop, circles, max. entry angle 52.5° and max. exit angle 37.5° | 1.461 |
+| Bishop, circles, crack at base angle 52.5° | 1.383 |
+| Morgenstern-Price, non-circular optimization, no limits | 1.366 |
+| Morgenstern-Price, non-circular optimization, the same two limits | 1.367 |
+
+**On circles alone, a limit gives a higher factor**, because it only takes surfaces away: the ends of a circle cannot be made flatter without changing the rest of it. Do not take the higher value as the answer without a check. Compare with **Non-circular optimization** and Morgenstern-Price, where the ends can be flat without changing the rest of the surface, and at the crest with a tension crack. The manual says the same of the toe: flattening the exit is probably the best remedy, but it requires non-circular surfaces (p. C-34).
+
+When a limit is not set and the critical surface is steeper than the failure angle where drained strength governs, the result says so ([Troubleshooting](/docs/troubleshooting#critical-surface-steeper-than-the-failure-angle)).
+
 ## Non-circular surfaces
 
 Tick **Non-circular optimization** in the options to let cSlope refine the best circles into non-circular surfaces. It moves the points of each surface to lower the factor of safety further. Use it where a weak layer or a stiff base makes a non-circular failure likely. The optimized surface is shown in the results like any other.
@@ -130,6 +163,7 @@ A surface is skipped when it:
 - has no driving force in the sliding direction,
 - does not reach equilibrium,
 - is shallower than **Min. slip depth** or smaller than **Min. slip area** (surfaces shallower than 0.1 % of the model height are always skipped),
+- is steeper at an end than **Max. entry angle** or **Max. exit angle** ([Entry and exit angles](#entry-and-exit-angles)),
 - gives a negative factor of safety, or
 - has a slice with $m_\alpha \le 0$ (see [Bishop simplified](/docs/theory#bishop-simplified)), where the normal force on the base has no meaning.
 

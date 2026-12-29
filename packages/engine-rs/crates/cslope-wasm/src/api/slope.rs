@@ -1020,6 +1020,8 @@ pub fn slope_get(handle: u32, name: &str) -> JsResult<JsValue> {
             "tensionCrackDepth" => Ok(s.tension_crack_depth().into()),
             "tensionCrackWater" => Ok(s.tension_crack_water().into()),
             "tensionCrackAngle" => Ok(s.tension_crack_angle().into()),
+            "maxEntryAngle" => Ok(s.max_entry_angle().unwrap_or(0.0).into()),
+            "maxExitAngle" => Ok(s.max_exit_angle().unwrap_or(0.0).into()),
             "compositeSurfaces" => Ok(s.composite_surfaces().into()),
             "hasEarlierStage" => Ok(s.earlier_stage().is_some().into()),
             "hasDrawdownBefore" => Ok(s.drawdown_before().is_some().into()),

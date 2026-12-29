@@ -350,14 +350,23 @@ impl BlockSearch {
         js::array::sort_by_number(&mut sorted, |p| p[0]);
         let first = sorted[0];
         let last = sorted[sorted.len() - 1];
+        // An angle from the soil steeper than the largest entry or exit angle
+        // is drawn at that angle: every surface would be rejected otherwise.
+        let capped = |angle: f64, max: Option<f64>| max.map_or(angle, |m| js::math::min(angle, m));
         let active = match slope.block_active_angle() {
             Some(r) => self.draw_angle(r, near.map(|g| g.active), scale),
             // φ, not EM 1110-2-1902's developed φ'D (see the top of the file).
-            None => 45.0 + Self::phi_above(slope, first[0], first[1])? / 2.0,
+            None => capped(
+                45.0 + Self::phi_above(slope, first[0], first[1])? / 2.0,
+                slope.max_entry_angle(),
+            ),
         };
         let passive = match slope.block_passive_angle() {
             Some(r) => self.draw_angle(r, near.map(|g| g.passive), scale),
-            None => 45.0 - Self::phi_above(slope, last[0], last[1])? / 2.0,
+            None => capped(
+                45.0 - Self::phi_above(slope, last[0], last[1])? / 2.0,
+                slope.max_exit_angle(),
+            ),
         };
         Ok(Gene {
             points,
