@@ -74,6 +74,14 @@ describe("ResultSidebar summary", () => {
     expect(screen.getByText("Spencer")).toBeInTheDocument();
     expect(screen.getAllByText("Surfaces")[0].nextSibling!.textContent).toBe("3 (1 below 1.0)");
     expect(screen.getByText("42 ms")).toBeInTheDocument();
+    expect(screen.queryByText("Tension crack")).not.toBeInTheDocument();
+  });
+
+  it("shows the crack depth on the critical surface and the strength it was computed with", () => {
+    const crack = { x: 3, top: 10, bottom: 6.08, strength: "developed" as const };
+    useAppStore.setState({ result: result({ criticalSurface: { ...surface(1.234), crack } as AnalysisResult["criticalSurface"] }) });
+    render(<ResultSidebar />);
+    expect(screen.getByText("Tension crack").nextSibling!.textContent).toBe("3.92 m (developed strength)");
   });
 
   it("notes that reinforcement and piles are experimental, only for a model that has them", () => {

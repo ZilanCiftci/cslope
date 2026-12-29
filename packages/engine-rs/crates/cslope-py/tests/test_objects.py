@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 import cslope
+import cslope.cli
 from cslope import Model, Project, Result
 from cslope.build import _ALL_OPTION_FIELDS, _OPTION_FIELDS, Definition, InvalidDefinition, Options
 from cslope.model import _PILE_FIELDS, _REINFORCEMENT_FIELDS
@@ -523,6 +524,7 @@ def every_field() -> Model:
     o.seismic_horizontal, o.seismic_vertical = 0.1, 0.05
     o.min_slip_depth, o.tension_crack_depth, o.tension_crack_water = 0.5, 1.0, 0.5
     o.tension_crack_auto, o.tension_crack_angle = True, 60
+    o.tension_crack_strength = "developed"
     o.max_iterations, o.min_failure_dist, o.min_slip_area = 20, 0.1, 0.1
     o.janbu_correction = o.non_circular_optimization = o.composite_base = True
     o.interslice_function = "data-point-specified"
@@ -607,6 +609,32 @@ def test_the_unit_weight_of_water_is_an_option_of_the_model(tmp_path):
     m.options.water_unit_weight = None
     assert "waterUnitWeight" not in m.data["options"]
     assert Options(water_unit_weight=9.82).to_dict()["waterUnitWeight"] == 9.82
+
+
+def test_the_strength_in_the_automatic_crack_depth(tmp_path):
+    m = quick(slope())
+    m.options.tension_crack_auto = True
+    assert m.options.tension_crack_strength is None and "tensionCrackStrength" not in m.data["options"]
+    full = m.analyse(threads=2)
+    m.options.tension_crack_strength = "full"  # the default, not written
+    assert "tensionCrackStrength" not in m.data["options"]
+    same = m.analyse(threads=2)
+    assert same.fos == full.fos and same.data["criticalSurface"].get("crack") == full.data["criticalSurface"].get("crack")
+    m.options.tension_crack_strength = "developed"
+    r = m.analyse(threads=2)
+    crack = r.data["criticalSurface"]["crack"]
+    text = "{:.2f} m (developed strength)".format(crack["top"] - crack["bottom"])
+    assert r.critical_surface["crackText"] == text
+    assert "Tension crack: " + text in cslope.cli.format_summary(r.summary)
+    assert crack["strength"] == "developed" and crack["top"] > crack["bottom"]
+    with pytest.raises(ValueError, match="tension_crack_strength must be 'full' or 'developed'"):
+        m.options.tension_crack_strength = "mobilized"
+    p = Project()
+    p.add_model(m)
+    p.save(tmp_path / "c.cslp")
+    assert Project.open(tmp_path / "c.cslp").models[0].options.tension_crack_strength == "developed"
+    m.options.tension_crack_strength = None
+    assert "tensionCrackStrength" not in m.data["options"]
 
 
 def test_the_limit_of_f3d_is_kept_in_a_project(tmp_path):

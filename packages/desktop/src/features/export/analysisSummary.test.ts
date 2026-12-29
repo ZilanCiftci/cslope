@@ -103,6 +103,19 @@ describe("analysis summary", () => {
     expect(value(s, "Water and tension crack", "Piezometric lines")).toBe("none (no pore pressure)");
   });
 
+  it("gives the crack depth of the critical surface and the strength in an automatic depth", () => {
+    const crack = { x: 3, top: 10, bottom: 6.08, strength: "developed" as const };
+    const options = { ...DEFAULT_ANALYSIS_OPTIONS, tensionCrackAuto: true, tensionCrackStrength: "developed" as const };
+    const s = buildAnalysisSummary(input({ options, result: { ...RESULT, criticalSurface: { ...RESULT.criticalSurface!, crack } } }));
+    expect(value(s, "Result", "Tension crack")).toBe("3.92 m (developed strength)");
+    expect(value(s, "Water and tension crack", "Tension crack")).toBe(
+      "Rankine depth from the soil at each entry, with developed strength (c/F, tan φ/F)",
+    );
+    const full = buildAnalysisSummary(input({ options: { ...DEFAULT_ANALYSIS_OPTIONS, tensionCrackAuto: true } }));
+    expect(value(full, "Water and tension crack", "Tension crack")).toBe("Rankine depth from the soil at each entry");
+    expect(value(full, "Result", "Tension crack")).toBeUndefined();
+  });
+
   it("warns of a Morgenstern-Price closest pair, not of an iteration limit", () => {
     const cs = { ...RESULT.criticalSurface!, converged: false, closestPair: true, equilibriumGap: 0.0196 };
     const s = buildAnalysisSummary(input({ result: { ...RESULT, criticalSurface: cs } }));

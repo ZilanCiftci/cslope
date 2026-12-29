@@ -90,7 +90,7 @@ trait Codec {
 }
 
 /// In the order of the enum (checked in the tests).
-const REJECTIONS: [SurfaceRejection; 10] = [
+const REJECTIONS: [SurfaceRejection; 11] = [
     SurfaceRejection::NoGroundCrossing,
     SurfaceRejection::NotThroughSoil,
     SurfaceRejection::OutsideModel,
@@ -100,6 +100,7 @@ const REJECTIONS: [SurfaceRejection; 10] = [
     SurfaceRejection::ImpenetrableMaterial,
     SurfaceRejection::NoDrivingMoment,
     SurfaceRejection::Drawdown,
+    SurfaceRejection::CrackDepthNotSettled,
     SurfaceRejection::NotConverged,
 ];
 
@@ -120,6 +121,7 @@ fn layout(c: &mut impl Codec, plane: &mut SearchPlane, part: Part) -> Result<()>
         closest_pair,
         equilibrium_gap,
         crack,
+        crack_from_soil,
         composite,
         below_min_size,
         rejection,
@@ -145,6 +147,7 @@ fn layout(c: &mut impl Codec, plane: &mut SearchPlane, part: Part) -> Result<()>
     c.flag(closest_pair)?;
     c.optional_number(equilibrium_gap)?;
     c.optional(crack)?;
+    c.flag(crack_from_soil)?;
     c.rows(composite)?;
     c.flag(below_min_size)?;
     c.rejection(rejection)
@@ -288,6 +291,7 @@ mod tests {
                     optimised: flag(3),
                     points: has(3).then(|| (0..i % 7).map(|_| [n(), n()]).collect()),
                     crack: has(4).then(|| [n(), n()]),
+                    crack_from_soil: flag(5),
                     composite: has(5).then(|| (0..i % 4).map(|_| [n(), n()]).collect()),
                     tangent_to: None,
                     below_min_size: flag(4),
@@ -399,7 +403,8 @@ mod tests {
                 | SurfaceRejection::ImpenetrableMaterial
                 | SurfaceRejection::NoDrivingMoment
                 | SurfaceRejection::Drawdown
-                | SurfaceRejection::NotConverged => {}
+                | SurfaceRejection::NotConverged
+                | SurfaceRejection::CrackDepthNotSettled => {}
             }
         }
     }

@@ -25,7 +25,7 @@ import {
   anchoredTopLeft,
   anchorPointFromTopLeft,
 } from "../annotations/anchorPosition";
-import { customSurfaceGeometryText, customSurfaceName, customSurfaceValueText, surfaceCountText } from "../../utils/result-summary";
+import { customSurfaceGeometryText, customSurfaceName, customSurfaceValueText, crackText, surfaceCountText } from "../../utils/result-summary";
 import { ResultNotes } from "./ResultNotes";
 import { ColorBarProperties } from "./ColorBarProperties";
 import { PlotProperties } from "./PlotProperties";
@@ -643,6 +643,14 @@ export function ResultSidebar() {
               <Label>Method</Label>
               <span>{result.method}</span>
             </div>
+            {crackText(result.criticalSurface) && (
+              <div className="flex justify-between">
+                <Label title="Depth of the tension crack on the critical surface; for a depth from the soil, the strength it was computed with">
+                  Tension crack
+                </Label>
+                <span className="tabular-nums">{crackText(result.criticalSurface)}</span>
+              </div>
+            )}
             <div className="flex justify-between">
               <Label>Surfaces</Label>
               <span className="tabular-nums">{surfaceCountText(result)}</span>

@@ -394,6 +394,15 @@ describe("parseProjectFile: analysis options", () => {
     expect(options.janbuCorrection).toBe(defaults.janbuCorrection);
   });
 
+  it("keeps the crack depth with developed strength, and drops any other value", () => {
+    const read = (tensionCrackStrength: unknown) => parseOne({ options: { tensionCrackAuto: true, tensionCrackStrength } }).options;
+    expect(read("developed").tensionCrackStrength).toBe("developed");
+    // full is the default and is not stored
+    for (const v of ["full", "Developed", "", 1, true, null, undefined]) {
+      expect(read(v), String(v)).not.toHaveProperty("tensionCrackStrength");
+    }
+  });
+
   it("keeps valid choices, data points and opt-in flags", () => {
     const { options } = parseOne({
       options: {

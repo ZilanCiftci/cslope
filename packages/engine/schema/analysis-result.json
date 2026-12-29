@@ -91,6 +91,11 @@
           "type": "string"
         },
         {
+          "const": "crack-depth-not-settled",
+          "description": "Trial surfaces without a factor: the depth of their tension crack\nwith developed strength did not settle.",
+          "type": "string"
+        },
+        {
           "const": "option-clamped",
           "description": "Not in TypeScript: an option the engine held to its range.",
           "type": "string"
@@ -109,6 +114,17 @@
         "bottom": {
           "format": "double",
           "type": "number"
+        },
+        "strength": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TensionCrackStrength"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Strength the depth was computed with. Absent when the depth was\nentered or the crack is the one at the limiting base inclination."
         },
         "top": {
           "format": "double",
@@ -2630,6 +2646,21 @@
         }
       },
       "type": "object"
+    },
+    "TensionCrackStrength": {
+      "description": "Strength in the automatic (Rankine) depth of a tension crack.",
+      "oneOf": [
+        {
+          "const": "full",
+          "description": "c and tan φ as in the analysis: the depth does not depend on F.",
+          "type": "string"
+        },
+        {
+          "const": "developed",
+          "description": "c/F and tan φ/F, F the surface's own factor of safety (USACE\nEM 1110-2-1902, 2003, eqs. 2-4 to 2-6 and C-36).",
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "urn:cslope:schema:analysis-result:0.2.0",

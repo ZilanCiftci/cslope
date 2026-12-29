@@ -35,7 +35,7 @@ use crate::model::waternet::Waternet;
 use crate::types::analysis::{
     default_analysis_options, AnalysisMethod, AnalysisOptions, CustomPlaneRef, FemAnalysisSettings,
     IntersliceFunctionType, PartialFactors, PorePressureHead, SearchMethod, SurfaceRejection,
-    WaterTableInput,
+    TensionCrackStrength, WaterTableInput,
 };
 use crate::types::constants::{
     ITERATIONS_RANGE, REFINED_ITERATIONS_RANGE, SLICES_RANGE, WATER_UNIT_WEIGHT,
@@ -99,6 +99,9 @@ pub struct SearchPlane {
     /// Bottom of the tension crack [x, y] on the arc, where the surface was
     /// cut off; the sliding mass starts here instead of at `lc`.
     pub crack: Option<Pt>,
+    /// `true` when `crack` has the automatic depth from the soil
+    /// (`tensionCrackAuto`), not the crack at the limiting base inclination.
+    pub crack_from_soil: Option<bool>,
     /// A composite circle (model/composite.rs): the surface as analysed, from
     /// the entry (or crack) to the exit, following the floor where the circle
     /// went below it. Absent for a plain circle.
@@ -223,6 +226,12 @@ pub struct AnalysisOptionsPatch {
         deserialize_with = "crate::types::json::truthy"
     )]
     pub tension_crack_auto: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::types::json::present"
+    )]
+    pub tension_crack_strength: Option<OrOther<TensionCrackStrength>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -494,6 +503,7 @@ impl AnalysisOptionsPatch {
             tension_crack_depth,
             tension_crack_water,
             tension_crack_auto,
+            tension_crack_strength,
             tension_crack_angle,
             composite_surfaces,
             composite_base,
@@ -533,6 +543,7 @@ impl From<&AnalysisOptions> for AnalysisOptionsPatch {
             tension_crack_depth: o.tension_crack_depth,
             tension_crack_water: o.tension_crack_water,
             tension_crack_auto: o.tension_crack_auto,
+            tension_crack_strength: o.tension_crack_strength.map(Into::into),
             tension_crack_angle: o.tension_crack_angle,
             composite_surfaces: o.composite_surfaces,
             composite_base: o.composite_base,
@@ -686,6 +697,7 @@ pub struct Slope {
     tension_crack_depth: f64,
     tension_crack_water: f64,
     tension_crack_auto: bool,
+    tension_crack_strength: TensionCrackStrength,
     tension_crack_angle: f64,
     composite_surfaces: bool,
     composite_base: bool,
@@ -788,6 +800,9 @@ impl Slope {
             tension_crack_depth: d.tension_crack_depth.unwrap_or(0.0),
             tension_crack_water: d.tension_crack_water.unwrap_or(0.0),
             tension_crack_auto: d.tension_crack_auto.unwrap_or(false),
+            tension_crack_strength: d
+                .tension_crack_strength
+                .unwrap_or(TensionCrackStrength::Full),
             tension_crack_angle: d.tension_crack_angle.unwrap_or(0.0),
             composite_surfaces: d.composite_surfaces.unwrap_or(true),
             composite_base: d.composite_base.unwrap_or(false),
@@ -1351,6 +1366,16 @@ impl Slope {
 
     pub fn tension_crack_auto(&self) -> bool {
         self.tension_crack_auto
+    }
+
+    /// Strength in the automatic depth of a tension crack.
+    pub fn tension_crack_strength(&self) -> TensionCrackStrength {
+        self.tension_crack_strength
+    }
+
+    /// Whether the crack depth depends on the surface's factor of safety.
+    pub fn developed_crack(&self) -> bool {
+        self.tension_crack_auto && self.tension_crack_strength == TensionCrackStrength::Developed
     }
 
     pub fn partial_factors(&self) -> Option<&PartialFactors> {
@@ -2195,6 +2220,14 @@ impl Slope {
         }
         if let Some(a) = opts.tension_crack_auto {
             self.tension_crack_auto = a;
+        }
+        if let Some(s) = &opts.tension_crack_strength {
+            let OrOther::Known(s) = s else {
+                return Err(EngineError::new(
+                    "tensionCrackStrength must be 'full' or 'developed'",
+                ));
+            };
+            self.tension_crack_strength = *s;
         }
         if let Some(c) = opts.composite_surfaces {
             self.composite_surfaces = c;

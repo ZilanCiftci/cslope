@@ -361,7 +361,12 @@ pub fn analysis_result(
                 } else {
                     "none reached"
                 },
-                if slope.block_search_objects().is_empty() {
+                if candidates
+                    .iter()
+                    .any(|p| p.rejection == Some(SurfaceRejection::CrackDepthNotSettled))
+                {
+                    ", or full strength for the depth of the tension crack"
+                } else if slope.block_search_objects().is_empty() {
                     ""
                 } else {
                     ", or give the block search more search objects or other end angles"
@@ -397,6 +402,8 @@ pub fn analysis_result(
                 x: c[0],
                 top: first.y0_top,
                 bottom: c[1],
+                strength: (crit.crack_from_soil == Some(true))
+                    .then(|| slope.tension_crack_strength()),
             }),
             _ => None,
         },

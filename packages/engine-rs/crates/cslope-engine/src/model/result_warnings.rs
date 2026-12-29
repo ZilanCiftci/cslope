@@ -293,6 +293,18 @@ fn short_embedment_message(elements: &[usize]) -> String {
     )
 }
 
+/// Text of "crack-depth-not-settled".
+fn crack_not_settled_message(n: usize) -> String {
+    format!(
+        "{} no factor of safety because the depth of the tension crack with developed strength did not settle; the minimum may be too high. This happens where a stiff upper layer lies on weaker soil. Compare with full strength, or with an entered crack depth no larger than the thickness of the upper layer (EM 1110-2-1902, p. C-36).",
+        if n == 1 {
+            "1 trial surface has".to_string()
+        } else {
+            format!("{n} trial surfaces have")
+        }
+    )
+}
+
 /// Warning text for a dangling boundary, numbered from 1 as the user knows it.
 pub fn dangling_boundary_message(n: usize) -> String {
     format!(
@@ -694,6 +706,9 @@ pub(crate) fn show_point(x: f64, y: f64) -> String {
 ///   carry nothing on the critical surface because they reach less than
 ///   their minimum embedment length behind it (reinforcement.rs,
 ///   short_embedments; FHWA-NHI-10-025, 2009, p. 9-14).
+/// - "crack-depth-not-settled": trial surfaces that lost their factor to a
+///   crack depth that did not settle (solvers.rs,
+///   evaluate_developed_crack), with their number.
 ///
 /// Only the critical surface is checked (all surfaces when none solved, and
 /// those left out for "lower-bishop-factor").
@@ -746,6 +761,17 @@ pub fn analysis_warnings(
         warnings.push(warn(
             AnalysisWarningCode::PileBendingAtSurface,
             PILE_BENDING_MESSAGE.to_string(),
+        ));
+    }
+    let not_settled = slope
+        .search()
+        .iter()
+        .filter(|p| p.rejection == Some(SurfaceRejection::CrackDepthNotSettled))
+        .count();
+    if not_settled > 0 && crit.is_some() {
+        warnings.push(warn(
+            AnalysisWarningCode::CrackDepthNotSettled,
+            crack_not_settled_message(not_settled),
         ));
     }
     if let Some(crit) = crit {

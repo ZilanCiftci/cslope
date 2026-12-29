@@ -27,6 +27,7 @@ import {
   customSurfaceValueText,
   discardedBySizeText,
   surfaceCountText,
+  crackText,
 } from "../../utils/result-summary";
 
 /**
@@ -296,6 +297,8 @@ export function buildAnalysisSummary(input: AnalysisSummaryInput): SummarySectio
       label: "Entry / exit",
       value: `(${fmtM(cs.entryPoint[0])}, ${fmtM(cs.entryPoint[1])}) / (${fmtM(cs.exitPoint[0])}, ${fmtM(cs.exitPoint[1])}) m`,
     });
+    const crack = crackText(cs);
+    if (crack) res.push({ label: "Tension crack", value: crack });
   }
   const direction = result.slidingDirection ?? input.orientation;
   res.push({ label: "Sliding direction", value: directionText(direction) });
@@ -501,7 +504,11 @@ export function buildAnalysisSummary(input: AnalysisSummaryInput): SummarySectio
   if (options.tensionCrackAuto || options.tensionCrackDepth || options.tensionCrackAngle) {
     const parts = [
       ...(options.tensionCrackAuto
-        ? ["Rankine depth from the soil at each entry"]
+        ? [
+            options.tensionCrackStrength === "developed"
+              ? "Rankine depth from the soil at each entry, with developed strength (c/F, tan φ/F)"
+              : "Rankine depth from the soil at each entry",
+          ]
         : options.tensionCrackDepth
           ? [`${fmt(options.tensionCrackDepth)} m deep`]
           : []),

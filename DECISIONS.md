@@ -52,6 +52,18 @@ Asked for by the maintainer: several providers with a key each, their model list
 
 ## Engine
 
+### 2026-12-28: The automatic crack depth can use the developed strength of EM 1110-2-1902; full strength stays the default
+
+`tensionCrackStrength: "developed"` puts c/F and tan φ/F, with the factor of safety of each trial surface, in the Rankine depth of the automatic tension crack. Decided by the maintainer: a choice for the user, with today's formula as the default, so that existing models and files give the same results. Turned down: changing the default.
+
+- **Sources, read in the original.** USACE EM 1110-2-1902 (2003): z_t = (2c_D/γ)·tan(45° + φ_D/2) (eq. 2-4, p. 2-6), c_D = c/F and tan φ_D = tan φ/F (eqs. 2-5 and 2-6, p. 2-8), and the same depth in eq. C-36 (p. C-36). Duncan, Wright and Brandon (2014), p. 236, eq. 14.4, give the same formula. SGI Vägledning 8, p. 51, has the water-filled crack through the dry crust, which the documentation describes as a way to model by hand.
+- **Repetition.** The manual says that F "can be estimated with sufficient accuracy" to get the depth (p. 2-9) and prescribes no iteration; the book says that the calculation can be repeated with a revised depth (p. 236). The engine repeats it for each surface until F changes by less than the solver's `tolerance`, at most `maxIterations` times from each of two starts (F = 1, then no crack). This scheme is cSlope's implementation, not a method of the sources. A surface that does not settle has no factor of safety (rejection `crack-depth-not-settled`), is counted as not converged, and is reported in a warning.
+- **Not settled by the sources, kept as with full strength:** the surcharge term q/γ (from the same earth pressure; the manual has none), the soil just below the ground in layered soil, and no pore pressure in the depth (for effective stresses the manual asks for "appropriate pore water pressure conditions" without an equation). The limit to the height of an embankment on a weak foundation (p. C-36) is documented and left to the user. With Janbu's correction F is the corrected one.
+- **Full strength can give too high a factor.** At F well above 1 its crack is deeper than the tension zone and removes soil in compression, which the book warns of (pp. 236–237). On the verification problems with F of 1.9 to 3 it gave more than 5 % above developed strength in 13 of 47 analyses, at most 13 %; with F of 1.1 to 1.9 it was 4 % below to 2 % above. The documentation says so.
+- **Measured** on the verification problems with the automatic crack turned on: two or three analyses of each surface as a rule, the time of a search 2.7 times that with full strength (median; 1.7 to 9), and 45 of 361 000 surfaces that did not settle where F ≥ 1, 1 168 of 77 000 where F < 1.
+
+Implemented in `model/slices.rs` (`rankine_crack_depth_at`), `model/solvers.rs` (`evaluate_developed_crack`) and `model/result_warnings.rs`; tests in `tension_crack_strength_unit.rs`, with the example of the book's figure 14.13.
+
 ### 2026-12-28: Interface pullout has the scale factor α and the minimum embedment of FHWA GEC 11, by default also in existing models
 
 The interface pullout of a geosynthetic was 2(a + σ′v·tan δ) per metre over the whole length behind the slip surface. It now has two fields, `scaleFactor` (α, default 0.8) and `minEmbedment` (default 1 m), after Berg, Christopher & Samtani (2009), FHWA-NHI-10-024 (vol. I) and -025 (vol. II):

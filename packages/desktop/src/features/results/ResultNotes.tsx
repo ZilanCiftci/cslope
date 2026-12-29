@@ -18,6 +18,10 @@ const WARNING_HELP: Partial<Record<AnalysisWarningCode, { helpTopic: string; hel
     helpTopic: "Lower factor on a surface without equilibrium",
     helpPage: "troubleshooting#lower-factor-on-a-surface-without-equilibrium",
   },
+  "crack-depth-not-settled": {
+    helpTopic: "Crack depth that does not settle",
+    helpPage: "troubleshooting#crack-depth-that-does-not-settle",
+  },
 };
 
 interface ResultNote {
