@@ -77,6 +77,7 @@ class AnalysisOptions(TypedDict):
     tensionCrackAngle: NotRequired[Optional[float]]
     tensionCrackAuto: NotRequired[Optional[bool]]
     tensionCrackDepth: NotRequired[Optional[float]]
+    tensionCrackStrength: NotRequired[Optional[TensionCrackStrength]]
     tensionCrackWater: NotRequired[Optional[float]]
     tolerance: NotRequired[Optional[float]]
     waterUnitWeight: NotRequired[Optional[float]]
@@ -114,7 +115,7 @@ class AnalysisWarning(TypedDict):
     count: NotRequired[Optional[int]]
     message: str
 
-AnalysisWarningCode = Literal["dangling-boundary", "negative-effective-normal", "low-m-alpha", "bishop-non-circular", "frictional-surface-slide", "shallow-cohesionless-surface", "steep-entry-no-equilibrium", "steep-entry-tension", "search-edge", "model-edge", "local-surface", "outline-crosses-itself", "lower-bishop-factor", "pile-bending-at-surface", "drawdown-shansep-not-checked", "drawdown-no-envelope", "combined-undrained-in-tension", "reinforcement-short-embedment", "option-clamped", "unusual-input"]
+AnalysisWarningCode = Literal["dangling-boundary", "negative-effective-normal", "low-m-alpha", "bishop-non-circular", "frictional-surface-slide", "shallow-cohesionless-surface", "steep-entry-no-equilibrium", "steep-entry-tension", "search-edge", "model-edge", "local-surface", "outline-crosses-itself", "lower-bishop-factor", "pile-bending-at-surface", "drawdown-shansep-not-checked", "drawdown-no-envelope", "combined-undrained-in-tension", "reinforcement-short-embedment", "crack-depth-not-settled", "option-clamped", "unusual-input"]
 
 AngleRange = Optional[Tuple[float, float]]
 
@@ -152,12 +153,14 @@ class Correlation(TypedDict):
 class Crack(TypedDict):
     """The tension crack a surface was cut off at (`SlipSurfaceResult.crack`)."""
     bottom: float
+    strength: NotRequired[Optional[TensionCrackStrength]]
     top: float
     x: float
 
 class CriticalSurfaceSummary(TypedDict):
     """The critical surface: its shape and where it enters and leaves."""
     center: Tuple[float, float]
+    crackText: NotRequired[Optional[str]]
     entry: Tuple[float, float]
     entryExitText: str
     exit: Tuple[float, float]
@@ -777,6 +780,8 @@ class TableSpline(TypedDict):
     """A cubic spline through a table's points: natural (zero curvature) at an end without a slope, clamped to the slope given; a straight line with the end slope beyond the ends (math/spline.rs)."""
     endSlope: NotRequired[Optional[float]]
     startSlope: NotRequired[Optional[float]]
+
+TensionCrackStrength = Literal["full", "developed"]
 
 class UdlDefinition(TypedDict):
     """A UDL of a definition."""

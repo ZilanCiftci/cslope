@@ -95,11 +95,12 @@ pub fn get_slices(
     cy: f64,
     radius: f64,
     points: JsValue,
+    fos: Option<f64>,
 ) -> JsResult<JsValue> {
     let points: Option<Vec<Pt>> = from_js(points, "points")?;
     let s = with_slope(handle, |s| {
         let mut scratch = SliceScratch::new();
-        slices::get_slices(
+        slices::get_slices_at(
             s,
             entry_x,
             x1,
@@ -107,6 +108,7 @@ pub fn get_slices(
             cy,
             radius,
             points.as_deref(),
+            fos,
             &mut scratch,
         )
     })?
@@ -115,8 +117,8 @@ pub fn get_slices(
 }
 
 #[wasm_bindgen]
-pub fn rankine_crack_depth(handle: u32, x: f64) -> JsResult<f64> {
-    with_slope(handle, |s| slices::rankine_crack_depth(s, x))?.js()
+pub fn rankine_crack_depth(handle: u32, x: f64, fos: Option<f64>) -> JsResult<f64> {
+    with_slope(handle, |s| slices::rankine_crack_depth_at(s, x, fos))?.js()
 }
 
 #[wasm_bindgen]
@@ -704,7 +706,7 @@ pub fn apply_rapid_drawdown_to(handle: u32, slices: JsValue, plane: JsValue) -> 
     let mut s = slices_arg(slices)?;
     let p = plane_in(plane)?;
     let r = with_slope(handle, |slope| {
-        apply_rapid_drawdown(slope, &mut s, &p, &mut EvalScratch::new())
+        apply_rapid_drawdown(slope, &mut s, &p, None, &mut EvalScratch::new())
     })?
     .js()?;
     with_slices(r, &s)

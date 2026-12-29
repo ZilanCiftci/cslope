@@ -38,9 +38,40 @@ The [theory](/docs/theory) page gives the equations. The **Tolerance** is the co
 ## Tension crack
 
 - **Tension crack depth (m)**: a vertical crack at the upper end of the slip surface, in which the soil carries no shear. 0 means no crack.
-- **Tension crack depth from the soil (Rankine)**: compute the depth from the strength at the crest, $z_c = 2c/(\gamma\sqrt{K_a}) - q/\gamma$, instead of entering it. The depth field then shows *Auto*.
+- **Tension crack depth from the soil (Rankine)**: compute the depth from the strength at the crest, instead of entering it. The depth field then shows *Auto*, and **Strength in the crack depth** chooses between full strength (the default) and developed strength ([below](#crack-depth-from-the-soil)).
 - **Crack at base angle (°)**: a crack where the slip surface flattens to this inclination. From the entry, the part of the surface steeper than the angle is cut off and the surface ends at a vertical crack there, as deep as the surface is below the ground at that point. Often 45° + φ/2 (the active wedge) or about 60°. 0 means none. With a crack depth as well, the crack further from the entry governs; the water in the crack fills its share of the depth there. When a surface enters steeper than 70° and the slices on that part hold only by tension at the base (any method), or Spencer or Morgenstern-Price finds no complete equilibrium there, the result (or the message that no surface was found) says so and points here: cohesion along a nearly vertical base can only hold the slice with tension at its base, and cutting that part off usually gives a solution.
 - **Water in crack (%)**: how full the crack is with water, from 0 to 100 %. The water pushes on the sliding mass.
+
+### Crack depth from the soil
+
+The automatic depth is the depth to which the active earth pressure of Rankine's theory is tension in the soil at the crest: $\sigma_a = (\gamma z + q)K_a - 2c\sqrt{K_a} = 0$. cSlope computes it for every trial surface, where the crack meets the ground. **Strength in the crack depth** sets which strength goes into it:
+
+| Choice | Depth | Earth pressure coefficient |
+| --- | --- | --- |
+| **Full strength (c, tan φ)**, the default | $z_c = \dfrac{2c}{\gamma\sqrt{K_a}} - \dfrac{q}{\gamma}$ | $\tan^2(45^\circ - \varphi/2)$ |
+| **Developed strength (c/F, tan φ/F)** | $z_c = \dfrac{2c_D}{\gamma\sqrt{K_{a,D}}} - \dfrac{q}{\gamma}$, with $c_D = \dfrac{c}{F}$ and $\tan\varphi_D = \dfrac{\tan\varphi}{F}$ | $\tan^2(45^\circ - \varphi_D/2)$ |
+
+- $c$ and $\varphi$: the strength of the soil just below the ground, also in layered soil. For undrained clay $c = c_u$ and $\varphi = 0$, so that $z_c = 2c_u/\gamma - q/\gamma$. A combined material uses its drained strength. With [partial factors](#partial-factors) they are design values, and F is then the over-design factor.
+- $\gamma$: the unit weight of that soil.
+- $q$: distributed loads and free water on the ground there. A load makes the crack shallower.
+- $F$: the factor of safety of the same trial surface.
+
+The developed strength is the part of the strength the slope needs to stand. The formula is that of the US Army Corps of Engineers' EM 1110-2-1902 (2003): eq. 2-4 on p. 2-6, with eqs. 2-5 and 2-6 on p. 2-8, and eq. C-36 on p. C-36. Duncan, Wright and Brandon (2014, p. 236, eq. 14.4) give the same. These sources have no surcharge; the term $q/\gamma$ follows from the same earth pressure. With $F = 1$ the two choices are the same. With $F > 1$ the developed strength gives a shallower crack, with $F < 1$ a deeper one.
+
+**When to use developed strength.** The manual gives its formula for total stresses, level ground behind the crest and homogeneous soil (pp. 2-6 and C-36). For effective stresses it says that Rankine's theory can be used too, with c′, φ′ and the appropriate pore pressures (p. 2-9); cSlope's depth takes no account of the pore pressure in the soil, with either choice. The purpose of the crack is to remove tension, not compression: the right depth is the one that gives the lowest factor of safety (p. 2-6). A deeper crack also removes soil in compression, and the factor of safety becomes too high (Duncan, Wright and Brandon 2014, pp. 236–237). Full strength gives such a deep crack when F is well above 1. In a check on cSlope's verification problems, a quarter of those with F between 1.9 and 3 came out more than 5 % higher with full strength than with developed strength, at most 13 %; near F = 1 the two agree. If the slope has a high factor of safety, compare the two, or enter some depths by hand and take the one with the lowest factor (not with water in the crack: the factor then keeps falling with the depth, p. 237 of the same book).
+
+**How F and the depth are matched.** The depth needs F, and F depends on the depth. The manual lets you estimate F beforehand (p. 2-9), and the book to repeat the calculation with the new depth (p. 236). cSlope does the repetition for every trial surface: it starts with the depth for F = 1, solves F, computes the depth with that F, and goes on until F changes by less than **Tolerance**. If that fails it starts again from no crack. The start, the tolerance and the limit of 15 rounds per start (the solver's own limit on iterations) are cSlope's own way of carrying out the repetition, not part of the manual.
+
+- **What it costs.** Most surfaces need two or three rounds, and a search takes about three times as long as with full strength (between 2 and 9 times in our checks).
+- **When it does not settle.** On a few surfaces the depth swings between two values, mostly where F is below 1, or where a stiff upper layer lies on weaker soil and the computed crack goes through it. Such a surface gets no factor of safety and is left out, and the result says how many there were ([Troubleshooting](/docs/troubleshooting#crack-depth-that-does-not-settle)).
+
+**What the result shows.** The row **Tension crack** in the summary gives the depth on the critical surface and the strength it was computed with, for example *3.92 m (developed strength)*. The summary pages of the PDF have the same row and the choice among the options. The strength is left out for a depth you entered, and where **Crack at base angle** set the crack.
+
+**Limits.** The formula does not know the layers under the crest. For an embankment on weak soil, a computed depth larger than the height of the embankment should be replaced by that height: the crack should not go into the weak foundation (EM 1110-2-1902, p. C-36). cSlope does not do this by itself; clear the automatic depth and enter the height.
+
+### Dry crust as a cracked layer
+
+The Swedish guidance has another way for clay slopes, where the dry crust (*torrskorpa*) is a considerable part of the slope's height. SGI Vägledning 8 (section 4.1.6, p. 51) takes the crack through the whole dry crust and filled with water: the crust has its saturated unit weight and no strength in the cracked zone, and the water in the crack pushes horizontally on the sliding mass. To model it by hand, leave the automatic depth off, enter the thickness of the dry crust as **Tension crack depth (m)** and set **Water in crack (%)** to 100. The soil in the crack then carries no shear.
 
 ## Partial factors
 

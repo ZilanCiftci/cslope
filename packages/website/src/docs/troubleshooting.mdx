@@ -92,6 +92,15 @@ The result summary can also say *No complete equilibrium: force equilibrium met 
 
 The notes under the summary count the trial surfaces left out: *… surfaces were discarded because they did not reach equilibrium* and *… surfaces smaller than the minimum slip area or depth were skipped*. A few discarded surfaces are normal; many can point to a search range that reaches unrealistic surfaces. When one of them may be more critical than the surface reported, a warning says so ([below](#lower-factor-on-a-surface-without-equilibrium)). See [Notes](/docs/results#notes).
 
+## Crack depth that does not settle
+
+> … trial surfaces have no factor of safety because the depth of the tension crack with developed strength did not settle; the minimum may be too high. …
+
+With **Developed strength** the crack depth and the factor of safety are computed in turn until they agree ([Crack depth from the soil](/docs/analysis#crack-depth-from-the-soil)). On these surfaces they never do, and one of them may be more critical than the surface reported. It happens mostly where a stiff upper layer lies on weaker soil: the strength of the upper layer gives a deep crack that goes through it. To check the result:
+
+- Run with **Full strength** and compare the factors.
+- Or clear the automatic depth and enter a depth no larger than the thickness of the upper layer. The crack should not go into a weak foundation (EM 1110-2-1902, p. C-36).
+
 ## Lower factor on a surface without equilibrium
 
 > The minimum may be too high: a circle left out because it did not reach equilibrium, from (-7.642, 10) to (5.67, 0.18), has F = 1.189 with Bishop's method, below the reported 1.239. Run Bishop to compare.

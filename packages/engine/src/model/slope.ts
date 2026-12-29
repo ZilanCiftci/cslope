@@ -22,6 +22,7 @@ import type {
   IntersliceFunctionType,
   PartialFactors,
   PorePressureHead,
+  TensionCrackStrength,
   SearchMethod,
   SurfaceRejection,
 } from "../types/analysis";
@@ -93,6 +94,11 @@ export interface SearchPlane {
    * cut off; the sliding mass starts here instead of at `lc`.
    */
   crack?: [number, number];
+  /**
+   * `true` when `crack` has the automatic depth from the soil
+   * (`tensionCrackAuto`), not the crack at the limiting base inclination.
+   */
+  crackFromSoil?: boolean;
   /**
    * A composite circle (model/composite.ts): the surface as analysed, from
    * the entry (or crack) to the exit, following the floor where the circle
@@ -589,6 +595,11 @@ export class Slope {
 
   get tensionCrackAuto(): boolean {
     return this._get("tensionCrackAuto");
+  }
+
+  /** Strength in the automatic depth of a tension crack. */
+  get tensionCrackStrength(): TensionCrackStrength {
+    return this._get("tensionCrackStrength");
   }
 
   get partialFactors(): PartialFactors | null {

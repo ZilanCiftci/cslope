@@ -76,6 +76,8 @@ export interface ResultSummary {
     exit: [number, number];
     text: string;
     entryExitText: string;
+    /** The tension crack on it, e.g. "3.92 m (developed strength)"; the strength for a depth from the soil. */
+    crackText: string | null;
   } | null;
   slidingDirection: SlopeOrientation | null;
   bothDirections: { slidingDirection: SlopeOrientation; otherDirectionFos: number | null; text: string } | null;

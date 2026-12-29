@@ -1619,6 +1619,8 @@ function normalizeAnalysisOptions(raw: unknown): AnalysisOptions {
       ? { minSlipArea: o.minSlipArea }
       : {}),
     ...(o.tensionCrackAuto === true ? { tensionCrackAuto: true } : {}),
+    // absent: full strength
+    ...(o.tensionCrackStrength === "developed" ? { tensionCrackStrength: "developed" as const } : {}),
     ...(typeof o.seismicHorizontal === "number" && Number.isFinite(o.seismicHorizontal) && o.seismicHorizontal > 0 && o.seismicHorizontal <= 1
       ? { seismicHorizontal: o.seismicHorizontal }
       : {}),

@@ -202,6 +202,20 @@ describe("OptionsDialogApp", () => {
     expect(water).toBeEnabled();
   });
 
+  it("offers the strength in the crack depth only when the depth is automatic, and stores only developed", async () => {
+    render(<OptionsDialogApp />);
+    hydrate({ options: { tensionCrackAuto: false } });
+    expect(screen.queryByLabelText("Strength in the crack depth")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText("Automatic tension crack depth"));
+    const strength = screen.getByLabelText("Strength in the crack depth");
+    expect(strength).toHaveValue("full");
+    expect(opts().tensionCrackStrength).toBeUndefined();
+    await userEvent.selectOptions(strength, "Developed strength (c/F, tan φ/F)");
+    expect(opts().tensionCrackStrength).toBe("developed");
+    await userEvent.selectOptions(strength, "Full strength (c, tan φ)");
+    expect(opts().tensionCrackStrength).toBeUndefined();
+  });
+
   it("toggles non-circular optimisation and both directions", async () => {
     render(<OptionsDialogApp />);
     hydrate();

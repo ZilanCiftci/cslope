@@ -1055,10 +1055,11 @@ export function get_precision(n) {
  * @param {number} cy
  * @param {number} radius
  * @param {any} points
+ * @param {number | null} [fos]
  * @returns {any}
  */
-export function get_slices(handle, entry_x, x1, cx, cy, radius, points) {
-    const ret = wasm.get_slices(handle, entry_x, x1, cx, cy, radius, points);
+export function get_slices(handle, entry_x, x1, cx, cy, radius, points, fos) {
+    const ret = wasm.get_slices(handle, entry_x, x1, cx, cy, radius, points, !isLikeNone(fos), isLikeNone(fos) ? 0 : fos);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -1823,10 +1824,11 @@ export function pullout_beyond(env, s) {
 /**
  * @param {number} handle
  * @param {number} x
+ * @param {number | null} [fos]
  * @returns {number}
  */
-export function rankine_crack_depth(handle, x) {
-    const ret = wasm.rankine_crack_depth(handle, x);
+export function rankine_crack_depth(handle, x, fos) {
+    const ret = wasm.rankine_crack_depth(handle, x, !isLikeNone(fos), isLikeNone(fos) ? 0 : fos);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }

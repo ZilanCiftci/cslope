@@ -43,6 +43,9 @@ pub struct AnalysisOptions {
     pub composite_base: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tension_crack_auto: Option<bool>,
+    /// "developed"; absent: full strength.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tension_crack_strength: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seismic_horizontal: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -90,6 +93,7 @@ impl AnalysisOptions {
             both_directions: None,
             composite_base: None,
             tension_crack_auto: None,
+            tension_crack_strength: None,
             seismic_horizontal: None,
             seismic_vertical: None,
             water_unit_weight: None,

@@ -44,10 +44,22 @@ export function headFactor(line: { x: number[]; y: number[] }, wyLeft: number, w
  * @param cx Circle center x.
  * @param cy Circle center y.
  * @param radius Circle radius.
+ * @param fos The surface's factor of safety: an automatic crack depth with
+ *   developed strength is formed with it (without it, with the strength in
+ *   full). Nothing else uses it.
  * @returns Array of valid Slice objects.
  */
-export function getSlices(slope: Slope, entryX: number, x1: number, cx: number, cy: number, radius: number, points?: readonly Pt[]): Slice[] {
-  return facadeSlope(slope)._slices(wasm().get_slices(h(slope), entryX, x1, cx, cy, radius, points) as SlicesWire);
+export function getSlices(
+  slope: Slope,
+  entryX: number,
+  x1: number,
+  cx: number,
+  cy: number,
+  radius: number,
+  points?: readonly Pt[],
+  fos?: number,
+): Slice[] {
+  return facadeSlope(slope)._slices(wasm().get_slices(h(slope), entryX, x1, cx, cy, radius, points, fos) as SlicesWire);
 }
 
 /**
@@ -58,9 +70,12 @@ export function getSlices(slope: Slope, entryX: number, x1: number, cx: number, 
  * partial factors), q the (factored) distributed load and any free water
  * standing on the ground at x. A combined material uses its drained c′,
  * which is what governs near the surface.
+ *
+ * With the option `tensionCrackStrength: "developed"` and the surface's
+ * factor of safety `fos`, the strength is c/F and tan φ/F.
  */
-export function rankineCrackDepth(slope: Slope, x: number): number {
-  return wasm().rankine_crack_depth(h(slope), x);
+export function rankineCrackDepth(slope: Slope, x: number, fos?: number): number {
+  return wasm().rankine_crack_depth(h(slope), x, fos);
 }
 
 /**

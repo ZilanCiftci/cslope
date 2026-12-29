@@ -713,6 +713,14 @@ fn rejects_invalid_options() {
         ),
         (json!({ "searchMethod": 5 }), "searchMethod must be"),
         (
+            json!({ "tensionCrackStrength": "mobilized" }),
+            "tensionCrackStrength must be 'full' or 'developed'",
+        ),
+        (
+            json!({ "tensionCrackStrength": null }),
+            "tensionCrackStrength must be",
+        ),
+        (
             json!({ "intersliceFunction": "cubic" }),
             "intersliceFunction must be one of",
         ),

@@ -51,6 +51,17 @@ pub enum PorePressureHead {
     Vertical,
 }
 
+/// Strength in the automatic (Rankine) depth of a tension crack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum TensionCrackStrength {
+    /// c and tan φ as in the analysis: the depth does not depend on F.
+    Full,
+    /// c/F and tan φ/F, F the surface's own factor of safety (USACE
+    /// EM 1110-2-1902, 2003, eqs. 2-4 to 2-6 and C-36).
+    Developed,
+}
+
 /// How trial surfaces are generated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -137,6 +148,13 @@ pub struct AnalysisOptions {
     /// false). Uses the same (design) strengths as the analysis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tension_crack_auto: Option<bool>,
+    /// Strength in the automatic depth (`tensionCrackAuto`; without it this
+    /// has no effect): `"full"` (default) or `"developed"`, c/F and tan φ/F
+    /// with the surface's own factor of safety F (USACE EM 1110-2-1902,
+    /// 2003, eqs. 2-4 to 2-6 and C-36). The developed depth is shallower
+    /// for F > 1, and is found by repeating the analysis of each surface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tension_crack_strength: Option<TensionCrackStrength>,
     /// Tension crack at a limiting base inclination (°, 0 < angle < 90; not
     /// set or 0: none): from the entry, the part of a slip surface whose base
     /// is steeper than this angle is cut off, and the surface ends at a
@@ -380,6 +398,7 @@ pub fn default_analysis_options() -> AnalysisOptions {
         tension_crack_depth: Some(0.0),
         tension_crack_water: Some(0.0),
         tension_crack_auto: None,
+        tension_crack_strength: None,
         tension_crack_angle: None,
         composite_surfaces: None,
         composite_base: None,
@@ -465,6 +484,10 @@ pub struct Crack {
     pub top: f64,
     #[serde(deserialize_with = "crate::types::json::num")]
     pub bottom: f64,
+    /// Strength the depth was computed with. Absent when the depth was
+    /// entered or the crack is the one at the limiting base inclination.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strength: Option<TensionCrackStrength>,
 }
 
 /// A single slip surface with its computed FOS.
@@ -584,6 +607,9 @@ pub enum SurfaceRejection {
     NoDrivingMoment,
     /// The consolidation stresses before rapid drawdown could not be computed.
     Drawdown,
+    /// The depth of the tension crack with developed strength, which depends
+    /// on the factor of safety, did not settle.
+    CrackDepthNotSettled,
     /// The solver did not converge (or gave a negative factor, or a slice with m_α ≤ 0).
     NotConverged,
 }
@@ -608,6 +634,9 @@ impl SurfaceRejection {
             SurfaceRejection::NoDrivingMoment => "no driving moment in the sliding direction",
             SurfaceRejection::Drawdown => {
                 "the consolidation stresses before the rapid drawdown could not be computed"
+            }
+            SurfaceRejection::CrackDepthNotSettled => {
+                "the depth of the tension crack with developed strength did not settle"
             }
             SurfaceRejection::NotConverged => "the solver did not converge",
         }
@@ -718,6 +747,9 @@ pub enum AnalysisWarningCode {
     CombinedUndrainedInTension,
     /// Reinforcement with less than its minimum embedment behind the critical surface.
     ReinforcementShortEmbedment,
+    /// Trial surfaces without a factor: the depth of their tension crack
+    /// with developed strength did not settle.
+    CrackDepthNotSettled,
     /// Not in TypeScript: an option the engine held to its range.
     OptionClamped,
     /// Not in TypeScript: a value that is hardly meant (model/input_limits.rs).

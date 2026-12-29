@@ -23,7 +23,7 @@ use crate::model::search::{
     generate_local_planes, generate_refined_planes, is_plane_within_external_boundary, plane_id,
     plane_keys, set_entry_exit_planes, PlaneId,
 };
-use crate::model::slices::{get_slices, SliceScratch, WATER_LINE_GAP};
+use crate::model::slices::{get_slices_at, SliceScratch, WATER_LINE_GAP};
 use crate::model::slope::{Pt, SearchPlane, Slope};
 use crate::model::steps::{run_steps_with_hint, BoxedSteps, PlaneSteps, Step};
 use crate::types::analysis::{
@@ -1649,6 +1649,7 @@ fn for_evaluation(p: &SearchPlane) -> SearchPlane {
         fos: None,
         slices: None,
         crack: None,
+        crack_from_soil: None,
         converged: Some(true),
         ..p.clone()
     }
@@ -1946,6 +1947,84 @@ pub fn evaluate_plane(
     mp_solver: MpSolver,
     scratch: &mut EvalScratch,
 ) -> Result<()> {
+    if slope.developed_crack() {
+        evaluate_developed_crack(slope, plane, mp_solver, scratch)
+    } else {
+        evaluate_plane_at(slope, plane, None, mp_solver, scratch)
+    }
+}
+
+/// A plane whose tension crack has the depth with developed strength, which
+/// depends on the factor of safety the surface gets with that crack.
+///
+/// USACE EM 1110-2-1902 (2003) gives the equation but no iteration: "in most
+/// practical problems, the factor of safety can be estimated with sufficient
+/// accuracy" (p. 2-9). Duncan, Wright and Brandon (2014), p. 236, say that
+/// cD and φD "can be adjusted and the calculations repeated with a revised
+/// crack depth". That repetition until F no longer changes is implemented
+/// here. The rest is an implementation choice of cSlope: F has settled when
+/// it differs from the one the crack was formed with by less than the
+/// solver's own tolerance, at most the solver's own number of iterations are
+/// made, and a surface that does not settle has no factor and is counted as
+/// not converged, as one whose F does not settle in the solver.
+///
+/// The first crack is the one with full strength (F = 1). When that does not
+/// settle (the surface may not reach that depth), it starts again from no
+/// crack (F infinite). A surface that has no factor without a crack either,
+/// that the crack makes smaller than the minimum size, or whose solver does
+/// not converge with a crack on the way, keeps that reason.
+fn evaluate_developed_crack(
+    slope: &Slope,
+    plane: &mut SearchPlane,
+    mp_solver: MpSolver,
+    scratch: &mut EvalScratch,
+) -> Result<()> {
+    let mut had_factor = false;
+    for start in [1.0, f64::INFINITY] {
+        let mut crack_fos = start;
+        let mut pass = 0.0;
+        loop {
+            // (what a pass writes only sometimes)
+            plane.crack = None;
+            plane.crack_from_soil = None;
+            plane.lff_array = None;
+            plane.closest_pair = None;
+            plane.equilibrium_gap = None;
+            evaluate_plane_at(slope, plane, Some(crack_fos), mp_solver, scratch)?;
+            let Some(fos) = plane.fos else {
+                break;
+            };
+            if (fos - crack_fos).abs() < slope.tolerance() {
+                return Ok(());
+            }
+            had_factor = true;
+            pass += 1.0;
+            if pass >= slope.max_iterations() {
+                break;
+            }
+            crack_fos = fos;
+        }
+    }
+    if had_factor
+        && plane.below_min_size != Some(true)
+        && plane.rejection != Some(SurfaceRejection::NotConverged)
+    {
+        plane.fos = None;
+        plane.converged = Some(false);
+        plane.rejection = Some(SurfaceRejection::CrackDepthNotSettled);
+    }
+    Ok(())
+}
+
+/// One plane, with the factor of safety that an automatic crack depth with
+/// developed strength is formed with (None: no such crack).
+fn evaluate_plane_at(
+    slope: &Slope,
+    plane: &mut SearchPlane,
+    crack_fos: Option<f64>,
+    mp_solver: MpSolver,
+    scratch: &mut EvalScratch,
+) -> Result<()> {
     plane.below_min_size = None;
     plane.composite = None;
     plane.rejection = None;
@@ -1959,7 +2038,7 @@ pub fn evaluate_plane(
         plane.rejection = Some(SurfaceRejection::OutsideModel);
         return Ok(());
     }
-    let mut slices = match get_slices(
+    let mut slices = match get_slices_at(
         slope,
         plane.lc[0],
         plane.rc[0],
@@ -1967,6 +2046,7 @@ pub fn evaluate_plane(
         plane.cy,
         plane.radius,
         plane.points.as_deref(),
+        crack_fos,
         &mut scratch.slices,
     ) {
         Ok(s) => s,
@@ -1989,6 +2069,7 @@ pub fn evaluate_plane(
     }
     if slices[0].x_left > plane.lc[0] + 1e-9 {
         plane.crack = Some([slices[0].x_left, slices[0].y0_bottom]);
+        plane.crack_from_soil = scratch.slices.crack_from_soil.then_some(true);
     }
     // A composite circle: the surface as analysed, along the floor where the
     // circle went below it.
@@ -2092,7 +2173,7 @@ pub fn evaluate_plane(
     // Rapid drawdown: the undrained strength from the consolidation
     // stresses before drawdown (model/drawdown.rs).
     if slope.drawdown_before().is_some()
-        && !apply_rapid_drawdown(slope, &mut slices, plane, scratch)?
+        && !apply_rapid_drawdown(slope, &mut slices, plane, crack_fos, scratch)?
     {
         plane.fos = None;
         plane.slices = Some(slices);

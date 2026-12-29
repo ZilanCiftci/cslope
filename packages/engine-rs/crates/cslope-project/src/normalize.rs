@@ -1584,7 +1584,7 @@ fn custom_plane(raw: &Value, index: usize, cx: &Ctx) -> Option<Value> {
 
 // ── Options ─────────────────────────────────────────────────────
 
-const OPTION_KEYS: [&str; 30] = [
+const OPTION_KEYS: [&str; 31] = [
     "slices",
     "iterations",
     "refinedIterations",
@@ -1599,6 +1599,7 @@ const OPTION_KEYS: [&str; 30] = [
     "tensionCrackDepth",
     "tensionCrackWater",
     "tensionCrackAuto",
+    "tensionCrackStrength",
     "tensionCrackAngle",
     "compositeSurfaces",
     "compositeBase",
@@ -1736,6 +1737,10 @@ fn analysis_options(raw: &Value, cx: &Ctx) -> Obj {
         if o.get(key) == Some(&Value::Bool(true)) {
             set(&mut out, key, json!(true));
         }
+    }
+    // written only when it is not the default ("full")
+    if str_of(o.get("tensionCrackStrength")) == Some("developed") {
+        set(&mut out, "tensionCrackStrength", json!("developed"));
     }
     if let Some(d) = num(o.get("minSlipDepth")).filter(|d| *d > 0.0) {
         set(&mut out, "minSlipDepth", json!(d));
@@ -2961,6 +2966,36 @@ mod tests {
             "materials[2].model.x"
         );
         assert_eq!(pointer_to_path(""), "");
+    }
+
+    #[test]
+    fn the_strength_in_the_crack_depth_is_kept_only_as_developed() {
+        let cx = Ctx {
+            strict: true,
+            today: "2026-12-28",
+            next_id: Cell::new(100),
+            unknown: RefCell::new(Vec::new()),
+            notes: RefCell::new(Vec::new()),
+        };
+        let read = |v: Value| {
+            analysis_options(&serde_json::json!({ "tensionCrackStrength": v }), &cx)
+                .get("tensionCrackStrength")
+                .cloned()
+        };
+        assert_eq!(
+            read(serde_json::json!("developed")),
+            Some(serde_json::json!("developed"))
+        );
+        // full is the default and is not written
+        for other in [
+            serde_json::json!("full"),
+            serde_json::json!("Developed"),
+            serde_json::json!(1),
+            Value::Null,
+        ] {
+            assert_eq!(read(other), None);
+        }
+        assert!(cx.unknown.borrow().is_empty());
     }
 
     #[test]

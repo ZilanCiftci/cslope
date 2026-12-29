@@ -63,6 +63,9 @@ pub struct SliceScratch {
     gy: Vec<f64>,
     /// A region cut down to a slice's strip (`SliceIndex::cut`).
     cut: (Vec<f64>, Vec<f64>),
+    /// Set by `get_slices`: the surface was cut off at a crack of the
+    /// automatic depth (not at the limiting base inclination).
+    pub crack_from_soil: bool,
 }
 
 impl SliceScratch {
@@ -75,6 +78,7 @@ impl SliceScratch {
             gx: Vec::new(),
             gy: Vec::new(),
             cut: (Vec::new(), Vec::new()),
+            crack_from_soil: false,
         }
     }
 
@@ -1004,6 +1008,9 @@ impl Floor<'_> {
 /// non-circular surface is the polyline `points` from entry to exit (x
 /// increasing); (cx, cy) is then the axis point and `radius` is unused.
 /// Returns the valid slices (empty: no admissible surface).
+///
+/// An automatic crack depth with developed strength is taken here with the
+/// strength in full; `get_slices_at` takes the surface's factor of safety.
 #[allow(clippy::too_many_arguments)]
 pub fn get_slices(
     slope: &Slope,
@@ -1015,6 +1022,25 @@ pub fn get_slices(
     points: Option<&[Pt]>,
     scratch: &mut SliceScratch,
 ) -> Result<Vec<Slice>> {
+    get_slices_at(slope, entry_x, x1, cx, cy, radius, points, None, scratch)
+}
+
+/// `get_slices` with the factor of safety that an automatic crack depth with
+/// developed strength is formed with (None: 1, the strength in full). No
+/// other setting uses it.
+#[allow(clippy::too_many_arguments)]
+pub fn get_slices_at(
+    slope: &Slope,
+    entry_x: f64,
+    x1: f64,
+    cx: f64,
+    cy: f64,
+    radius: f64,
+    points: Option<&[Pt]>,
+    fos: Option<f64>,
+    scratch: &mut SliceScratch,
+) -> Result<Vec<Slice>> {
+    scratch.crack_from_soil = false;
     if entry_x >= x1 {
         return Err(EngineError::new("x0 must be less than x1"));
     }
@@ -1135,13 +1161,14 @@ pub fn get_slices(
     let mut x0 = entry_x;
     let mut crack_depth = 0.0;
     if slope.tension_crack_auto() {
-        let depth_at = |x: f64| rankine_crack_depth(slope, x);
+        let depth_at = |x: f64| rankine_crack_depth_at(slope, x, fos);
         if depth_at(entry_x)? > 0.0 || depth_at(x1)? > 0.0 {
             let Some(xc) = find_crack_x(surf_xy, entry_x, x1, base_y, depth_at)? else {
                 return Ok(Vec::new());
             };
             x0 = xc;
             crack_depth = depth_at(xc)?;
+            scratch.crack_from_soil = true;
         }
     } else if slope.tension_crack_depth() > 0.0 {
         crack_depth = slope.tension_crack_depth();
@@ -1160,6 +1187,7 @@ pub fn get_slices(
         };
         if xa > x0 {
             x0 = xa;
+            scratch.crack_from_soil = false;
             crack_depth = js::math::max(0.0, get_y_at_x(&surf_xy.x, &surf_xy.y, xa) - base_y(xa));
         }
     }
@@ -1944,7 +1972,26 @@ fn apply_material_factors(s: &mut Slice, materials: &[Material], f: &PartialFact
 /// partial factors), q the (factored) distributed load and any free water
 /// standing on the ground at x. A combined material uses its drained c′,
 /// which is what governs near the surface.
+///
+/// This is the depth with the strength in full; `rankine_crack_depth_at`
+/// has the one with developed strength.
 pub fn rankine_crack_depth(slope: &Slope, x: f64) -> Result<f64> {
+    rankine_crack_depth_at(slope, x, None)
+}
+
+/// `rankine_crack_depth` at the factor of safety `fos` of the surface.
+///
+/// With the option `tensionCrackStrength: "developed"` the strength is the
+/// developed one of USACE EM 1110-2-1902 (31 Oct 2003), pp. 2-6 to 2-9 and
+/// C-36: zt = (2 cD/γ) tan(45° + φD/2) (eq. 2-4), which is
+/// 2 cD/(γ tan(45° − φD/2)) (eq. C-36), with cD = c/F (eq. 2-5) and
+/// tan φD = tan φ/F (eq. 2-6). Duncan, Wright and Brandon (2014), p. 236,
+/// eq. 14.4, give the same equation. The manual's equation is for total
+/// stresses, level ground and homogeneous soil without a surcharge; the term
+/// q/γ comes from the same Rankine stress, as with full strength (its σa = 0).
+/// Without the option, or without a factor, the strength is in full (F = 1).
+/// An infinite factor gives no crack.
+pub fn rankine_crack_depth_at(slope: &Slope, x: f64, fos: Option<f64>) -> Result<f64> {
     let Some(surf) = slope.surface_line_xy() else {
         return Ok(0.0);
     };
@@ -1997,6 +2044,10 @@ pub fn rankine_crack_depth(slope: &Slope, x: f64) -> Result<f64> {
     if !(c > 0.0) || !(gamma > 0.0) {
         return Ok(0.0);
     }
+    let (c, tan_phi) = match fos {
+        Some(fos) if slope.developed_crack() => (c / fos, tan_phi / fos),
+        _ => (c, tan_phi),
+    };
     let phi = js::math::atan(tan_phi);
     let sqrt_ka = js::math::tan(PI / 4.0 - phi / 2.0);
     let load_factor = f.map(|f| f.variable_load).unwrap_or(1.0);

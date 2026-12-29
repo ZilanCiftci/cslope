@@ -571,6 +571,21 @@ export function OptionsSection({ plain = false }: OptionsSectionProps) {
             />
             <Label>Tension crack depth from the soil (Rankine)</Label>
           </label>
+          {options.tensionCrackAuto === true && (
+            <label className="col-span-2 flex flex-col gap-0.5">
+              <Label>Strength in the crack depth</Label>
+              <select
+                value={options.tensionCrackStrength ?? "full"}
+                // the default is not stored: a model without the setting has full strength
+                onChange={(e) => setOptions({ tensionCrackStrength: e.target.value === "developed" ? "developed" : undefined })}
+                aria-label="Strength in the crack depth"
+                title="Full: the depth where the Rankine active pressure of the soil is zero. Developed: the same with c/F and tan φ/F, F of each surface (USACE EM 1110-2-1902, eq. 2-4 to 2-6); shallower for F > 1, slower."
+              >
+                <option value="full">Full strength (c, tan φ)</option>
+                <option value="developed">Developed strength (c/F, tan φ/F)</option>
+              </select>
+            </label>
+          )}
           <label className="flex flex-col gap-0.5">
             <Label>Tension crack depth (m)</Label>
             <DraftNumberInput

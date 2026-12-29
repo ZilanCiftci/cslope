@@ -24,7 +24,7 @@
 
 use crate::error::Result;
 use crate::js;
-use crate::model::slices::{base_model, get_slices, shansep_strength_at};
+use crate::model::slices::{base_model, get_slices_at, shansep_strength_at};
 use crate::model::slope::{SearchPlane, Slope};
 use crate::model::solvers::{
     analyse_bishop_with, analyse_janbu_with, analyse_morgenstern_price_with,
@@ -213,11 +213,13 @@ pub fn drawdown_strength(
 /// the undrained strength). A SHANSEP base keeps the strength of its
 /// effective stress before drawdown (it does not drain). Returns false
 /// when the stage before drawdown has no solution (the surface then has no
-/// factor of safety).
+/// factor of safety). `crack_fos` as in `evaluate_plane_at`: the crack is a
+/// part of the surface, so both stages take the same factor for its depth.
 pub fn apply_rapid_drawdown(
     slope: &Slope,
     slices: &mut [Slice],
     plane: &SearchPlane,
+    crack_fos: Option<f64>,
     scratch: &mut EvalScratch,
 ) -> Result<bool> {
     let Some(before) = slope.drawdown_before() else {
@@ -236,7 +238,7 @@ pub fn apply_rapid_drawdown(
     if !any {
         return Ok(true);
     }
-    let mut sb = get_slices(
+    let mut sb = get_slices_at(
         before,
         plane.lc[0],
         plane.rc[0],
@@ -244,6 +246,7 @@ pub fn apply_rapid_drawdown(
         plane.cy,
         plane.radius,
         plane.points.as_deref(),
+        crack_fos,
         &mut scratch.slices,
     )?;
     if sb.is_empty() {
