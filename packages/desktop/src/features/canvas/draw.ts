@@ -213,7 +213,8 @@ function fillTextOnPlate(ctx: CanvasRenderingContext2D, text: string, x: number,
   ctx.fillText(text, x, y);
 }
 
-const arcPointCache = new WeakMap<object, Map<string, [number, number][]>>();
+/** The sampled points of a result's circles, by surface (a result is replaced, never changed). */
+const arcPointCache = new WeakMap<ArcSurface, [number, number][]>();
 
 /** A vertex coordinate label waiting to be placed. */
 export interface PointLabel {
@@ -530,17 +531,9 @@ function memoLayout<T>(memo: LayoutMemo<T>, key: readonly unknown[], compute: ()
 }
 
 const piezoSymbolMemo: LayoutMemo<PiezoSymbol[][]> = { key: null, value: null };
+/** The colours of a result's surfaces (by index in allSurfaces) on the scale they were drawn with. */
+const surfaceColorMemo: LayoutMemo<(string | undefined)[]> = { key: null, value: null };
 const forceLayoutMemo: LayoutMemo<ForceLayout[]> = { key: null, value: null };
-
-function getArcCache(result: AppState["result"]) {
-  if (!result || typeof result !== "object") return null;
-  const key = result as object;
-  const existing = arcPointCache.get(key);
-  if (existing) return existing;
-  const created = new Map<string, [number, number][]>();
-  arcPointCache.set(key, created);
-  return created;
-}
 
 /** Load arrows in ponded water (pondArrowLayout), in the water line's colour. */
 function drawPondArrows(ctx: CanvasRenderingContext2D, arrows: PondArrow[], paperZoom: number, color: string) {
@@ -559,18 +552,6 @@ function drawPondArrows(ctx: CanvasRenderingContext2D, arrows: PondArrow[], pape
     ctx.closePath();
     ctx.fill();
   }
-}
-
-function getArcKey(surf: ArcSurface): string {
-  return [
-    surf.cx,
-    surf.cy,
-    surf.radius,
-    surf.entryPoint[0],
-    surf.entryPoint[1],
-    surf.exitPoint[0],
-    surf.exitPoint[1],
-  ].join("|");
 }
 
 /**
@@ -2586,15 +2567,13 @@ export function drawCanvas(
   // ── Analysis result surfaces ─────────────────────────
   if (mode === "result" && result) {
     const rvs = resultViewSettings;
-    const arcCache = getArcCache(result);
     const getArcPoints = (surf: ArcSurface) => {
       // Polylines are their own points; only arcs are sampled and cached.
-      if (!arcCache || surf.points) return surfacePoints(surf);
-      const key = getArcKey(surf);
-      const cached = arcCache.get(key);
+      if (surf.points) return surfacePoints(surf);
+      const cached = arcPointCache.get(surf);
       if (cached) return cached;
       const points = surfacePoints(surf);
-      arcCache.set(key, points);
+      arcPointCache.set(surf, points);
       return points;
     };
 
@@ -2671,6 +2650,14 @@ export function drawCanvas(
       if (rvs.surfaceDisplay !== "critical" && result.allSurfaces.length > 0) {
         // The scale of the colour bar, so the plot and the bar agree.
         const fosScale = colorScaleOf(rvs, result);
+        // Filled in as the surfaces are first drawn, not here in one go: the
+        // scale gives nearly equal factors the colour of the first one asked
+        // for, so the order decides the last digit of a colour.
+        const colors = memoLayout<(string | undefined)[]>(
+          surfaceColorMemo,
+          [result.allSurfaces, fosScale.range.min, fosScale.range.max, JSON.stringify(fosScale.scheme)],
+          () => [],
+        );
         for (let si = result.allSurfaces.length - 1; si >= 0; si--) {
           const surf = result.allSurfaces[si];
           // Skip critical (drawn separately) and filtered out
@@ -2680,7 +2667,7 @@ export function drawCanvas(
             continue;
 
           const arcPts = getArcPoints(surf);
-          ctx.strokeStyle = fosScale.colorOf(surf.fos);
+          ctx.strokeStyle = colors[si] ??= fosScale.colorOf(surf.fos);
           // As wide on the sheet as in the PDF (mm).
           ctx.lineWidth = styleMm(LS.surfaces?.width ?? SLIP_SURFACE_LINE_WIDTH_PX) * pxPerMmSheet;
           ctx.globalAlpha = LS.surfaces?.opacity ?? SLIP_SURFACE_OPACITY;

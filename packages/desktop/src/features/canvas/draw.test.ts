@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisResult, SliceData, SlipSurfaceResult } from "@cslope/engine";
 import { DEFAULT_ANALYSIS_OPTIONS } from "@cslope/engine";
 import { drawCanvas, editOverlayBoxes, femMeshEdges, POINT_LABEL_PLATE_ALPHA, type DrawCanvasParams } from "./draw";
@@ -41,6 +41,7 @@ import { REINFORCEMENT_COLOR, PILE_COLOR } from "./reinforcement-draw";
 import { INK_TOKENS, PRINT_INK, themeInk, type CanvasInk } from "./ink";
 import { newPile, newReinforcement } from "../../utils/reinforcement";
 import { fosColor, fosColorIn } from "../../utils/fos-color";
+import * as fosColors from "../../utils/fos-color";
 import { colorScaleOfBar } from "../annotations/colorScale";
 import type { Annotation, ResultViewSettings } from "../../store/types";
 import { computeRegions } from "../../utils/regions";
@@ -1496,6 +1497,56 @@ describe("drawCanvas — result mode", () => {
 
     const criticalOnly = drawResult({ result: res });
     expect(criticalOnly.strokes().filter((p) => p.state.globalAlpha === SLIP_SURFACE_OPACITY)).toHaveLength(0);
+  });
+
+  it("asks for the surfaces' colours in the order they are drawn, which decides their last digit", () => {
+    // The scale remembers a colour per 1/10 000 of its range, the first asked
+    // for. The top surface of the three, drawn first, sets it for the others.
+    const range = { min: 1, max: 2 };
+    const fos = [1.33331, 1.33335, 1.33339];
+    const bar: Annotation = {
+      id: "c", type: "color-bar", x: 0.8, y: 0.3, scaleMode: "fixed", scaleMin: range.min, scaleMax: range.max,
+      // (a scheme of its own: no other test has asked it for a colour)
+      scheme: "custom", schemeFrom: "#010203", schemeMid: "#fdfe02", schemeTo: "#0405fc",
+    };
+    const res = result({ allSurfaces: fos.map((f, i) => surface({ cy: 16 + i, fos: f })), maxFOS: 2 });
+    const asked: number[] = [];
+    const seen = vi.spyOn(fosColors, "fosColorIn").mockImplementation((_scheme, f) => {
+      asked.push(f);
+      return "#123456";
+    });
+    try {
+      const view = rvs({ surfaceDisplay: "all", annotations: [bar] });
+      const drawnWith = () => {
+        asked.length = 0;
+        drawResult({ result: res, resultViewSettings: view });
+        return asked.filter((f) => fos.includes(f));
+      };
+      expect(drawnWith()).toEqual([...fos].reverse());
+      // Remembered from then on.
+      expect(drawnWith()).toEqual([]);
+    } finally {
+      seen.mockRestore();
+    }
+  });
+
+  it("draws a result the same every time, and the next result with its own circles and colours", () => {
+    const view = rvs({ surfaceDisplay: "all" });
+    const faint = (res: AnalysisResult) =>
+      drawResult({ result: res, resultViewSettings: view })
+        .strokes()
+        .filter((p) => p.state.globalAlpha === SLIP_SURFACE_OPACITY)
+        .map((p) => ({ color: p.state.strokeStyle, points: pathPoints(p) }));
+    const a = result({ allSurfaces: [surface(), surface({ cy: 16, fos: 1.5 })], maxFOS: 9 });
+    const b = result({ allSurfaces: [surface(), surface({ cy: 18, fos: 2 })], maxFOS: 9 });
+    const first = faint(a);
+    expect(first).toHaveLength(1);
+    // (the points and the colours are remembered from the first drawing)
+    expect(faint(a)).toEqual(first);
+    const next = faint(b);
+    expect(next[0].color).toBe(fosColor(2, 1.234, 2.468));
+    expect(next[0].points).not.toEqual(first[0].points);
+    expect(faint(a)).toEqual(first);
   });
 
   it("draws the custom surfaces dashed with their own FOS labels only when asked, clear of the critical label", () => {
