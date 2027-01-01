@@ -501,6 +501,9 @@ porters. Each names where it lives.
   of TypeScript's up-looking, entry by entry method, which only the LU of an
   unsymmetric matrix keeps. The operations run in another order, so
   solutions differ from the fixtures' in the last bits.
+  The inner loops take two or four columns at a time; the unit tests in
+  sparse.rs hold them, bit for bit, to the same additions written out one
+  entry at a time.
 
 - **WebAssembly boundary** (crates/cslope-wasm, packages/engine/src/engine.ts,
   src/facade): wasm-bindgen 0.2.130, js-sys 0.3.107, serde-wasm-bindgen

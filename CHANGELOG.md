@@ -4,6 +4,7 @@ All notable changes to cSlope. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+- Faster finite element analyses, with the same results to the last digit: the equations are solved in wider blocks, elastic points are left after the yield test, and after a shortened step Newton's method no longer forms a tangent stiffness that it would throw away. Eleven analyses took 3 to 19 % less time in the native engine, about 14 % on the median case.
 - Faster limit equilibrium analyses with the same results: most searches take 10 to 30 % less computing (the verification problems together about a fifth less, and Bishop's method on circles about a tenth), and a model with SHANSEP soil and a waternet about half.
 - The desktop app is faster with large results: moving the sheet in the result view, moving the mouse over the drawing and **Run all** take less time. The result is sent to the Results plot window only while that window is open, and the drawing remembers the slip surfaces' points and colors. No result and no drawing changes.
 - Import of .gsz files: a geosynthetic whose pullout comes from the overburden and whose surface area factor is not 2 could not be imported. The factor is now carried by the adhesion and the tangent of the interface friction angle (times factor/2), which gives the same pullout resistance; the import message says so.
