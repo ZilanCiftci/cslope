@@ -4,7 +4,7 @@ import { RELIABILITY_CASES, VERIFICATION_CASES } from "@cslope/engine/verificati
 import data from "../src/content/generated/verification.json";
 import type { VerificationData } from "../src/content/verification-types";
 import { findForbiddenNames } from "./forbidden-names";
-import { FEM_LABEL, agreement, buildData, type FemRaw } from "./generate-data";
+import { FEM_LABEL, agreement, assignFem, buildData, type FemRaw } from "./generate-data";
 
 const file = data as VerificationData;
 
@@ -58,5 +58,30 @@ describe("generated/verification.json", () => {
     expect(s.results).toBe(file.problems.reduce((n, p) => n + p.results.length, 0));
     expect(s.publishedValues).toBe(file.problems.reduce((n, p) => n + p.published.length, 0));
     expect(s.problemsWithPublished).toBe(file.problems.filter((p) => p.published.length > 0).length);
+  });
+});
+
+describe("assignFem", () => {
+  const ids = VERIFICATION_CASES.filter((c) => c.fem).map((c) => c.id);
+
+  it("gives every finite element problem to one worker, for any number of workers", () => {
+    expect(new Set(ids).size).toBe(ids.length);
+    for (let shards = 1; shards <= 8; shards++) {
+      const workers = assignFem(ids, shards);
+      expect(workers).toHaveLength(shards);
+      expect(workers.flat().sort()).toEqual([...ids].sort());
+      // every worker computes it by itself
+      expect(assignFem(ids, shards)).toEqual(workers);
+    }
+  });
+
+  it("gives the longest problem left to the worker with the least to do", () => {
+    const seconds = { a: 5, b: 9, c: 4, d: 3, e: 3 };
+    expect(assignFem(["a", "b", "c", "d", "e"], 2, seconds)).toEqual([["b", "d"], ["a", "c", "e"]]);
+  });
+
+  it("counts a problem without a recorded time as the mean of the others", () => {
+    expect(assignFem(["new", "a", "b"], 2, { a: 10, b: 2 })).toEqual([["a"], ["new", "b"]]);
+    expect(assignFem(["x", "y"], 2, {})).toEqual([["x"], ["y"]]);
   });
 });

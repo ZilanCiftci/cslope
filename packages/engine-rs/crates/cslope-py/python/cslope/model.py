@@ -801,6 +801,16 @@ def _left_to_the_first_material(model: Dict[str, Any], definition: Dict[str, Any
     ]
 
 
+def _as_saved(value: Any) -> Any:
+    """``value`` as the native ``saved_result`` returns it: sequences as
+    lists and the keys of every object in order."""
+    if isinstance(value, dict):
+        return {key: _as_saved(value[key]) for key in sorted(value)}
+    if isinstance(value, (list, tuple)):
+        return [_as_saved(item) for item in value]
+    return value
+
+
 class Model:
     """One model: the exterior, materials, water, loads, support, search and
     options, its result and its run (see the module's docs).
@@ -1485,7 +1495,12 @@ class Model:
                 stacklevel=2,
             )
             return Result(data, doc["options"], model_name=self.name, current=lambda: False, model=self)
-        self._keep(snapshot, _native.saved_result(snapshot, result=data))
+        # the engine's own result: its trial surfaces (most of it) do not make the
+        # trip to Rust and back, which takes as long as a short search; they are
+        # put in the form that trip gives them (lists, keys in order) here
+        saved = _native.saved_result(snapshot, result={**data, "allSurfaces": []})
+        saved["result"] = {**saved["result"], "allSurfaces": _as_saved(data["allSurfaces"])}
+        self._keep(snapshot, saved)
         result = self.result
         assert result is not None
         return result
