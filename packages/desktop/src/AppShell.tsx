@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ComponentProps } from "react";
 import { useStore } from "zustand";
 import { CollapsedPanelStrip } from "./components/SidePanelChrome";
 import { StatusBar } from "./components/StatusBar";
@@ -27,6 +27,12 @@ import { useRunShortcut } from "./features/analysis/run-shortcut";
 import { AssistantPanel } from "./features/assistant/AssistantPanel";
 import { assistantAvailable } from "./features/assistant/client";
 import { useAssistantStore } from "./features/assistant/conversation";
+
+/** The status bar with the cursor's position: it alone is drawn again as the mouse moves. */
+function CursorStatusBar(props: Omit<ComponentProps<typeof StatusBar>, "cursorWorld">) {
+  const cursorWorld = useAppStore((s) => s.cursorWorld);
+  return <StatusBar {...props} cursorWorld={cursorWorld} />;
+}
 
 export function AppShell() {
   useDragDrop();
@@ -64,7 +70,6 @@ export function AppShell() {
   const theme = useAppStore((s) => s.theme);
   const toggleTheme = useAppStore((s) => s.toggleTheme);
   const coordinateCount = useAppStore((s) => s.coordinates.length);
-  const cursorWorld = useAppStore((s) => s.cursorWorld);
   const runAllAnalyses = useAppStore((s) => s.runAllAnalyses);
   const invalidateAnalysis = useAppStore((s) => s.invalidateAnalysis);
   const resetAllAnalyses = useAppStore((s) => s.resetAllAnalyses);
@@ -267,7 +272,7 @@ export function AppShell() {
           ))}
       </div>
 
-      <StatusBar
+      <CursorStatusBar
         mode={mode}
         runState={runState}
         result={result}
@@ -279,7 +284,6 @@ export function AppShell() {
         setSnapToGrid={setSnapToGrid}
         setGridSnapSize={setGridSnapSize}
         coordinateCount={coordinateCount}
-        cursorWorld={cursorWorld}
         runAll={runAll}
         selectionStatus={<SelectionStatus />}
       />

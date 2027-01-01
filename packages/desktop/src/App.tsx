@@ -261,7 +261,7 @@ function App() {
   const options = useAppStore((s) => s.options);
   const analysisLimits = useAppStore((s) => s.analysisLimits);
   const activeModelId = useAppStore((s) => s.activeModelId);
-  const models = useAppStore((s) => s.models);
+  const activeModelName = useAppStore((s) => s.models.find((m) => m.id === s.activeModelId)?.name);
   const result = useAppStore((s) => s.result);
   const selectedMaterialBoundaryId = useAppStore(
     (s) => s.selectedMaterialBoundaryId,
@@ -322,6 +322,8 @@ function App() {
   const suppressNextPiezoBroadcastRef = useRef(false);
   const suppressNextParametersBroadcastRef = useRef(false);
   const suppressNextAnalysisBroadcastRef = useRef(false);
+  /** The Results plot window is open: it has asked for its state, and has not closed since. Only then is the result sent to it. */
+  const resultsPlotOpenRef = useRef(false);
 
   const isAnyDialogWindow =
     isMaterialsDialogWindow ||
@@ -964,10 +966,14 @@ function App() {
     if (!isElectron || isAnyDialogWindow) return;
 
     const handleResultsPlotRequestState = () => {
+      resultsPlotOpenRef.current = true;
       window.cslope.sendResultsPlotState(buildResultsPlotPayloadFromState());
     };
 
     const unsubscribeResultsPlotRequestState = window.cslope.onResultsPlotRequestState(handleResultsPlotRequestState);
+    const unsubscribeResultsPlotClosed = window.cslope.onResultsPlotClosed(() => {
+      resultsPlotOpenRef.current = false;
+    });
     // The slice hovered in the plot, marked on the result canvas.
     const unsubscribeResultsPlotHover = window.cslope.onResultsPlotHover((_event, outline) => {
       const valid =
@@ -980,12 +986,17 @@ function App() {
 
     return () => {
       unsubscribeResultsPlotRequestState();
+      unsubscribeResultsPlotClosed();
       unsubscribeResultsPlotHover();
     };
   }, [isAnyDialogWindow]);
 
+  // What buildResultsPlotPayloadFromState sends. The list of models is not
+  // in it, only the active one's name: the list changes with every pan of
+  // the result sheet and every tick of Run all, and the result is large.
   useEffect(() => {
     if (!isElectron || isAnyDialogWindow) return;
+    if (!resultsPlotOpenRef.current) return;
     window.cslope.sendResultsPlotChanged(buildResultsPlotPayloadFromState());
   }, [
     orientation,
@@ -1001,10 +1012,12 @@ function App() {
     customSearchPlanes,
     customPlanesOnly,
     blockSearchObjects,
+    waternet,
+    earlierStage,
     options,
     analysisLimits,
     activeModelId,
-    models,
+    activeModelName,
     result,
     isAnyDialogWindow,
   ]);

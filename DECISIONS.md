@@ -178,6 +178,10 @@ The engine is optimised as Rust code in its own right. A change must keep the ve
 
 ## Process
 
+### 2027-01-01: The Results plot window gets its state only while it is open
+
+Its state holds the whole result, and was sent on every change also with no window to show it: about 25 of the 34 ms of a step when the sheet was moved. The expectation of the test "broadcasts main-window edits to the open dialogs" (`packages/desktop/src/test/app-ipc.test.tsx`) was changed for it, with the maintainer's approval: the window asks for its state first, as it does when it opens.
+
 ### 2026-12-26: Every method and limit in the engine that can move results needs a source that was read
 
 Decided by the maintainer: an algorithm, criterion or limit in the engine that can move analysis results must rest on published research, a standard, or the manual of an established program, read and cited. A threshold chosen from our own measurements is not a source. Reason: within a few days three such rules were proposed for problems found in testing (counting only the part of a pushed passive element's force that presses on the slip surface; rejecting non-circular surfaces by a tension share of 0.5 and a share of 0.95 at the pole of the normal force, issue #300; rejecting Bishop surfaces whose moment factor lies 2 % below the force factor, issue #305). Each measured well on random slopes and none had a source. None was merged. Where no sourced solution exists, the problem is reported and the user gets what the sources offer: a warning, or a setting of their own (a tension crack angle, an exit angle). The choices of this kind already in the code are to be listed and decided one by one. Rule in CLAUDE.md (hard rules), `.claude/rules/engine.md` and the engine lens of the review skill.

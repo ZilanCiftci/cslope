@@ -235,12 +235,105 @@ describe("main window IPC", () => {
   });
 
   it("broadcasts main-window edits to the open dialogs", () => {
+    // The Results plot window is open: it has asked for its state. Without
+    // that nothing is sent to it, since 2027-01-01: its state holds the whole
+    // result, which took most of the time of a pan with no window to show it.
+    emit("onResultsPlotRequestState");
     sent.length = 0;
     act(() => useAppStore.getState().addUdl());
     expect(sentCount("sendLoadsChanged")).toBe(1);
     expect(sentCount("sendResultsPlotChanged")).toBeGreaterThan(0);
     act(() => useAppStore.getState().setParameters([{ name: "Q", expression: "1" }] as never));
     expect(lastSent("sendParametersChanged")).toEqual({ parameters: [{ name: "Q", expression: "1" }] });
+  });
+
+  describe("the Results plot window", () => {
+    const changes = () => sentCount("sendResultsPlotChanged");
+    const lastModel = () => lastSent("sendResultsPlotChanged").model as Record<string, unknown>;
+
+    it("gets nothing while it is closed", () => {
+      act(() => useAppStore.getState().addUdl());
+      act(() => useAppStore.setState({ result: { ...RESULT } }));
+      expect(changes()).toBe(0);
+      expect(sentCount("sendResultsPlotState")).toBe(0);
+    });
+
+    it("gets its state at once when it opens, then every change, until it closes", () => {
+      emit("onResultsPlotRequestState");
+      expect(sentCount("sendResultsPlotState")).toBe(1);
+      expect(lastSent("sendResultsPlotState").result).toBe(RESULT);
+
+      const next = { ...RESULT, minFOS: 1.2 };
+      act(() => useAppStore.setState({ result: next }));
+      expect(changes()).toBe(1);
+      expect(lastSent("sendResultsPlotChanged").result).toBe(next);
+
+      emit("onResultsPlotClosed");
+      act(() => useAppStore.setState({ result: RESULT }));
+      act(() => useAppStore.getState().addUdl());
+      expect(changes()).toBe(1);
+
+      // Opened again: the state of now.
+      emit("onResultsPlotRequestState");
+      expect(lastSent("sendResultsPlotState").model).toMatchObject({ udls: useAppStore.getState().udls });
+      act(() => useAppStore.setState({ result: next }));
+      expect(changes()).toBe(2);
+    });
+
+    it("gets its state again from a reloaded main window, and the changes after it", () => {
+      emit("onResultsPlotRequestState");
+      cleanup();
+      handlers.clear();
+      sent.length = 0;
+      render(<App />);
+      // The new page does not know of the window until the main process,
+      // told that the page is ready, asks on the window's behalf.
+      act(() => useAppStore.setState({ result: { ...RESULT } }));
+      expect(changes()).toBe(0);
+      emit("onResultsPlotRequestState");
+      expect(lastSent("sendResultsPlotState").result).toBe(useAppStore.getState().result);
+      act(() => useAppStore.setState({ result: RESULT }));
+      expect(lastSent("sendResultsPlotChanged").result).toBe(RESULT);
+    });
+
+    it("gets the model switched to and a new name, but not a pan of the sheet or another model's change", () => {
+      const first = useAppStore.getState().activeModelId;
+      act(() => useAppStore.getState().addModel("Second"));
+      const second = useAppStore.getState().activeModelId;
+      emit("onResultsPlotRequestState");
+      act(() => useAppStore.getState().switchModel(first));
+      expect(lastModel().id).toBe(first);
+      act(() => useAppStore.getState().renameModel(first, "Renamed"));
+      expect(lastModel().name).toBe("Renamed");
+
+      const before = changes();
+      const { resultViewSettings, models } = useAppStore.getState();
+      act(() =>
+        useAppStore.getState().setResultViewSettings({ paperFrame: { ...resultViewSettings.paperFrame, offsetX: 40 } }),
+      );
+      act(() => useAppStore.getState().renameModel(second, "Other"));
+      expect(useAppStore.getState().models).not.toBe(models);
+      expect(changes()).toBe(before);
+    });
+
+    it("gets a change of every part of the model that it is sent", () => {
+      emit("onResultsPlotRequestState");
+      const { id, name, ...parts } = lastSent("sendResultsPlotState").model as Record<string, unknown>;
+      expect([id, name]).not.toContain(undefined);
+      for (const key of Object.keys(parts)) {
+        const before = changes();
+        // (another object with the same contents, or another plain value)
+        const value = parts[key];
+        const other =
+          key === "orientation" ? (value === "ltr" ? "rtl" : "ltr")
+          : typeof value === "boolean" ? !value
+          : value === undefined ? {}
+          : structuredClone(value);
+        act(() => useAppStore.setState({ [key]: other }));
+        expect(changes(), key).toBe(before + 1);
+        expect(lastModel()[key], key).toBe(other);
+      }
+    });
   });
 
   it("sends the canvas selection to the windows and takes the one a window picks", () => {
