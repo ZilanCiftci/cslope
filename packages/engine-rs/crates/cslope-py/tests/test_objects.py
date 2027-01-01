@@ -790,3 +790,19 @@ def test_analyse_names_a_capped_minimum_distance_and_objects_that_cannot_act():
         m.analyse()
     text = " | ".join(str(w.message) for w in caught if issubclass(w.category, cslope.InputWarning))
     assert "49.5 m is used" in text and "lies outside the model: it has no effect" in text
+
+
+@pytest.mark.parametrize("method", ["Bishop", "Morgenstern-Price"])
+def test_the_kept_result_is_the_one_the_engine_would_save_whole(method):
+    """analyse() keeps the trial surfaces in Python instead of sending them
+    through the native saved_result; what it keeps is the same, key for key."""
+    from cslope import _native
+
+    m = quick(slope())
+    m.options.method = method
+    m.analyse(threads=1)
+    kept = m.result.saved
+    assert len(kept["result"]["allSurfaces"]) > 100
+    whole = _native.saved_result(m.data, result=kept["result"])
+    assert whole == kept  # lists stay lists
+    assert json.dumps(whole) == json.dumps(kept)  # and the keys keep their order

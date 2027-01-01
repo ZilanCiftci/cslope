@@ -49,7 +49,12 @@ process.env.CSLOPE_VERIFICATION_FULL = "1";
 
 const OUT = join(import.meta.dirname, "../src/content/generated/verification.json");
 const CACHE = join(import.meta.dirname, "../node_modules/.cache/cslope-verification-raw.json");
-/** Wall time of the last full engine run, read by scripts/verification-log.ts. */
+/**
+ * Wall time of the last full engine run, read by scripts/verification-log.ts.
+ * Since January 2027 the finite element problems are shared out between the
+ * workers by their time (assignFem), before by their order: run times in the
+ * log from before and after are not comparable.
+ */
 export const RUN_TIME = join(import.meta.dirname, "../node_modules/.cache/cslope-verification-run.json");
 
 /** The analysis label of the finite element results in the table. */
@@ -105,12 +110,79 @@ function femKey(c: (typeof VERIFICATION_CASES)[number]): string {
   return h.digest("hex").slice(0, 32);
 }
 
+/**
+ * Seconds per finite element problem (the native engine on one core, January
+ * 2027), to share the problems out between the workers. Only the proportions
+ * matter, and only for the run time: no result depends on them, so they need
+ * no update when the engine gets faster. A problem that is not listed counts
+ * as the mean of the listed ones; add it when it takes much longer than that.
+ */
+const FEM_SECONDS: Record<string, number> = {
+  V012: 86,
+  V063: 72,
+  V039: 64,
+  V046b: 58,
+  V046a: 51,
+  V049: 35,
+  V055: 32,
+  V050b: 32,
+  V094: 31,
+  V099: 30,
+  V053: 28,
+  V026: 28,
+  V038b: 25,
+  V067: 23,
+  V047a: 23,
+  V093: 22,
+  V068: 22,
+  V013a: 21,
+  V058: 21,
+  V077: 20,
+  V056: 19,
+  V001: 19,
+  V057b: 19,
+  V044: 18,
+  V052a: 16,
+  V045: 15,
+  V059c: 13,
+  V059a: 11,
+  V057a: 9,
+  V059b: 6,
+  V002: 6,
+  V003: 5,
+  V019: 5,
+  V020: 3,
+  V018: 2,
+};
+
+/**
+ * The finite element problems of each worker: the longest first, each to the
+ * worker with the least to do so far. It depends on the problems and the
+ * number of workers alone, so every worker finds the same distribution by
+ * itself (not on which results are cached: another worker may just have
+ * written one).
+ */
+export function assignFem(ids: string[], shards: number, seconds: Record<string, number> = FEM_SECONDS): string[][] {
+  const known = Object.values(seconds);
+  const mean = known.length ? known.reduce((a, b) => a + b, 0) / known.length : 1;
+  const time = (id: string) => seconds[id] ?? mean;
+  const workers = Array.from({ length: shards }, () => ({ ids: [] as string[], total: 0 }));
+  for (const id of [...ids].sort((a, b) => time(b) - time(a))) {
+    const next = workers.reduce((least, w) => (w.total < least.total ? w : least));
+    next.ids.push(id);
+    next.total += time(id);
+  }
+  return workers.map((w) => w.ids);
+}
+
 /** Finite element results for the problems with a `fem` setup in this shard. */
 function runFemShard(shard: number, shards: number): Record<string, FemRaw> {
   const out: Record<string, FemRaw> = {};
   mkdirSync(FEM_CACHE, { recursive: true });
-  VERIFICATION_CASES.filter((c) => c.fem).forEach((c, i) => {
-    if (i % shards !== shard) return;
+  const cases = VERIFICATION_CASES.filter((c) => c.fem);
+  const mine = new Set(assignFem(cases.map((c) => c.id), shards)[shard]);
+  cases.forEach((c) => {
+    if (!mine.has(c.id)) return;
     const file = join(FEM_CACHE, `${c.id}-${femKey(c)}.json`);
     if (existsSync(file) && !process.argv.includes("--fem-fresh")) {
       out[c.id] = JSON.parse(readFileSync(file, "utf8")) as FemRaw;
