@@ -8,7 +8,6 @@ use crate::js;
 use crate::math::circle::{circle_centre, circle_radius_from_abcd};
 use crate::math::helpers::{dist_points, mid_coord};
 use crate::math::interpolation::get_y_at_x;
-use crate::math::polygon::is_point_in_polygon;
 use crate::model::composite::{circle_below_bare_base, floor_dip_tolerance, unique_numbers};
 use crate::model::slope::{Pt, SearchPlane, Slope};
 use crate::model::surface::circle_leaves_model;
@@ -480,11 +479,8 @@ pub struct MaterialInterface {
 pub fn material_interfaces(slope: &Slope) -> &[MaterialInterface] {
     slope.material_interfaces.get_or_init(|| {
         let geoms = slope.material_geometries();
-        let region_at = |x: f64, y: f64| -> Option<usize> {
-            geoms
-                .iter()
-                .position(|g| is_point_in_polygon(x, y, &g.px, &g.py))
-        };
+        let region_at =
+            |x: f64, y: f64| -> Option<usize> { geoms.iter().position(|g| g.contains(x, y)) };
         let mut material_ids: Vec<MaterialId> = Vec::new();
         let mut id_of = |m: MaterialId| -> usize {
             match material_ids.iter().position(|&v| v == m) {
@@ -746,7 +742,7 @@ fn basin_of(slope: &Slope, plane: &SearchPlane) -> i64 {
     slope
         .material_geometries()
         .iter()
-        .position(|g| is_point_in_polygon(x, y, &g.px, &g.py))
+        .position(|g| g.contains(x, y))
         .map_or(-1, |g| g as i64)
 }
 

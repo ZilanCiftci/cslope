@@ -40,7 +40,6 @@
 use crate::error::{EngineError, Result};
 use crate::js;
 use crate::math::interpolation::get_y_at_x;
-use crate::math::polygon::is_point_in_polygon;
 use crate::model::geometry_ops::material_layer_top_at;
 use crate::model::reinforcement::effective_vertical_stress;
 use crate::model::slope::{SearchPlane, Slope};
@@ -177,10 +176,7 @@ pub fn sgi3d_factor_of_safety(
         }
         let mut y = y0 + h_used / 2.0;
         while y < js::math::min(y1, y_ground) {
-            let Some(geo) = geos
-                .iter()
-                .find(|g| is_point_in_polygon(x, y, &g.px, &g.py))
-            else {
+            let Some(geo) = geos.iter().find(|g| g.contains(x, y)) else {
                 y += h_used;
                 continue;
             };

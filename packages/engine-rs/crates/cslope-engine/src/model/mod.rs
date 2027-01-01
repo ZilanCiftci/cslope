@@ -5,6 +5,7 @@ pub mod build_slope;
 pub mod canonical;
 pub mod composite;
 pub mod drawdown;
+pub(crate) mod fos_passes;
 pub mod geometry_ops;
 pub mod input_limits;
 pub mod mp_march;
@@ -22,4 +23,6 @@ pub mod solvers;
 pub mod steps;
 pub mod surface;
 pub mod surface_slide;
+#[cfg(test)]
+mod test_models;
 pub mod waternet;

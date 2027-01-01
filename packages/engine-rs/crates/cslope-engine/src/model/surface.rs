@@ -52,8 +52,9 @@ pub fn polyline_crossings_x(points: &[Pt], px: &[f64], py: &[f64], closed: bool)
         for j in 0..edges {
             let cx = px[j];
             let cy = py[j];
-            let dx = px[(j + 1) % m];
-            let dy = py[(j + 1) % m];
+            let k = if j + 1 == m { 0 } else { j + 1 };
+            let dx = px[k];
+            let dy = py[k];
             let den = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
             if den.abs() < 1e-14 {
                 continue;

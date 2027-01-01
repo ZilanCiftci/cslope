@@ -25,11 +25,11 @@
 use crate::error::{EngineError, Result};
 use crate::js;
 use crate::math::interpolation::get_y_at_x;
-use crate::math::polygon::is_point_in_polygon;
 use crate::model::composite::unique_numbers;
 use crate::model::geometry_ops::material_layer_top_at;
 use crate::model::slope::Slope;
 use crate::model::waternet::waternet_pore_pressure;
+use crate::types::geometry::GeometryWithMaterial;
 use crate::types::geometry::Slice;
 use crate::types::material::MaterialId;
 use crate::types::material_models::MaterialModel;
@@ -65,8 +65,91 @@ fn material_at(slope: &Slope, x: f64, y: f64) -> Option<MaterialId> {
     slope
         .material_geometries()
         .iter()
-        .find(|g| is_point_in_polygon(x, y, &g.px, &g.py))
+        .find(|g| g.contains(x, y))
         .map(|g| g.material)
+}
+
+/// The material regions on the vertical at x: `at(y)` is `material_at(slope,
+/// x, y)`, exactly. Of a region's edges, those left of x are never crossed by
+/// the ray casting (`is_point_in_polygon`) and those right of it are crossed
+/// wherever y is between their ends, so a chain of them counts as the one
+/// edge from its first to its last vertex; only the edges near x are left
+/// to compute.
+struct Column {
+    x: f64,
+    /// (region's material, the end of its edges in `edges`).
+    regions: Vec<(MaterialId, usize)>,
+    edges: Vec<ColumnEdge>,
+}
+
+enum ColumnEdge {
+    /// An edge near x: [x, y, x, y] of its ends.
+    Near([f64; 4]),
+    /// The heights of the first and the last vertex of a chain right of x.
+    Right(f64, f64),
+}
+
+impl Column {
+    fn new(regions: &[GeometryWithMaterial], x: f64) -> Self {
+        let mut c = Column {
+            x,
+            regions: Vec::new(),
+            edges: Vec::new(),
+        };
+        for g in regions {
+            let n = g.px.len();
+            let first = c.edges.len();
+            // whether the last edge pushed is a chain that goes on
+            let mut open = false;
+            for i in 0..n {
+                let j = if i + 1 == n { 0 } else { i + 1 };
+                let (xi, yi, xj, yj) = (g.px[i], g.py[i], g.px[j], g.py[j]);
+                // far more than the rounding of the crossing's x (and than
+                // the 1e-15 in its divisor, for an edge 1e-9 high)
+                let m = 1e-5 * (xj - xi).abs() + 1e-9 * (1.0 + xi.abs() + x.abs());
+                let sloping = (yj - yi).abs() > 1e-9;
+                if sloping && js::math::max(xi, xj) + m < x {
+                    open = false;
+                } else if sloping && js::math::min(xi, xj) - m > x {
+                    match c.edges.last_mut() {
+                        Some(ColumnEdge::Right(_, to)) if open => *to = yj,
+                        _ => c.edges.push(ColumnEdge::Right(yi, yj)),
+                    }
+                    open = true;
+                } else if yi != yj {
+                    c.edges.push(ColumnEdge::Near([xi, yi, xj, yj]));
+                    open = false;
+                }
+                // (a level edge is never crossed, and its ends are as high:
+                // a chain goes on past it)
+            }
+            if c.edges.len() > first {
+                c.regions.push((g.material, c.edges.len()));
+            }
+        }
+        c
+    }
+
+    fn at(&self, y: f64) -> Option<MaterialId> {
+        let mut from = 0;
+        for &(material, to) in &self.regions {
+            let mut inside = false;
+            for e in &self.edges[from..to] {
+                inside ^= match *e {
+                    ColumnEdge::Right(a, b) => (a > y) != (b > y),
+                    ColumnEdge::Near([xi, yi, xj, yj]) => {
+                        (yi > y) != (yj > y)
+                            && self.x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-15) + xi
+                    }
+                };
+            }
+            if inside {
+                return Some(material);
+            }
+            from = to;
+        }
+        None
+    }
 }
 
 /// Elevation of a material's water line at x (no material: the main line; −∞ without one).
@@ -83,10 +166,22 @@ fn water_line_at(slope: &Slope, m: Option<MaterialId>, x: f64) -> f64 {
 }
 
 /// Unit weight at a point, γsat below the material's water line (as the slices weigh it).
-fn unit_weight_at(slope: &Slope, m: MaterialId, x: f64, y: f64) -> f64 {
+/// `water`: the line's elevation at x, by material, as far as it was asked for.
+fn unit_weight_at(
+    slope: &Slope,
+    m: MaterialId,
+    x: f64,
+    y: f64,
+    water: &mut Option<(MaterialId, f64)>,
+) -> f64 {
     let model = &slope.material(m).model;
     if let Some(gamma_sat) = model.base().unit_weight_sat {
-        if y < water_line_at(slope, Some(m), x) {
+        let line = match *water {
+            Some((of, line)) if of == m => line,
+            _ => water_line_at(slope, Some(m), x),
+        };
+        *water = Some((m, line));
+        if y < line {
             return gamma_sat;
         }
     }
@@ -114,12 +209,14 @@ pub fn vertical_stress(slope: &Slope, x: f64, y: f64, effective: bool) -> f64 {
     let depth = y_ground - y;
     let n = js::math::min(100.0, js::math::max(4.0, (depth / 0.25).ceil()));
     let dz = depth / n;
+    let column = Column::new(slope.material_geometries(), x);
+    let mut water = None;
     let mut sigma = 0.0;
     let mut k = 0.0;
     while k < n {
         let yy = y_ground - (k + 0.5) * dz;
-        if let Some(m) = material_at(slope, x, yy) {
-            sigma += unit_weight_at(slope, m, x, yy) * dz;
+        if let Some(m) = column.at(yy) {
+            sigma += unit_weight_at(slope, m, x, yy, &mut water) * dz;
         }
         k += 1.0;
     }
@@ -131,12 +228,12 @@ pub fn vertical_stress(slope: &Slope, x: f64, y: f64, effective: bool) -> f64 {
     // above it)
     let soil = sigma;
     let y_top = y_ground - 1e-6 * js::math::max(1.0, (surf.x[surf.x.len() - 1] - surf.x[0]).abs());
-    let pond = water_line_at(slope, material_at(slope, x, y_top), x);
+    let pond = water_line_at(slope, column.at(y_top), x);
     sigma += js::math::max(0.0, pond - y_ground) * slope.water_unit_weight();
     if !effective {
         return sigma;
     }
-    let here = material_at(slope, x, y);
+    let here = column.at(y);
     let ru = here
         .and_then(|m| slope.material(m).model.base().ru)
         .unwrap_or(0.0);
@@ -1215,4 +1312,162 @@ pub fn pile_force(
 pub fn pile_force_with_profile(slope: &Slope, p: &Pile, x: f64, y: f64) -> Result<PileForce> {
     let profile = build_pile_profile(slope, p)?;
     Ok(pile_force(slope, p, x, y, profile.as_ref()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::property_helpers::{rng, uniform, Rng};
+    use crate::model::test_models::verification_model;
+    use serde_json::json;
+
+    fn pick<T: Copy>(r: &mut Rng, of: &[T]) -> T {
+        of[(r.next() * of.len() as f64) as usize]
+    }
+
+    fn unit_weight_by_scan(slope: &Slope, m: MaterialId, x: f64, y: f64) -> f64 {
+        let model = &slope.material(m).model;
+        if let Some(gamma_sat) = model.base().unit_weight_sat {
+            if y < water_line_at(slope, Some(m), x) {
+                return gamma_sat;
+            }
+        }
+        resolve_unit_weight(model, slope.material(m).unit_weight(), x, y)
+    }
+
+    /// `vertical_stress` with the material of every depth from a scan of all
+    /// regions (`material_at`).
+    fn vertical_stress_by_scan(slope: &Slope, x: f64, y: f64, effective: bool) -> f64 {
+        let Some(surf) = slope.surface_line_xy() else {
+            return 0.0;
+        };
+        let y_ground = get_y_at_x(&surf.x, &surf.y, x);
+        if !y_ground.is_finite() || y >= y_ground {
+            return 0.0;
+        }
+        let depth = y_ground - y;
+        let n = js::math::min(100.0, js::math::max(4.0, (depth / 0.25).ceil()));
+        let dz = depth / n;
+        let mut sigma = 0.0;
+        for k in 0..n as usize {
+            let yy = y_ground - (k as f64 + 0.5) * dz;
+            if let Some(m) = material_at(slope, x, yy) {
+                sigma += unit_weight_by_scan(slope, m, x, yy) * dz;
+            }
+        }
+        let soil = sigma;
+        let y_top =
+            y_ground - 1e-6 * js::math::max(1.0, (surf.x[surf.x.len() - 1] - surf.x[0]).abs());
+        let pond = water_line_at(slope, material_at(slope, x, y_top), x);
+        sigma += js::math::max(0.0, pond - y_ground) * slope.water_unit_weight();
+        if !effective {
+            return sigma;
+        }
+        let here = material_at(slope, x, y);
+        let ru = here
+            .and_then(|m| slope.material(m).model.base().ru)
+            .unwrap_or(0.0);
+        let u = match slope.waternet() {
+            Some(wn) => waternet_pore_pressure(wn, x, y, slope.water_unit_weight()),
+            None => water_pore_pressure(slope, here, x, y),
+        };
+        js::math::max(0.0, sigma - u - ru * soil)
+    }
+
+    #[test]
+    fn the_vertical_stress_has_the_bits_of_the_scan_of_every_region() {
+        let mut r = rng(17.0);
+        let mut positive = 0;
+        for id in [
+            "V003", "V021d", "V050b", "V066f", "V075", "V089", "V105a", "V105b",
+        ] {
+            let slope = verification_model(id, json!({}), json!({}));
+            let stages = [Some(&slope), slope.earlier_stage()];
+            for slope in stages.into_iter().flatten() {
+                let regions = slope.material_geometries();
+                let surf = slope.surface_line_xy().unwrap();
+                let (x0, x1) = (surf.x[0], surf.x[surf.x.len() - 1]);
+                let y0 = js::math::min_of(slope.external_boundary_xy().1);
+                let y1 = js::math::max_of(&surf.y);
+                let vertices: Vec<[f64; 2]> = regions
+                    .iter()
+                    .flat_map(|g| g.px.iter().zip(&g.py).map(|(&x, &y)| [x, y]))
+                    .collect();
+                for k in 0..1500 {
+                    let mut x = uniform(&mut r, x0 - 0.5, x1 + 0.5);
+                    let mut y = uniform(&mut r, y0 - 1.0, y1 + 0.5);
+                    if k % 3 == 0 {
+                        // at a vertex's x, and next to it
+                        x = pick(&mut r, &vertices)[0]
+                            + pick(&mut r, &[0.0, 1e-13, -1e-13, 1e-9, -1e-9, 1e-6, -1e-6]);
+                    }
+                    if k % 4 == 0 {
+                        y = pick(&mut r, &vertices)[1];
+                    }
+                    for effective in [true, false] {
+                        let s = vertical_stress(slope, x, y, effective);
+                        let expected = vertical_stress_by_scan(slope, x, y, effective);
+                        assert_eq!(s.to_bits(), expected.to_bits(), "{id} at ({x}, {y})");
+                        positive += usize::from(s > 0.0);
+                    }
+                }
+            }
+        }
+        assert!(positive > 5000, "{positive}");
+    }
+
+    /// Regions of any shape: crossing themselves, with level, vertical and
+    /// almost level or vertical edges and repeated points.
+    #[test]
+    fn a_column_finds_the_region_of_the_scan_in_random_polygons() {
+        let mut r = rng(23.0);
+        let mut found = 0;
+        for _ in 0..4000 {
+            let origin = pick(&mut r, &[0.0, 0.0, 6_581_000.25]);
+            let regions: Vec<GeometryWithMaterial> = (0..3)
+                .map(|m| {
+                    let n = 3 + (r.next() * 8.0) as usize;
+                    let mut at = |from: f64| -> Vec<f64> {
+                        let near = [0.0, 0.0, 1e-15, 1e-12, 1e-10, 2e-9, 1e-7, -1e-10];
+                        (0..n)
+                            .map(|_| {
+                                let v = uniform(&mut r, 0.0, 6.0);
+                                let v = if r.next() < 0.6 { v.floor() } else { v };
+                                from + v + pick(&mut r, &near)
+                            })
+                            .collect()
+                    };
+                    let (px, py) = (at(origin), at(0.0));
+                    GeometryWithMaterial {
+                        y_max: Some(js::math::max_of(&py)),
+                        px,
+                        py,
+                        material: MaterialId(m),
+                        x_min: None,
+                        x_max: None,
+                    }
+                })
+                .collect();
+            for _ in 0..6 {
+                let g = &regions[(r.next() * 3.0) as usize];
+                let near = [0.0, 0.0, 1e-15, 1e-12, -1e-10, 1e-8, -1e-6, 0.3];
+                let x = pick(&mut r, &g.px) + pick(&mut r, &near);
+                let column = Column::new(&regions, x);
+                for k in 0..20 {
+                    let y = if k % 2 == 0 {
+                        uniform(&mut r, -0.5, 6.5)
+                    } else {
+                        pick(&mut r, &g.py) + pick(&mut r, &near)
+                    };
+                    let expected = regions
+                        .iter()
+                        .find(|g| g.contains(x, y))
+                        .map(|g| g.material);
+                    assert_eq!(column.at(y), expected, "({x:?}, {y:?}) in {regions:?}");
+                    found += usize::from(expected.is_some());
+                }
+            }
+        }
+        assert!(found > 50_000, "{found}");
+    }
 }
