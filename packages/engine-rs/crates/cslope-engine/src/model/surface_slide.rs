@@ -34,7 +34,6 @@
 use crate::error::Result;
 use crate::js;
 use crate::math::interpolation::get_y_at_x;
-use crate::math::polygon::is_point_in_polygon;
 use crate::model::slope::Slope;
 use crate::types::material_models::suction_angle;
 use crate::types::strength::{design_strength, StrengthContext};
@@ -222,7 +221,7 @@ fn lowest_face(
             let Some(g) = slope
                 .material_geometries()
                 .iter()
-                .find(|q| is_point_in_polygon(x, y - eps, &q.px, &q.py))
+                .find(|q| q.contains(x, y - eps))
             else {
                 continue;
             };

@@ -22,16 +22,20 @@ pub fn calculate_polygon_area(x: &[f64], y: &[f64]) -> f64 {
 /// Determine if a point (px, py) is inside a polygon using ray casting.
 pub fn is_point_in_polygon(px: f64, py: f64, poly_x: &[f64], poly_y: &[f64]) -> bool {
     let n = poly_x.len();
-    let mut inside = false;
-    for i in 0..n {
-        let j = (i + 1) % n;
-        if (poly_y[i] > py) != (poly_y[j] > py)
+    if n == 0 {
+        return false;
+    }
+    let (poly_x, poly_y) = (&poly_x[..n], &poly_y[..n]);
+    // The edge i, i + 1 (the order of the edges does not matter).
+    let crossed = |i: usize, j: usize| {
+        (poly_y[i] > py) != (poly_y[j] > py)
             && px
                 < ((poly_x[j] - poly_x[i]) * (py - poly_y[i])) / (poly_y[j] - poly_y[i] + 1e-15)
                     + poly_x[i]
-        {
-            inside = !inside;
-        }
+    };
+    let mut inside = crossed(n - 1, 0);
+    for i in 1..n {
+        inside ^= crossed(i - 1, i);
     }
     inside
 }

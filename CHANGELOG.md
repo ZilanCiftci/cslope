@@ -4,6 +4,7 @@ All notable changes to cSlope. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+- Faster limit equilibrium analyses with the same results: most searches take 10 to 30 % less computing (the verification problems together about a fifth less, and Bishop's method on circles about a tenth), and a model with SHANSEP soil and a waternet about half.
 - The desktop app is faster with large results: moving the sheet in the result view, moving the mouse over the drawing and **Run all** take less time. The result is sent to the Results plot window only while that window is open, and the drawing remembers the slip surfaces' points and colors. No result and no drawing changes.
 - Import of .gsz files: a geosynthetic whose pullout comes from the overburden and whose surface area factor is not 2 could not be imported. The factor is now carried by the adhesion and the tangent of the interface friction angle (times factor/2), which gives the same pullout resistance; the import message says so.
 - Search: the **largest entry angle** and the **largest exit angle** of a slip surface can be set, for every kind of surface (**Max. entry angle** and **Max. exit angle** in the analysis options; `maxEntryAngle` and `maxExitAngle`, in Python `options.max_entry_angle` and `options.max_exit_angle`). A steeper surface gets no factor of safety, and a custom surface says why. No limit is the default, and existing models give the same results.
