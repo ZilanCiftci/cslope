@@ -225,7 +225,10 @@ _MORE_OPTION_FIELDS = {
     "pore_pressure_head": ("porePressureHead", "vertical"),
     "tension_crack_water": ("tensionCrackWater", 0.0),
     "tension_crack_auto": ("tensionCrackAuto", None),
+    "tension_crack_strength": ("tensionCrackStrength", None),
     "tension_crack_angle": ("tensionCrackAngle", None),
+    "max_entry_angle": ("maxEntryAngle", None),
+    "max_exit_angle": ("maxExitAngle", None),
     "water_unit_weight": ("waterUnitWeight", None),
     "non_circular_optimization": ("nonCircularOptimization", False),
     "composite_base": ("compositeBase", None),
@@ -266,9 +269,13 @@ class Options:
     ``min_slip_area`` (0 m²), ``janbu_correction`` (False),
     ``interslice_data_points`` ([(x, f)]), ``pore_pressure_head``
     ("vertical" or "phreatic-correction"), ``tension_crack_water`` (0, the
-    crack's water filling, 0 to 1), ``tension_crack_auto`` and
-    ``tension_crack_angle`` (°), ``water_unit_weight`` (γw in kN/m³; None:
-    9.807), ``non_circular_optimization`` (False),
+    crack's water filling, 0 to 1), ``tension_crack_auto`` (the Rankine
+    depth from the soil), ``tension_crack_strength`` (the strength in that
+    depth: "full", as None, or "developed", c/F and tan φ/F with each
+    surface's F), ``tension_crack_angle`` (°), ``max_entry_angle`` and
+    ``max_exit_angle`` (°; None: no limit): the largest inclination of a
+    surface at the crest and at the toe, steeper ones are not analysed,
+    ``water_unit_weight`` (γw in kN/m³; None: 9.807), ``non_circular_optimization`` (False),
     ``composite_base``, ``block_active_angle`` and ``block_passive_angle``
     ((from, to) in °), ``fem`` and ``sgi3d`` (the engine's settings dicts).
     Setting an option to None removes it where None is allowed.
@@ -299,7 +306,10 @@ class Options:
         pore_pressure_head: str
         tension_crack_water: float
         tension_crack_auto: Optional[bool]
+        tension_crack_strength: Optional[str]
         tension_crack_angle: Optional[float]
+        max_entry_angle: Optional[float]
+        max_exit_angle: Optional[float]
         water_unit_weight: Optional[float]
         non_circular_optimization: bool
         composite_base: Optional[bool]
@@ -401,6 +411,10 @@ def _check_option(attr: str, v: Any) -> Any:
         if v not in ("vertical", "phreatic-correction"):
             raise ValueError("pore_pressure_head must be 'vertical' or 'phreatic-correction', not {!r}".format(v))
         return v
+    if attr == "tension_crack_strength":
+        if v not in ("full", "developed"):
+            raise ValueError("tension_crack_strength must be 'full' or 'developed', not {!r}".format(v))
+        return None if v == "full" else v  # full is the default: not written, as the app
     if attr in (
         "composite_surfaces", "both_directions", "janbu_correction", "non_circular_optimization",
         "composite_base", "tension_crack_auto",
@@ -423,6 +437,11 @@ def _check_option(attr: str, v: Any) -> Any:
         if w > 1:
             raise ValueError("tension_crack_water is the crack's filling, from 0 to 1, not {!r}".format(v))
         return w
+    if attr in ("max_entry_angle", "max_exit_angle"):
+        a = _non_negative(v, attr)
+        if a >= 90:
+            raise ValueError("{} must be less than 90°, not {!r}".format(attr, v))
+        return a or None  # 0 is no limit, the default: not written, as the app
     if attr in ("seismic_horizontal", "seismic_vertical", "tension_crack_angle"):
         return _number(v, attr)
     if attr in ("block_active_angle", "block_passive_angle"):

@@ -448,6 +448,24 @@ pub fn solve_at_f(
         &model.el_elastic,
     );
     let s0 = model.stress0.as_deref();
+    // λ and μ of each element, and sin φ, c cos φ and cu of each point: the
+    // same in every iteration
+    let lame: Vec<[f64; 2]> = (0..ne)
+        .map(|e| {
+            let (young, nu) = (el_e[e], el_nu[e]);
+            [
+                (young * nu) / ((1.0 + nu) * (1.0 - 2.0 * nu)),
+                young / (2.0 * (1.0 + nu)),
+            ]
+        })
+        .collect();
+    let yield_at: Vec<[f64; 3]> = (0..3 * ne)
+        .map(|i| {
+            let s = &red.strength;
+            [s.sin_phi[i], s.c[i] * s.cos_phi[i], s.cu[i]]
+        })
+        .collect();
+    let sin_psi = red.strength.sin_psi.as_ref().expect("reduce sets sin ψ");
     let neq = model.eq_count;
     let mut next = vec![0.0f64; neq];
     let mut ue = [0.0f64; 12];
@@ -585,14 +603,15 @@ pub fn solve_at_f(
                 let q = eqs[12 * e + kk];
                 ue[kk] = if q >= 0 { u[q as usize] } else { 0.0 };
             }
-            let (young, nu) = (el_e[e], el_nu[e]);
-            let lam = (young * nu) / ((1.0 + nu) * (1.0 - 2.0 * nu));
-            let mu = young / (2.0 * (1.0 + nu));
+            let [lam, mu] = lame[e];
+            let gp: &[f64; 3 * GP_STRIDE] = gp[3 * e * GP_STRIDE..][..3 * GP_STRIDE]
+                .try_into()
+                .expect("3 points");
             let mut any_load = false;
             load.fill(0.0);
             for g in 0..3 {
                 let i = 3 * e + g;
-                let o = i * GP_STRIDE;
+                let o = g * GP_STRIDE;
                 let s = 4 * i;
                 let (mut ex, mut ey, mut gxy) = (0.0, 0.0, 0.0);
                 for kk in 0..6 {
@@ -632,20 +651,22 @@ pub fn solve_at_f(
                 let rad = (hd * hd + txy * txy).sqrt();
                 let s_a = pm + rad;
                 let s_b = pm - rad;
-                let c2 = if rad > 0.0 { hd / rad } else { 1.0 };
-                let s2 = if rad > 0.0 { txy / rad } else { 0.0 };
                 // Largest (1) and smallest (3) principal stress: 0 = A, 1 = B, 2 = z.
                 let i1 = if sz > s_a { 2 } else { 0 };
                 let i3 = if sz < s_b { 2 } else { 1 };
                 let s1 = if i1 == 2 { sz } else { s_a };
                 let s3 = if i3 == 2 { sz } else { s_b };
-                let sp = red.strength.sin_phi[i];
-                let ssi = red.strength.sin_psi.as_ref().expect("reduce sets sin ψ")[i];
-                let f = (s1 - s3) / 2.0 + ((s1 + s3) / 2.0) * sp
-                    - red.strength.c[i] * red.strength.cos_phi[i];
+                let [sp, c_cos, cu] = yield_at[i];
+                let f = (s1 - s3) / 2.0 + ((s1 + s3) / 2.0) * sp - c_cos;
                 // The undrained cap of a combined material: the surface with the
                 // larger return is relaxed (Tresca flows with ψ = 0).
-                let f_u = (s1 - s3) / 2.0 - red.strength.cu[i];
+                let f_u = (s1 - s3) / 2.0 - cu;
+                if f <= 0.0 && f_u <= 0.0 && !(cutoff && s1 > 0.0) {
+                    continue; // elastic
+                }
+                let c2 = if rad > 0.0 { hd / rad } else { 1.0 };
+                let s2 = if rad > 0.0 { txy / rad } else { 0.0 };
+                let ssi = sin_psi[i];
                 let (mut r1, mut r3) = (0.0, 0.0);
                 if f_u > 0.0 && f_u * red.dt_u[i] > f * red.dt[i] {
                     let k = f_u * red.dt_u[i];
@@ -665,7 +686,7 @@ pub fn solve_at_f(
                     // relaxed towards the apex as by the Rankine cut-off. The plane
                     // σ₁ ≤ c cot φ contains the whole pyramid, so the yield surface is
                     // unchanged (implementation choice).
-                    let apex = (red.strength.c[i] * red.strength.cos_phi[i]) / sp;
+                    let apex = c_cos / sp;
                     if s1 > apex {
                         r1 += (s1 - apex) * red.dt_t[i];
                     }

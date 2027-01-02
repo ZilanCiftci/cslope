@@ -415,6 +415,7 @@ ${ids.map((d) => `                <DataPoint>${d}</DataPoint>`).join("\n")}
         </TensionCrack>
 `
       : "";
+  if (opts.maxEntryAngle || opts.maxExitAngle) notes.push("The largest entry and exit angles of the surfaces are not written.");
   if (opts.partialFactors) notes.push("The partial factors are not written; the file has characteristic values.");
   // pseudostatic coefficients (kv positive downward, as cSlope's); blank when none, as the format writes it
   const kh = opts.seismicHorizontal ?? 0, kv = opts.seismicVertical ?? 0;

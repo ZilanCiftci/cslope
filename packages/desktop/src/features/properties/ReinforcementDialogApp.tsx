@@ -17,6 +17,8 @@ import type {
   UdlRow,
 } from "../../store/types";
 import {
+  DEFAULT_MIN_EMBEDMENT,
+  DEFAULT_SCALE_FACTOR,
   PILE_DIRECTION_LABELS,
   PILE_LOCATION_LABELS,
   PILE_TYPE_LABELS,
@@ -479,7 +481,7 @@ export function ReinforcementDialogApp() {
                   <>
                     <NumberField
                       label="Adhesion a (kPa)"
-                      title="r = 2·(a + σ′v·tan δ) per meter"
+                      title="r = 2·(a + α·σ′v·tan δ) per meter. Use 0 for long-term pullout."
                       value={selected.adhesion}
                       ariaLabel="Adhesion"
                       accept={(v) => v >= 0}
@@ -491,6 +493,22 @@ export function ReinforcementDialogApp() {
                       ariaLabel="Interface friction angle"
                       accept={(v) => v >= 0 && v < 90}
                       onValue={(v) => update(selected.id, { interfaceFriction: v })}
+                    />
+                    <NumberField
+                      label="Scale factor α"
+                      title="Reduces the friction of a sheet that stretches: 0.8 for a geogrid (default), 0.6 for a geotextile, 1 for none (FHWA GEC 11). The adhesion is not reduced."
+                      value={selected.scaleFactor ?? DEFAULT_SCALE_FACTOR}
+                      ariaLabel="Scale factor"
+                      accept={(v) => v > 0 && v <= 1}
+                      onValue={(v) => update(selected.id, { scaleFactor: v })}
+                    />
+                    <NumberField
+                      label="Min. embedment (m)"
+                      title="An element that reaches less than this behind the slip surface carries no force on that surface (FHWA GEC 11). Default 1 m; 0 = no minimum."
+                      value={selected.minEmbedment ?? DEFAULT_MIN_EMBEDMENT}
+                      ariaLabel="Minimum embedment"
+                      accept={(v) => v >= 0}
+                      onValue={(v) => update(selected.id, { minEmbedment: v })}
                     />
                   </>
                 )}

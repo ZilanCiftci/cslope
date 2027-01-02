@@ -17,21 +17,26 @@
 //! element carries no force at a crossing where the movement pushes it, and
 //! what it carries at the other crossings is then limited by the pullout
 //! between them (`limit_between_crossings`).
+//!
+//! An element with interface pullout that reaches less than its minimum
+//! embedment length into the stable ground behind the slip surface carries
+//! nothing there (`short_of_embedment`).
 
 use crate::error::{EngineError, Result};
 use crate::js;
 use crate::math::interpolation::get_y_at_x;
-use crate::math::polygon::is_point_in_polygon;
 use crate::model::composite::unique_numbers;
 use crate::model::geometry_ops::material_layer_top_at;
 use crate::model::slope::Slope;
 use crate::model::waternet::waternet_pore_pressure;
+use crate::types::geometry::GeometryWithMaterial;
 use crate::types::geometry::Slice;
 use crate::types::material::MaterialId;
 use crate::types::material_models::MaterialModel;
 use crate::types::reinforcement::{
     Pile, PileForceDirection, PileForceLocation, Reinforcement, ReinforcementApplication,
-    ReinforcementDirection, ReinforcementForce, ReinforcementPullout,
+    ReinforcementDirection, ReinforcementForce, ReinforcementPullout, DEFAULT_MIN_EMBEDMENT,
+    DEFAULT_SCALE_FACTOR,
 };
 use crate::types::strength::{
     design_strength, needs_layer_top, resolve_strength, resolve_unit_weight, StrengthContext,
@@ -60,8 +65,91 @@ fn material_at(slope: &Slope, x: f64, y: f64) -> Option<MaterialId> {
     slope
         .material_geometries()
         .iter()
-        .find(|g| is_point_in_polygon(x, y, &g.px, &g.py))
+        .find(|g| g.contains(x, y))
         .map(|g| g.material)
+}
+
+/// The material regions on the vertical at x: `at(y)` is `material_at(slope,
+/// x, y)`, exactly. Of a region's edges, those left of x are never crossed by
+/// the ray casting (`is_point_in_polygon`) and those right of it are crossed
+/// wherever y is between their ends, so a chain of them counts as the one
+/// edge from its first to its last vertex; only the edges near x are left
+/// to compute.
+struct Column {
+    x: f64,
+    /// (region's material, the end of its edges in `edges`).
+    regions: Vec<(MaterialId, usize)>,
+    edges: Vec<ColumnEdge>,
+}
+
+enum ColumnEdge {
+    /// An edge near x: [x, y, x, y] of its ends.
+    Near([f64; 4]),
+    /// The heights of the first and the last vertex of a chain right of x.
+    Right(f64, f64),
+}
+
+impl Column {
+    fn new(regions: &[GeometryWithMaterial], x: f64) -> Self {
+        let mut c = Column {
+            x,
+            regions: Vec::new(),
+            edges: Vec::new(),
+        };
+        for g in regions {
+            let n = g.px.len();
+            let first = c.edges.len();
+            // whether the last edge pushed is a chain that goes on
+            let mut open = false;
+            for i in 0..n {
+                let j = if i + 1 == n { 0 } else { i + 1 };
+                let (xi, yi, xj, yj) = (g.px[i], g.py[i], g.px[j], g.py[j]);
+                // far more than the rounding of the crossing's x (and than
+                // the 1e-15 in its divisor, for an edge 1e-9 high)
+                let m = 1e-5 * (xj - xi).abs() + 1e-9 * (1.0 + xi.abs() + x.abs());
+                let sloping = (yj - yi).abs() > 1e-9;
+                if sloping && js::math::max(xi, xj) + m < x {
+                    open = false;
+                } else if sloping && js::math::min(xi, xj) - m > x {
+                    match c.edges.last_mut() {
+                        Some(ColumnEdge::Right(_, to)) if open => *to = yj,
+                        _ => c.edges.push(ColumnEdge::Right(yi, yj)),
+                    }
+                    open = true;
+                } else if yi != yj {
+                    c.edges.push(ColumnEdge::Near([xi, yi, xj, yj]));
+                    open = false;
+                }
+                // (a level edge is never crossed, and its ends are as high:
+                // a chain goes on past it)
+            }
+            if c.edges.len() > first {
+                c.regions.push((g.material, c.edges.len()));
+            }
+        }
+        c
+    }
+
+    fn at(&self, y: f64) -> Option<MaterialId> {
+        let mut from = 0;
+        for &(material, to) in &self.regions {
+            let mut inside = false;
+            for e in &self.edges[from..to] {
+                inside ^= match *e {
+                    ColumnEdge::Right(a, b) => (a > y) != (b > y),
+                    ColumnEdge::Near([xi, yi, xj, yj]) => {
+                        (yi > y) != (yj > y)
+                            && self.x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-15) + xi
+                    }
+                };
+            }
+            if inside {
+                return Some(material);
+            }
+            from = to;
+        }
+        None
+    }
 }
 
 /// Elevation of a material's water line at x (no material: the main line; −∞ without one).
@@ -78,10 +166,22 @@ fn water_line_at(slope: &Slope, m: Option<MaterialId>, x: f64) -> f64 {
 }
 
 /// Unit weight at a point, γsat below the material's water line (as the slices weigh it).
-fn unit_weight_at(slope: &Slope, m: MaterialId, x: f64, y: f64) -> f64 {
+/// `water`: the line's elevation at x, by material, as far as it was asked for.
+fn unit_weight_at(
+    slope: &Slope,
+    m: MaterialId,
+    x: f64,
+    y: f64,
+    water: &mut Option<(MaterialId, f64)>,
+) -> f64 {
     let model = &slope.material(m).model;
     if let Some(gamma_sat) = model.base().unit_weight_sat {
-        if y < water_line_at(slope, Some(m), x) {
+        let line = match *water {
+            Some((of, line)) if of == m => line,
+            _ => water_line_at(slope, Some(m), x),
+        };
+        *water = Some((m, line));
+        if y < line {
             return gamma_sat;
         }
     }
@@ -109,12 +209,14 @@ pub fn vertical_stress(slope: &Slope, x: f64, y: f64, effective: bool) -> f64 {
     let depth = y_ground - y;
     let n = js::math::min(100.0, js::math::max(4.0, (depth / 0.25).ceil()));
     let dz = depth / n;
+    let column = Column::new(slope.material_geometries(), x);
+    let mut water = None;
     let mut sigma = 0.0;
     let mut k = 0.0;
     while k < n {
         let yy = y_ground - (k + 0.5) * dz;
-        if let Some(m) = material_at(slope, x, yy) {
-            sigma += unit_weight_at(slope, m, x, yy) * dz;
+        if let Some(m) = column.at(yy) {
+            sigma += unit_weight_at(slope, m, x, yy, &mut water) * dz;
         }
         k += 1.0;
     }
@@ -126,12 +228,12 @@ pub fn vertical_stress(slope: &Slope, x: f64, y: f64, effective: bool) -> f64 {
     // above it)
     let soil = sigma;
     let y_top = y_ground - 1e-6 * js::math::max(1.0, (surf.x[surf.x.len() - 1] - surf.x[0]).abs());
-    let pond = water_line_at(slope, material_at(slope, x, y_top), x);
+    let pond = water_line_at(slope, column.at(y_top), x);
     sigma += js::math::max(0.0, pond - y_ground) * slope.water_unit_weight();
     if !effective {
         return sigma;
     }
-    let here = material_at(slope, x, y);
+    let here = column.at(y);
     let ru = here
         .and_then(|m| slope.material(m).model.base().ru)
         .unwrap_or(0.0);
@@ -251,6 +353,21 @@ fn ground_crossings(slope: &Slope, r: &Reinforcement, length: f64) -> Vec<f64> {
     out
 }
 
+/// Interface resistance per metre of a sheet with soil on both faces and full
+/// coverage: 2·(a + α·σ′v·tan δ).
+///
+/// The friction term is the normalized pullout resistance Pr = F*·α·σ′v·Le·C
+/// (FHWA-NHI-10-024, Berg et al. 2009, eq. 3-2, p. 3-16) with C = 2 for sheets
+/// and F* = tan δ (Table 3-6, p. 3-17: tan ρ from tests; without them
+/// F* = 2/3·tan φ, eq. 3-8, p. 3-21). α, the scale effect correction factor,
+/// accounts for "a non linear stress reduction over the embedded length of
+/// highly extensible reinforcements". The manual's equation has no adhesion,
+/// and says nothing of α on one: here α is on the friction term only and the
+/// adhesion is as entered.
+fn interface_resistance(adhesion: f64, sigma_v: f64, tan_delta: f64, scale_factor: f64) -> f64 {
+    2.0 * (adhesion + scale_factor * (sigma_v * tan_delta))
+}
+
 /// Capacity envelope of an element in the slope (per element).
 pub fn build_envelope(slope: &Slope, r: &Reinforcement) -> ReinforcementEnvelope {
     let length = js::math::hypot(&[r.x2 - r.x1, r.y2 - r.y1]);
@@ -311,8 +428,11 @@ pub fn build_envelope(slope: &Slope, r: &Reinforcement) -> ReinforcementEnvelope
             adhesion,
             friction_angle,
             coverage,
+            scale_factor,
+            min_embedment: _,
         } => {
-            // Interface friction: r = 2(a + σ′v tan δ), integrated along the element.
+            // Interface friction, integrated along the element.
+            let alpha = scale_factor.unwrap_or(DEFAULT_SCALE_FACTOR);
             let n = js::math::min(200.0, js::math::max(20.0, (length / 0.1).ceil())) as usize;
             let nf = n as f64;
             let mut s = vec![0.0; n + 1];
@@ -328,8 +448,8 @@ pub fn build_envelope(slope: &Slope, r: &Reinforcement) -> ReinforcementEnvelope
                 // No interface outside the soil.
                 let in_soil = surf.is_some_and(|surf| y < get_y_at_x(&surf.x, &surf.y, x));
                 let rate = if in_soil {
-                    2.0 * (adhesion + effective_vertical_stress(slope, x, y) * tan_delta)
-                        * per_element
+                    let sigma_v = effective_vertical_stress(slope, x, y);
+                    interface_resistance(adhesion, sigma_v, tan_delta, alpha) * per_element
                 } else {
                     0.0
                 };
@@ -519,6 +639,125 @@ fn crossings(slices: &[Slice], x1: f64, y1: f64, x2: f64, y2: f64) -> Vec<Crossi
     out
 }
 
+/// Unit vector along an element (direction (ax, ay) from end 1 to end 2)
+/// into the stable ground at a crossing: +a points into the sliding mass when
+/// it lies above (to the left of) the base direction.
+fn into_stable_ground(c: &Crossing, ax: f64, ay: f64) -> (f64, f64) {
+    if c.tx * ay - c.ty * ax > 0.0 {
+        (-ax, -ay)
+    } else {
+        (ax, ay)
+    }
+}
+
+/// Whether the movement pushes a passive element at a crossing, where it then
+/// carries nothing (the rule and its sources are in `apply_reinforcement`).
+fn is_pushed(c: &Crossing, ax: f64, ay: f64, passive: bool, near_normal: f64) -> bool {
+    let (dx, dy) = into_stable_ground(c, ax, ay);
+    passive && dx * c.tx + dy * c.ty >= near_normal
+}
+
+/// Rounding of the minimum embedment length (m): an element drawn to reach
+/// exactly the minimum counts.
+const EMBEDMENT_ROUNDING: f64 = 1e-6;
+
+/// Whether an element with interface pullout reaches less than its minimum
+/// embedment length into the stable ground at a crossing (`c` of `found`, all
+/// its crossings with the slip surface), so that it does not count there:
+/// "Only count reinforcement that extends 3 ft (1 m) beyond the surface to
+/// account for pullout resistance" (FHWA-NHI-10-025, Berg et al. 2009,
+/// p. 9-14; Le ≥ 1 m also in eq. 4-36 of FHWA-NHI-10-024, p. 4-51, and on
+/// p. 9-5). Le is "the embedment or adherence length in the resisting zone
+/// behind the failure surface" (FHWA-NHI-10-024, p. 3-16): measured along the
+/// element from the crossing to its end in the stable ground, or to where it
+/// enters the sliding mass again, without parts in the air. The manual sets no
+/// minimum for the side in the sliding mass, nor here. The rule is the same
+/// for every trial surface.
+fn short_of_embedment(
+    slope: &Slope,
+    r: &Reinforcement,
+    env: &ReinforcementEnvelope,
+    found: &[Crossing],
+    c: &Crossing,
+) -> bool {
+    let Some(ReinforcementPullout::Interface { min_embedment, .. }) = &r.pullout else {
+        return false;
+    };
+    let min = min_embedment.unwrap_or(DEFAULT_MIN_EMBEDMENT) - EMBEDMENT_ROUNDING;
+    if !(min > 0.0) {
+        return false;
+    }
+    let length = env.length;
+    let (ax, ay) = ((r.x2 - r.x1) / length, (r.y2 - r.y1) / length);
+    let (dx, dy) = into_stable_ground(c, ax, ay);
+    // The part in the stable ground, as distances from end 1.
+    let s = c.t * length;
+    let (from, to) = if dx * ax + dy * ay > 0.0 {
+        let next = found
+            .iter()
+            .filter(|o| o.t > c.t)
+            .fold(1.0, |t, o| js::math::min(t, o.t));
+        (s, next * length)
+    } else {
+        let next = found
+            .iter()
+            .filter(|o| o.t < c.t)
+            .fold(0.0, |t, o| js::math::max(t, o.t));
+        (next * length, s)
+    };
+    if to - from < min {
+        return true;
+    }
+    let mut breaks = vec![from, to];
+    breaks.extend(
+        ground_crossings(slope, r, length)
+            .into_iter()
+            .filter(|&u| u > from && u < to),
+    );
+    js::array::sort_by_number(&mut breaks, |&u| u);
+    let embedded: f64 = breaks
+        .windows(2)
+        .filter(|w| {
+            let mid = (w[0] + w[1]) / 2.0;
+            in_soil(slope, r.x1 + mid * ax, r.y1 + mid * ay)
+        })
+        .map(|w| w[1] - w[0])
+        .sum();
+    embedded < min
+}
+
+/// The elements (indices) that carry no force where the slip surface of these
+/// slices crosses them because they reach less than their minimum embedment
+/// length behind it (`short_of_embedment`), and would carry one without the
+/// minimum.
+pub fn short_embedments(slope: &Slope, slices: &[Slice]) -> Vec<usize> {
+    let elements = slope.reinforcements();
+    if elements.is_empty() {
+        return Vec::new();
+    }
+    let near_normal = near_normal();
+    let carries_nothing = |(r, env): (&Reinforcement, &ReinforcementEnvelope)| {
+        if !(env.length > 0.0) {
+            return false;
+        }
+        let (ax, ay) = ((r.x2 - r.x1) / env.length, (r.y2 - r.y1) / env.length);
+        let passive = is_passive(r.application.as_ref());
+        let found = crossings(slices, r.x1, r.y1, r.x2, r.y2);
+        found.iter().any(|c| {
+            !is_pushed(c, ax, ay, passive, near_normal)
+                && envelope_at(env, c.t * env.length) > 0.0
+                && short_of_embedment(slope, r, env, &found, c)
+        })
+    };
+    elements
+        .iter()
+        .zip(slope.reinforcement_envelopes())
+        .enumerate()
+        .filter(|&(_, element)| carries_nothing(element))
+        .map(|(k, _)| k)
+        .collect()
+}
+
 /// Add a force (fx, fy per metre, +x sliding, +y up) acting at `at` (the
 /// crossing [force.x, force.y] unless given) to a slice's reinforcement
 /// loads; (cx, cy) the centre / axis point.
@@ -547,8 +786,11 @@ fn add_force(s: &mut Slice, force: ReinforcementForce, cx: f64, cy: f64, at: Opt
 /// element in stable ground. A passive element that the movement would
 /// push (compress) more than 2° past the normal to the base carries
 /// nothing there, and at its other crossings no more than the pullout
-/// between them (when it goes on in stable ground beyond the first); an active element always carries its force (the rules and
-/// their sources are in the loop). (cx, cy) is the centre / axis point for
+/// between them (when it goes on in stable ground beyond the first); an
+/// active element carries its force whatever the movement (the rules and
+/// their sources are in the loop). An element with interface pullout and too
+/// short an embedment behind the surface carries nothing there either
+/// (`short_of_embedment`), with the same limit at its other crossings. (cx, cy) is the centre / axis point for
 /// moments, the solvers' convention: driving moment of a force
 /// (Fx, Fdown) at (x, y) is Fdown·(cx − x) + Fx·(cy − y).
 ///
@@ -582,20 +824,12 @@ pub fn apply_reinforcement(
         let ay = (r.y2 - r.y1) / env.length;
         let passive = is_passive(r.application.as_ref());
         let found = crossings(slices, r.x1, r.y1, r.x2, r.y2);
-        // Unit vector along the element into the stable ground at a crossing:
-        // +a points into the sliding mass when it lies above (to the left of)
-        // the base direction.
-        let stable = |c: &Crossing| {
-            if c.tx * ay - c.ty * ax > 0.0 {
-                (-ax, -ay)
-            } else {
-                (ax, ay)
-            }
-        };
-        // The crossings where a passive element carries nothing (below).
-        let pushed = |c: &Crossing| {
-            let (dx, dy) = stable(c);
-            passive && dx * c.tx + dy * c.ty >= near_normal
+        let stable = |c: &Crossing| into_stable_ground(c, ax, ay);
+        // The crossings where the element carries nothing: a passive one that
+        // is pushed (below), or too short an embedment behind the surface.
+        let carries_nothing = |c: &Crossing| {
+            is_pushed(c, ax, ay, passive, near_normal)
+                || short_of_embedment(slope, r, env, &found, c)
         };
         // Of those, the ones beyond which the element goes on in stable
         // ground. An end on the slip surface has nothing beyond it, and where
@@ -615,7 +849,7 @@ pub fn apply_reinforcement(
         let free: Vec<f64> = if found.len() > 1 {
             found
                 .iter()
-                .filter(|c| pushed(c) && goes_on(c))
+                .filter(|c| carries_nothing(c) && goes_on(c))
                 .map(|c| c.t * env.length)
                 .collect()
         } else {
@@ -654,7 +888,7 @@ pub fn apply_reinforcement(
             // anchor (Practical Rock Engineering), which takes the anchor at its
             // real angle to the normal.
             let along = dx * tx + dy * ty;
-            if pushed(c) {
+            if carries_nothing(c) {
                 continue;
             }
             let s = t * env.length;
@@ -1078,4 +1312,162 @@ pub fn pile_force(
 pub fn pile_force_with_profile(slope: &Slope, p: &Pile, x: f64, y: f64) -> Result<PileForce> {
     let profile = build_pile_profile(slope, p)?;
     Ok(pile_force(slope, p, x, y, profile.as_ref()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::property_helpers::{rng, uniform, Rng};
+    use crate::model::test_models::verification_model;
+    use serde_json::json;
+
+    fn pick<T: Copy>(r: &mut Rng, of: &[T]) -> T {
+        of[(r.next() * of.len() as f64) as usize]
+    }
+
+    fn unit_weight_by_scan(slope: &Slope, m: MaterialId, x: f64, y: f64) -> f64 {
+        let model = &slope.material(m).model;
+        if let Some(gamma_sat) = model.base().unit_weight_sat {
+            if y < water_line_at(slope, Some(m), x) {
+                return gamma_sat;
+            }
+        }
+        resolve_unit_weight(model, slope.material(m).unit_weight(), x, y)
+    }
+
+    /// `vertical_stress` with the material of every depth from a scan of all
+    /// regions (`material_at`).
+    fn vertical_stress_by_scan(slope: &Slope, x: f64, y: f64, effective: bool) -> f64 {
+        let Some(surf) = slope.surface_line_xy() else {
+            return 0.0;
+        };
+        let y_ground = get_y_at_x(&surf.x, &surf.y, x);
+        if !y_ground.is_finite() || y >= y_ground {
+            return 0.0;
+        }
+        let depth = y_ground - y;
+        let n = js::math::min(100.0, js::math::max(4.0, (depth / 0.25).ceil()));
+        let dz = depth / n;
+        let mut sigma = 0.0;
+        for k in 0..n as usize {
+            let yy = y_ground - (k as f64 + 0.5) * dz;
+            if let Some(m) = material_at(slope, x, yy) {
+                sigma += unit_weight_by_scan(slope, m, x, yy) * dz;
+            }
+        }
+        let soil = sigma;
+        let y_top =
+            y_ground - 1e-6 * js::math::max(1.0, (surf.x[surf.x.len() - 1] - surf.x[0]).abs());
+        let pond = water_line_at(slope, material_at(slope, x, y_top), x);
+        sigma += js::math::max(0.0, pond - y_ground) * slope.water_unit_weight();
+        if !effective {
+            return sigma;
+        }
+        let here = material_at(slope, x, y);
+        let ru = here
+            .and_then(|m| slope.material(m).model.base().ru)
+            .unwrap_or(0.0);
+        let u = match slope.waternet() {
+            Some(wn) => waternet_pore_pressure(wn, x, y, slope.water_unit_weight()),
+            None => water_pore_pressure(slope, here, x, y),
+        };
+        js::math::max(0.0, sigma - u - ru * soil)
+    }
+
+    #[test]
+    fn the_vertical_stress_has_the_bits_of_the_scan_of_every_region() {
+        let mut r = rng(17.0);
+        let mut positive = 0;
+        for id in [
+            "V003", "V021d", "V050b", "V066f", "V075", "V089", "V105a", "V105b",
+        ] {
+            let slope = verification_model(id, json!({}), json!({}));
+            let stages = [Some(&slope), slope.earlier_stage()];
+            for slope in stages.into_iter().flatten() {
+                let regions = slope.material_geometries();
+                let surf = slope.surface_line_xy().unwrap();
+                let (x0, x1) = (surf.x[0], surf.x[surf.x.len() - 1]);
+                let y0 = js::math::min_of(slope.external_boundary_xy().1);
+                let y1 = js::math::max_of(&surf.y);
+                let vertices: Vec<[f64; 2]> = regions
+                    .iter()
+                    .flat_map(|g| g.px.iter().zip(&g.py).map(|(&x, &y)| [x, y]))
+                    .collect();
+                for k in 0..1500 {
+                    let mut x = uniform(&mut r, x0 - 0.5, x1 + 0.5);
+                    let mut y = uniform(&mut r, y0 - 1.0, y1 + 0.5);
+                    if k % 3 == 0 {
+                        // at a vertex's x, and next to it
+                        x = pick(&mut r, &vertices)[0]
+                            + pick(&mut r, &[0.0, 1e-13, -1e-13, 1e-9, -1e-9, 1e-6, -1e-6]);
+                    }
+                    if k % 4 == 0 {
+                        y = pick(&mut r, &vertices)[1];
+                    }
+                    for effective in [true, false] {
+                        let s = vertical_stress(slope, x, y, effective);
+                        let expected = vertical_stress_by_scan(slope, x, y, effective);
+                        assert_eq!(s.to_bits(), expected.to_bits(), "{id} at ({x}, {y})");
+                        positive += usize::from(s > 0.0);
+                    }
+                }
+            }
+        }
+        assert!(positive > 5000, "{positive}");
+    }
+
+    /// Regions of any shape: crossing themselves, with level, vertical and
+    /// almost level or vertical edges and repeated points.
+    #[test]
+    fn a_column_finds_the_region_of_the_scan_in_random_polygons() {
+        let mut r = rng(23.0);
+        let mut found = 0;
+        for _ in 0..4000 {
+            let origin = pick(&mut r, &[0.0, 0.0, 6_581_000.25]);
+            let regions: Vec<GeometryWithMaterial> = (0..3)
+                .map(|m| {
+                    let n = 3 + (r.next() * 8.0) as usize;
+                    let mut at = |from: f64| -> Vec<f64> {
+                        let near = [0.0, 0.0, 1e-15, 1e-12, 1e-10, 2e-9, 1e-7, -1e-10];
+                        (0..n)
+                            .map(|_| {
+                                let v = uniform(&mut r, 0.0, 6.0);
+                                let v = if r.next() < 0.6 { v.floor() } else { v };
+                                from + v + pick(&mut r, &near)
+                            })
+                            .collect()
+                    };
+                    let (px, py) = (at(origin), at(0.0));
+                    GeometryWithMaterial {
+                        y_max: Some(js::math::max_of(&py)),
+                        px,
+                        py,
+                        material: MaterialId(m),
+                        x_min: None,
+                        x_max: None,
+                    }
+                })
+                .collect();
+            for _ in 0..6 {
+                let g = &regions[(r.next() * 3.0) as usize];
+                let near = [0.0, 0.0, 1e-15, 1e-12, -1e-10, 1e-8, -1e-6, 0.3];
+                let x = pick(&mut r, &g.px) + pick(&mut r, &near);
+                let column = Column::new(&regions, x);
+                for k in 0..20 {
+                    let y = if k % 2 == 0 {
+                        uniform(&mut r, -0.5, 6.5)
+                    } else {
+                        pick(&mut r, &g.py) + pick(&mut r, &near)
+                    };
+                    let expected = regions
+                        .iter()
+                        .find(|g| g.contains(x, y))
+                        .map(|g| g.material);
+                    assert_eq!(column.at(y), expected, "({x:?}, {y:?}) in {regions:?}");
+                    found += usize::from(expected.is_some());
+                }
+            }
+        }
+        assert!(found > 50_000, "{found}");
+    }
 }

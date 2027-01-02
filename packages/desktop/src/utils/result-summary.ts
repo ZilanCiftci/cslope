@@ -1,5 +1,5 @@
 // Text helpers for the result summary.
-import type { CustomSurfaceResult } from "@cslope/engine";
+import type { AnalysisResult, CustomSurfaceResult } from "@cslope/engine";
 
 /**
  * Number of analysed surfaces and how many of them have FOS below 1.0,
@@ -34,6 +34,18 @@ export function closestPairWarning(
   return surface.equilibriumGap != null
     ? equilibriumGapText(surface.equilibriumGap)
     : "No complete equilibrium: moment and force factors never met (closest λ)";
+}
+
+/**
+ * The tension crack of a surface: its depth and, for a depth from the
+ * soil, the strength it was computed with, e.g. "3.92 m (developed
+ * strength)"; null without a crack.
+ */
+export function crackText(surface: AnalysisResult["criticalSurface"] | null | undefined): string | null {
+  const crack = surface?.crack;
+  if (!crack) return null;
+  const depth = `${(crack.top - crack.bottom).toFixed(2)} m`;
+  return crack.strength ? `${depth} (${crack.strength} strength)` : depth;
 }
 
 /**

@@ -102,7 +102,7 @@ describe("SGI 3D with combined clay", () => {
     const s = buildSlope(toCanonicalSlopeDefinition(cut(clay)));
     s.updateAnalysisOptions({ ...DEFAULT_ANALYSIS_OPTIONS, method: "Morgenstern-Price", slices: 30, iterations: 200, refinedIterations: 100 });
     const F2D = analyseSlope(s) as number;
-    return { F2D, F3D: sgi3dFactorOfSafety(s, { length: 10 })!.factorOfSafety };
+    return { F2D, F3D: sgi3dFactorOfSafety(s, { length: 10, capF3D: false })!.factorOfSafety };
   };
 
   it("gives the same F3D as the undrained clay when the drained branch never governs", () => {

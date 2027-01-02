@@ -66,9 +66,59 @@ Very shallow surfaces at the ground surface can give a low factor of safety that
 - **Min. slip area (m²)**: surfaces whose sliding mass (cross-section area per meter) is smaller than this are left out of the search. 0 means no limit, the default. A limit hides small surfaces, such as a low cut at the toe; use it to skip shallow slips you do not want to analyze.
 - **Min. entry–exit distance (m)**: surfaces whose entry and exit points are closer than this (the straight distance between them; horizontally for planar surfaces) are not analyzed. 0 means no limit; a distance longer than 0.9 × the length of the ground is taken as that. In a cohesionless fill (a road bank's 45° edge, a loose fill over clay) the search otherwise finds a thin slide in the fill before any deeper mechanism; when the critical surface is such a slide (its base on average less than 1 m, or a tenth of the ground relief around it, below the ground, with half its base or more in cohesionless soil), the result warns and points to this setting, the minimum depth and the minimum area.
 
+## Entry and exit angles
+
+Two settings in the options leave out surfaces with a steep end. They apply to every kind of surface: circles, composite circles, block surfaces, optimized surfaces and custom surfaces.
+
+- **Max. entry angle (°)**: surfaces steeper than this where they enter the soil at the crest are not analyzed. 0 means no limit, the default.
+- **Max. exit angle (°)**: surfaces rising more steeply than this where they leave the soil at the toe are not analyzed. 0 means no limit, the default.
+
+**Why.** Soil with friction fails along planes at a certain angle. Below level ground the angle is
+
+$$
+45° + \frac{\varphi'}{2} \ \text{at the crest (active)}, \qquad 45° - \frac{\varphi'}{2} \ \text{at the toe (passive)}
+$$
+
+A circle can be steeper than that at its ends. SGI Vägledning 8 (2023, pp. 57–58) says that this gives errors in the calculation where drained strength governs in these zones, and that the entry and exit angles should then be limited. It gives no values there. The US Army Corps of Engineers' manual EM 1110-2-1902 (2003, p. C-34) gives 45° − φ′/2 for the exit, where the ground and the forces between the slices are horizontal, and warns that a surface that exits too steeply can give a factor that is much too high or much too low.
+
+**What the angles are measured on.** The surface as it is analyzed, at its two ends: the tangent of a circle, the outermost segment of a polyline, or the bedrock where a composite circle ends along it. With a tension crack the surface begins at the bottom of the crack, and the entry angle is the one there. A **Crack at base angle** no larger than the max. entry angle therefore cuts the steep part off, and no surface is left out for its entry.
+
+**Which angles to set.** cSlope has no values of its own; the choice is yours. The formulas above are for level ground. According to the manual (p. C-10), such angles give reasonable results also for gently inclined ground. In layered soil, take φ′ of the soil at that end. In the block search, an end angle left empty is never steeper than the limit.
+
+**On a circular search a limit can only raise the factor of safety.** It only removes surfaces: the ends of a circle cannot be made flatter without changing the rest of it. According to the manual (p. C-34), flattening the exit is probably the best remedy, but it requires non-circular surfaces. The limits are therefore meant for **Non-circular optimization** and the **block search**, where the ends can be flat without changing the rest of the surface, or for a deliberate choice of yours. At the crest, a tension crack also cuts off a steep end.
+
+The [verification problems](/verification) that search for their surface show the difference. They were run without limits and with 45° + φ′/2 and 45° − φ′/2, taking φ′ from the soil at each end:
+
+| Results compared with | Search | Compared values | Mean absolute error, no limits | Mean absolute error, both limits |
+| --- | --- | --- | --- | --- |
+| Other programs | Circles | 122 | 0.34 % | 2.74 % |
+| Other programs | Non-circular optimization | 29 | 0.45 % | 0.43 % |
+| Published papers | Circles | 54 | 0.69 % | 2.03 % |
+| Published papers | Non-circular optimization | 19 | 2.12 % | 2.10 % |
+
+Of the 145 circular searches, 71 moved by more than 0.1 %, all of them upwards, by 3.6 % in the median and 32 % at most (V096b). Of the 36 non-circular ones 11 moved, by −0.25 to +0.76 %.
+
+**Example.** Benchmark V001 (Arai & Tagyo 1985, example 1) has φ′ = 15°, so the angles are 52.5° and 37.5°. The critical circle enters at 67.4°. The limits leave it out, and the factor of the best circle left is higher. That does not make the slope safer: the non-circular surfaces, whose ends can be flat, give almost the same factor with and without the limits.
+
+| Analysis of V001 | No limits | Both limits |
+| --- | --- | --- |
+| Bishop, circles | 1.404 | 1.461 |
+| Morgenstern-Price, non-circular optimization | 1.366 | 1.367 |
+
 ## Non-circular surfaces
 
 Tick **Non-circular optimization** in the options to let cSlope refine the best circles into non-circular surfaces. It moves the points of each surface to lower the factor of safety further. Use it where a weak layer or a stiff base makes a non-circular failure likely. The optimized surface is shown in the results like any other.
+
+### Too low a factor after the optimization
+
+In soil with little or no friction the optimized factor of safety can be well below the circle's, and below what limit analysis and finite elements give. There are two reasons:
+
+- **All methods.** On a circle in undrained soil ($\varphi = 0$) moment equilibrium alone fixes the factor. On a non-circular surface it also depends on the forces between the slices, which each method assumes in its own way. The optimization seeks the lowest factor, so it finds the shapes where that assumption gives the least.
+- **Bishop only.** On a non-circular surface the factor also depends on the point the moments are taken about, and the optimization takes advantage of that too. The result warns. Use Spencer or Morgenstern-Price.
+
+The clearest example is a strip load on level clay, where the exact factor is 1.0 (Prandtl 1920). In cSlope's own investigation Bishop, Janbu and Morgenstern-Price all gave 0.778 after the optimization. On Prandtl's own surface limit equilibrium gives 4–6 % less than 1.0 ([Verification](/verification), V077 and V078). In 18 slopes in clay (φ = 0 or close to it) of the same investigation the optimized factor was up to 16 % below the lower bound of limit analysis. Those slopes were picked by hand, not drawn at random, so they do not show how common or how large the difference is in general.
+
+Before you rely on an optimized factor in such soil, run the same model without **Non-circular optimization** and compare with the circle's factor. Compare also with the [finite element analysis](/docs/analysis#finite-elements-experimental) of the same model, which includes the limit analysis bounds.
 
 ## Block search
 
@@ -80,7 +130,13 @@ Where the failure is expected to run along a weak layer or a stiff base, a **blo
 
 <Figure src="/media/tutorials/block-search/01-options.png" alt="The Options window with the block search, two lines and angle ranges" caption="Block search in the options: two lines and the angle ranges of the end segments." />
 
-Each trial surface takes one point from every object, joins them from left to right as the base of the sliding block, and rises from both ends of the base to the ground. The upslope end rises at the **upslope end angle**, the downslope end at the **downslope end angle**. Left empty, these are the Rankine angles of the soil the end segments cut: 45° + φ/2 upslope (active) and 45° − φ/2 downslope (passive). Give a range, for example 45–70, to let the search try angles within it.
+Each trial surface takes one point from every object, joins them from left to right as the base of the sliding block, and rises from both ends of the base to the ground. The upslope end rises at the **upslope end angle**, the downslope end at the **downslope end angle**. Left empty, these are the Rankine angles, 45° + φ/2 upslope (active) and 45° − φ/2 downslope (passive). Give a range, for example 45–70, to let the search try angles within it.
+
+The φ of an empty angle is that of one soil: the one halfway between the end point of the base and the ground straight above it, also when the end segment cuts several layers. With partial factors tan φ is divided by its factor. In undrained soil φ is 0 and both angles are 45°.
+
+The US Army Corps of Engineers' manual EM 1110-2-1902 (2003, pp. C-8 and C-10) calls $45° \pm \varphi'_D/2$ a simple and common assumption, with the developed friction angle $\tan\varphi'_D = \tan\varphi'/F$. According to the manual the assumption is only appropriate where the ground above the end segments is horizontal, but gives reasonable results for gently inclined slopes. Where the soil varies along the end segments, the manual searches for their inclination instead. cSlope uses φ itself and does not adjust the angle to F; the two are the same at F = 1.
+
+Give ranges for both end angles when the slope is steep or the soil is layered, so that the search tries the angles.
 
 The objects are drawn on the canvas, numbered B1, B2, … as in the options. **Iterations** is the number of block surfaces tried; **Refined iterations** adds surfaces around the best ones, in neighborhoods that shrink step by step. The draws are repeatable: the same model gives the same result. The search limits apply to block surfaces as to circles. Tick **Non-circular optimization** to optimize the best block surfaces further; the optimized surfaces may leave the objects.
 
@@ -113,6 +169,7 @@ A surface is skipped when it:
 - has no driving force in the sliding direction,
 - does not reach equilibrium,
 - is shallower than **Min. slip depth** or smaller than **Min. slip area** (surfaces shallower than 0.1 % of the model height are always skipped),
+- is steeper at an end than **Max. entry angle** or **Max. exit angle** ([Entry and exit angles](#entry-and-exit-angles)),
 - gives a negative factor of safety, or
 - has a slice with $m_\alpha \le 0$ (see [Bishop simplified](/docs/theory#bishop-simplified)), where the normal force on the base has no meaning.
 

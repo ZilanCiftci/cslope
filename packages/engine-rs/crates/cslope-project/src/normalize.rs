@@ -43,6 +43,7 @@ use cslope_engine::types::{
     try_validate_material_model, MaterialModel, SwedishFactorBasis, ITERATIONS_RANGE,
     REFINED_ITERATIONS_RANGE, SLICES_RANGE,
 };
+use cslope_engine::types::{DEFAULT_MIN_EMBEDMENT, DEFAULT_SCALE_FACTOR};
 use serde_json::{json, Map, Value};
 use std::cell::{Cell, RefCell};
 
@@ -1294,6 +1295,8 @@ fn reinforcement(raw: &Value, index: usize, cx: &Ctx) -> Option<Value> {
             "prestress",
             "adhesion",
             "interfaceFriction",
+            "scaleFactor",
+            "minEmbedment",
             "end1Capacity",
             "end2Capacity",
             "direction",
@@ -1373,6 +1376,18 @@ fn reinforcement(raw: &Value, index: usize, cx: &Ctx) -> Option<Value> {
         json!(num(r.get("interfaceFriction"))
             .filter(|f| (0.0..90.0).contains(f))
             .unwrap_or(friction)),
+    );
+    // Written out also for a file from before the fields: its input hash then
+    // differs from the saved result's, which is out of date.
+    out.insert(
+        "scaleFactor".into(),
+        json!(num(r.get("scaleFactor"))
+            .filter(|a| *a > 0.0 && *a <= 1.0)
+            .unwrap_or(DEFAULT_SCALE_FACTOR)),
+    );
+    out.insert(
+        "minEmbedment".into(),
+        json!(at_least("minEmbedment", DEFAULT_MIN_EMBEDMENT, 0.0)),
     );
     out.insert(
         "end1Capacity".into(),
@@ -1569,7 +1584,7 @@ fn custom_plane(raw: &Value, index: usize, cx: &Ctx) -> Option<Value> {
 
 // ── Options ─────────────────────────────────────────────────────
 
-const OPTION_KEYS: [&str; 30] = [
+const OPTION_KEYS: [&str; 33] = [
     "slices",
     "iterations",
     "refinedIterations",
@@ -1584,7 +1599,10 @@ const OPTION_KEYS: [&str; 30] = [
     "tensionCrackDepth",
     "tensionCrackWater",
     "tensionCrackAuto",
+    "tensionCrackStrength",
     "tensionCrackAngle",
+    "maxEntryAngle",
+    "maxExitAngle",
     "compositeSurfaces",
     "compositeBase",
     "seismicHorizontal",
@@ -1722,6 +1740,10 @@ fn analysis_options(raw: &Value, cx: &Ctx) -> Obj {
             set(&mut out, key, json!(true));
         }
     }
+    // written only when it is not the default ("full")
+    if str_of(o.get("tensionCrackStrength")) == Some("developed") {
+        set(&mut out, "tensionCrackStrength", json!("developed"));
+    }
     if let Some(d) = num(o.get("minSlipDepth")).filter(|d| *d > 0.0) {
         set(&mut out, "minSlipDepth", json!(d));
     }
@@ -1739,6 +1761,12 @@ fn analysis_options(raw: &Value, cx: &Ctx) -> Obj {
     }
     if let Some(a) = num(o.get("tensionCrackAngle")).filter(|a| *a > 0.0 && *a < 90.0) {
         set(&mut out, "tensionCrackAngle", json!(a));
+    }
+    // absent: no limit
+    for key in ["maxEntryAngle", "maxExitAngle"] {
+        if let Some(a) = num(o.get(key)).filter(|a| *a > 0.0 && *a < 90.0) {
+            set(&mut out, key, json!(a));
+        }
     }
     if str_of(o.get("searchMethod")) == Some("block") {
         set(&mut out, "searchMethod", json!("block"));
@@ -1942,7 +1970,13 @@ fn sgi3d_settings(s: &Obj, cx: &Ctx) -> Value {
     cx.keys(
         "options.sgi3d",
         s,
-        &["enabled", "length", "overstrongF2D", "excludeMaterials"],
+        &[
+            "enabled",
+            "length",
+            "overstrongF2D",
+            "excludeMaterials",
+            "capF3D",
+        ],
     );
     let length = num(s.get("length")).filter(|l| *l > 0.0).unwrap_or(15.0);
     let overstrong = num(s.get("overstrongF2D"))
@@ -1954,12 +1988,17 @@ fn sgi3d_settings(s: &Obj, cx: &Ctx) -> Value {
             exclude.push(n);
         }
     }
-    json!({
+    let mut out = json!({
         "enabled": s.get("enabled") == Some(&Value::Bool(true)),
         "length": length,
         "overstrongF2D": overstrong,
         "excludeMaterials": exclude,
-    })
+    });
+    // (left out when not given: the engine then limits F3D)
+    if let Some(cap @ Value::Bool(_)) = s.get("capF3D") {
+        out["capF3D"] = cap.clone();
+    }
+    out
 }
 
 // ── Earlier stage ───────────────────────────────────────────────
@@ -2935,6 +2974,70 @@ mod tests {
             "materials[2].model.x"
         );
         assert_eq!(pointer_to_path(""), "");
+    }
+
+    #[test]
+    fn the_strength_in_the_crack_depth_is_kept_only_as_developed() {
+        let cx = Ctx {
+            strict: true,
+            today: "2026-12-28",
+            next_id: Cell::new(100),
+            unknown: RefCell::new(Vec::new()),
+            notes: RefCell::new(Vec::new()),
+        };
+        let read = |v: Value| {
+            analysis_options(&serde_json::json!({ "tensionCrackStrength": v }), &cx)
+                .get("tensionCrackStrength")
+                .cloned()
+        };
+        assert_eq!(
+            read(serde_json::json!("developed")),
+            Some(serde_json::json!("developed"))
+        );
+        // full is the default and is not written
+        for other in [
+            serde_json::json!("full"),
+            serde_json::json!("Developed"),
+            serde_json::json!(1),
+            Value::Null,
+        ] {
+            assert_eq!(read(other), None);
+        }
+        assert!(cx.unknown.borrow().is_empty());
+    }
+
+    #[test]
+    fn the_largest_entry_and_exit_angles_are_kept_in_their_range() {
+        let cx = Ctx {
+            strict: true,
+            today: "2026-12-29",
+            next_id: Cell::new(100),
+            unknown: RefCell::new(Vec::new()),
+            notes: RefCell::new(Vec::new()),
+        };
+        for key in ["maxEntryAngle", "maxExitAngle"] {
+            let read = |v: Value| {
+                analysis_options(&serde_json::json!({ key: v }), &cx)
+                    .get(key)
+                    .cloned()
+            };
+            assert_eq!(read(serde_json::json!(60)), Some(serde_json::json!(60.0)));
+            // 0 is no limit, the default, and is not written
+            for other in [
+                serde_json::json!(0),
+                serde_json::json!(-5),
+                serde_json::json!(90),
+                serde_json::json!("60"),
+                Value::Null,
+            ] {
+                assert_eq!(read(other), None);
+            }
+        }
+        assert!(cx.unknown.borrow().is_empty());
+        assert_eq!(
+            analysis_options(&serde_json::json!({}), &cx).get("maxEntryAngle"),
+            None
+        );
     }
 
     #[test]

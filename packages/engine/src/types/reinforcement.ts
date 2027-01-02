@@ -25,11 +25,17 @@ export type ReinforcementApplication = "active" | "passive";
  * length):
  * - "bond": a constant bond strength, over the whole element or only over
  *   the bonded length at end 2 (grouted tiebacks);
- * - "interface": r = 2·(a + σ′v·tan δ)·Rc per metre of slope, soil
+ * - "interface": r = 2·(a + α·σ′v·tan δ)·Rc per metre of slope, soil
  *   bearing on both faces of a sheet, with σ′v the effective vertical
  *   stress at the element (the weight of the soil column above it less the
- *   pore pressure) and Rc the coverage ratio (1 for a continuous sheet,
- *   strip width / spacing for strips; FHWA's F*·α·σ′v·C·Rc). Rc only sets
+ *   pore pressure), α the scale effect correction factor (`scaleFactor`,
+ *   above 0 and at most 1; default 0.8, geogrids; 0.6 for geotextiles, 1 for
+ *   steel) and Rc the coverage ratio (1 for a continuous sheet, strip width /
+ *   spacing for strips): FHWA's F*·α·σ′v·C·Rc (FHWA-NHI-10-024, 2009,
+ *   eqs. 3-2 and 4-35) with C = 2 and F* = tan δ; the adhesion is not in it.
+ *   An element that reaches less than `minEmbedment` (m; default 1, 0: no
+ *   minimum) behind the slip surface carries nothing on that surface
+ *   (FHWA-NHI-10-025, 2009, p. 9-14). Rc only sets
  *   the width of soil contact: the tensile and end capacities are per
  *   element (per strip), so they are not multiplied by it. A
  *   geosynthetic "coverage" A (as commercial programs define it) scales all strengths given per metre of
@@ -40,7 +46,7 @@ export type ReinforcementApplication = "active" | "passive";
  */
 export type ReinforcementPullout =
   | { kind: "bond"; strength: number; bondedLength?: number }
-  | { kind: "interface"; adhesion: number; frictionAngle: number; coverage?: number }
+  | { kind: "interface"; adhesion: number; frictionAngle: number; coverage?: number; scaleFactor?: number; minEmbedment?: number }
   | { kind: "development"; length1: number; length2: number };
 
 export interface Reinforcement {

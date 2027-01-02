@@ -26,6 +26,7 @@ use cslope_engine::types::{
     LineLoadDefinition, MaterialBoundary, Pile, RapidDrawdown, RegionAssignment, Reinforcement,
     ReinforcementPullout, SlopeDefinition, SlopeMaterialDefinition, UdlDefinition, UdlDirection,
     UdlExcessPorePressure, WaterTableDefinition, WaterTableEntry, WaterTableMode, WaterTableValue,
+    DEFAULT_MIN_EMBEDMENT, DEFAULT_SCALE_FACTOR,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -111,6 +112,8 @@ pub fn to_engine_reinforcement(row: &ReinforcementRow) -> Reinforcement {
             adhesion: row.adhesion,
             friction_angle: row.interface_friction,
             coverage: None,
+            scale_factor: Some(row.scale_factor.unwrap_or(DEFAULT_SCALE_FACTOR)),
+            min_embedment: Some(row.min_embedment.unwrap_or(DEFAULT_MIN_EMBEDMENT)),
         }),
         "development" => Some(ReinforcementPullout::Development {
             length1: row.development_length1.unwrap_or(0.0),
@@ -470,13 +473,15 @@ fn reinforcement_row(r: &Reinforcement, id: String) -> Result<ReinforcementRow, 
         }) => (*strength, bonded_length.unwrap_or(0.0)),
         _ => (0.0, 0.0),
     };
-    let (adhesion, interface_friction) = match p {
+    let (adhesion, interface_friction, scale_factor, min_embedment) = match p {
         Some(ReinforcementPullout::Interface {
             adhesion,
             friction_angle,
+            scale_factor,
+            min_embedment,
             ..
-        }) => (*adhesion, *friction_angle),
-        _ => (0.0, 0.0),
+        }) => (*adhesion, *friction_angle, *scale_factor, *min_embedment),
+        _ => (0.0, 0.0, None, None),
     };
     let (development_length1, development_length2) = match p {
         Some(ReinforcementPullout::Development { length1, length2 }) => {
@@ -506,6 +511,8 @@ fn reinforcement_row(r: &Reinforcement, id: String) -> Result<ReinforcementRow, 
         prestress: r.prestress.filter(|&v| v != 0.0 && !v.is_nan()),
         adhesion,
         interface_friction,
+        scale_factor: Some(scale_factor.unwrap_or(DEFAULT_SCALE_FACTOR)),
+        min_embedment: Some(min_embedment.unwrap_or(DEFAULT_MIN_EMBEDMENT)),
         development_length1,
         development_length2,
         end1_capacity: r.end1_capacity.unwrap_or(0.0),

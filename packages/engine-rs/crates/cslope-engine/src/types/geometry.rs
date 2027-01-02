@@ -6,6 +6,7 @@
 //! `WithSlope` wrapper of ARCHITECTURE.md §1, which resolves the id to
 //! `{ name, color, model }`).
 
+use crate::math::polygon::is_point_in_polygon;
 use crate::types::hoek_brown::HoekBrownParameters;
 use crate::types::material::MaterialId;
 use crate::types::material_models::{MaterialModel, ShearNormalModel};
@@ -28,6 +29,15 @@ pub struct GeometryWithMaterial {
     pub x_max: Option<f64>,
     /// Cached maximum Y bound (None for clipped fragments).
     pub y_max: Option<f64>,
+}
+
+impl GeometryWithMaterial {
+    /// Whether (x, y) is inside the region, by `is_point_in_polygon`. Of a
+    /// point as high as its highest vertex or higher the ray casting crosses
+    /// no edge: the regions below a point are not cast through.
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        !self.y_max.is_some_and(|top| y >= top) && is_point_in_polygon(x, y, &self.px, &self.py)
+    }
 }
 
 /// Represents a slip surface (circular arc discretized as polyline).
@@ -172,4 +182,72 @@ pub struct Slice {
     /// When `true`, the slip surface has entered impenetrable material
     /// and the entire surface must be rejected.
     pub impenetrable: Option<bool>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::property_helpers::{rng, uniform};
+
+    /// The ray casting edge by edge, from the last vertex to the first.
+    fn by_scan(px: f64, py: f64, poly_x: &[f64], poly_y: &[f64]) -> bool {
+        let n = poly_x.len();
+        let mut inside = false;
+        for i in 0..n {
+            let j = (i + 1) % n;
+            if (poly_y[i] > py) != (poly_y[j] > py)
+                && px
+                    < ((poly_x[j] - poly_x[i]) * (py - poly_y[i])) / (poly_y[j] - poly_y[i] + 1e-15)
+                        + poly_x[i]
+            {
+                inside = !inside;
+            }
+        }
+        inside
+    }
+
+    #[test]
+    fn a_point_is_in_a_polygon_as_by_the_plain_scan_also_on_its_edges() {
+        let mut r = rng(3.0);
+        let mut inside = 0;
+        for round in 0..3000 {
+            let n = (r.next() * 9.0) as usize; // (also none, one and two)
+            let grid = round % 2 == 0; // level, vertical and repeated edges
+            let mut at = || {
+                let v = uniform(&mut r, -5.0, 5.0);
+                if grid {
+                    v.floor()
+                } else {
+                    v
+                }
+            };
+            let px: Vec<f64> = (0..n).map(|_| at()).collect();
+            let py: Vec<f64> = (0..n).map(|_| at()).collect();
+            let mut points: Vec<[f64; 2]> = (0..20).map(|_| [at(), at()]).collect();
+            for i in 0..n {
+                let j = (i + 1) % n;
+                points.push([px[i], py[i]]);
+                points.push([(px[i] + px[j]) / 2.0, (py[i] + py[j]) / 2.0]);
+                points.push([px[i], py[j]]);
+            }
+            let top = crate::js::math::max_of(&py);
+            let region = |y_max| GeometryWithMaterial {
+                px: px.clone(),
+                py: py.clone(),
+                material: MaterialId(0),
+                x_min: None,
+                x_max: None,
+                y_max,
+            };
+            let (with_top, without) = (region(Some(top)), region(None));
+            for [x, y] in points {
+                let expected = by_scan(x, y, &px, &py);
+                assert_eq!(is_point_in_polygon(x, y, &px, &py), expected);
+                assert_eq!(with_top.contains(x, y), expected);
+                assert_eq!(without.contains(x, y), expected);
+                inside += usize::from(expected);
+            }
+        }
+        assert!(inside > 5000);
+    }
 }

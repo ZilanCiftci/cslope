@@ -284,6 +284,13 @@
       "additionalProperties": false,
       "description": "The analysis option: 3D effects after the 2D analysis (AnalysisOptions.sgi3d).",
       "properties": {
+        "capF3D": {
+          "description": "Limit F_3D to 1.25 × F_2D,krit,min. Not set: limited. The annex asks\nfor care above about 25 % and sets no limit; this one is cSlope's choice.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "cellSize": {
           "description": "Size of the integration cells (m) (`Sgi3dOptions.cellSize`).",
           "format": "double",
@@ -309,7 +316,7 @@
         },
         "overstrongF2D": {
           "default": null,
-          "description": "F_2D,överstark,min (eq. 2-4); null: infinitely overstrong (eq. 2-3).",
+          "description": "F_2D,överstark,min (eq. 2-4); null: infinitely overstrong (eq. 2-1).",
           "format": "double",
           "type": [
             "number",
@@ -358,6 +365,21 @@
         "variableLoadBase"
       ],
       "type": "object"
+    },
+    "TensionCrackStrength": {
+      "description": "Strength in the automatic (Rankine) depth of a tension crack.",
+      "oneOf": [
+        {
+          "const": "full",
+          "description": "c and tan φ as in the analysis: the depth does not depend on F.",
+          "type": "string"
+        },
+        {
+          "const": "developed",
+          "description": "c/F and tan φ/F, F the surface's own factor of safety (USACE\nEM 1110-2-1902, 2003, eqs. 2-4 to 2-6 and C-36).",
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "urn:cslope:schema:analysis-options:0.2.0",
@@ -445,6 +467,20 @@
     "janbuCorrection": {
       "type": [
         "boolean",
+        "null"
+      ]
+    },
+    "maxEntryAngle": {
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "maxExitAngle": {
+      "format": "double",
+      "type": [
+        "number",
         "null"
       ]
     },
@@ -583,6 +619,16 @@
       "type": [
         "number",
         "null"
+      ]
+    },
+    "tensionCrackStrength": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TensionCrackStrength"
+        },
+        {
+          "type": "null"
+        }
       ]
     },
     "tensionCrackWater": {

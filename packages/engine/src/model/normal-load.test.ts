@@ -83,7 +83,7 @@ describe("distributed load normal to the ground", () => {
       const s = buildSlope(toCanonicalSlopeDefinition(def));
       s.updateAnalysisOptions({ ...DEFAULT_ANALYSIS_OPTIONS, method: "Morgenstern-Price", slices: 30 });
       analyseSlope(s);
-      return sgi3dFactorOfSafety(s, { length: 10 })!;
+      return sgi3dFactorOfSafety(s, { length: 10, capF3D: false })!;
     };
     const flat = { magnitude: 30, x1: 2, x2: 8 };
     expect(run(base({ udls: [{ ...flat, direction: "normal" }] })).factorOfSafety).toBeCloseTo(run(base({ udls: [flat] })).factorOfSafety, 8);

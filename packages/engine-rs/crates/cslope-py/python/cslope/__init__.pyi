@@ -60,6 +60,8 @@ class AnalysisOptions(TypedDict):
     intersliceFunction: NotRequired[Optional[IntersliceFunctionType]]
     iterations: NotRequired[Optional[int]]
     janbuCorrection: NotRequired[Optional[bool]]
+    maxEntryAngle: NotRequired[Optional[float]]
+    maxExitAngle: NotRequired[Optional[float]]
     maxIterations: NotRequired[Optional[int]]
     method: NotRequired[Optional[AnalysisMethod]]
     minFailureDist: NotRequired[Optional[float]]
@@ -77,6 +79,7 @@ class AnalysisOptions(TypedDict):
     tensionCrackAngle: NotRequired[Optional[float]]
     tensionCrackAuto: NotRequired[Optional[bool]]
     tensionCrackDepth: NotRequired[Optional[float]]
+    tensionCrackStrength: NotRequired[Optional[TensionCrackStrength]]
     tensionCrackWater: NotRequired[Optional[float]]
     tolerance: NotRequired[Optional[float]]
     waterUnitWeight: NotRequired[Optional[float]]
@@ -114,7 +117,7 @@ class AnalysisWarning(TypedDict):
     count: NotRequired[Optional[int]]
     message: str
 
-AnalysisWarningCode = Literal["dangling-boundary", "negative-effective-normal", "low-m-alpha", "bishop-non-circular", "frictional-surface-slide", "shallow-cohesionless-surface", "steep-entry-no-equilibrium", "steep-entry-tension", "search-edge", "model-edge", "local-surface", "outline-crosses-itself", "lower-bishop-factor", "option-clamped", "unusual-input"]
+AnalysisWarningCode = Literal["dangling-boundary", "negative-effective-normal", "low-m-alpha", "bishop-non-circular", "frictional-surface-slide", "shallow-cohesionless-surface", "steep-entry-no-equilibrium", "steep-entry-tension", "search-edge", "model-edge", "local-surface", "outline-crosses-itself", "lower-bishop-factor", "pile-bending-at-surface", "drawdown-shansep-not-checked", "drawdown-no-envelope", "combined-undrained-in-tension", "reinforcement-short-embedment", "crack-depth-not-settled", "option-clamped", "unusual-input"]
 
 AngleRange = Optional[Tuple[float, float]]
 
@@ -152,12 +155,14 @@ class Correlation(TypedDict):
 class Crack(TypedDict):
     """The tension crack a surface was cut off at (`SlipSurfaceResult.crack`)."""
     bottom: float
+    strength: NotRequired[Optional[TensionCrackStrength]]
     top: float
     x: float
 
 class CriticalSurfaceSummary(TypedDict):
     """The critical surface: its shape and where it enters and leaves."""
     center: Tuple[float, float]
+    crackText: NotRequired[Optional[str]]
     entry: Tuple[float, float]
     entryExitText: str
     exit: Tuple[float, float]
@@ -507,6 +512,8 @@ class ReinforcementPullout2(TypedDict):
     coverage: NotRequired[Optional[float]]
     frictionAngle: float
     kind: Literal["interface"]
+    minEmbedment: NotRequired[Optional[float]]
+    scaleFactor: NotRequired[Optional[float]]
 
 class ReinforcementPullout3(TypedDict):
     kind: Literal["development"]
@@ -550,24 +557,28 @@ SearchMethod = Literal["circular", "block"]
 
 Severity = Literal["error", "warning"]
 
-Sgi3dEquation = Literal["2-3", "2-4"]
+Sgi3dEquation = Literal["2-1", "2-4"]
 
 class Sgi3dResult(TypedDict):
+    capped: NotRequired[bool]
     critical: Sgi3dSurface
     equation: Sgi3dEquation
     f2dCritical: float
+    f3dUncapped: NotRequired[Optional[float]]
     factorOfSafety: float
     options: Sgi3dResultOptions
     warnings: List[str]
 
 class Sgi3dResultOptions(TypedDict):
     """The options a 3D result was computed with (`Sgi3dResult.options`)."""
+    capF3D: NotRequired[bool]
     excludeMaterials: List[str]
     length: float
     overstrongF2D: NotRequired[Optional[float]]
 
 class Sgi3dSettings(TypedDict):
     """The analysis option: 3D effects after the 2D analysis (AnalysisOptions.sgi3d)."""
+    capF3D: NotRequired[Optional[bool]]
     cellSize: NotRequired[Optional[float]]
     enabled: bool
     excludeMaterials: List[str]
@@ -771,6 +782,8 @@ class TableSpline(TypedDict):
     """A cubic spline through a table's points: natural (zero curvature) at an end without a slope, clamped to the slope given; a straight line with the end slope beyond the ends (math/spline.rs)."""
     endSlope: NotRequired[Optional[float]]
     startSlope: NotRequired[Optional[float]]
+
+TensionCrackStrength = Literal["full", "developed"]
 
 class UdlDefinition(TypedDict):
     """A UDL of a definition."""

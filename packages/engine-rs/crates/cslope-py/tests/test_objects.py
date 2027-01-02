@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 import cslope
+import cslope.cli
 from cslope import Model, Project, Result
 from cslope.build import _ALL_OPTION_FIELDS, _OPTION_FIELDS, Definition, InvalidDefinition, Options
 from cslope.model import _PILE_FIELDS, _REINFORCEMENT_FIELDS
@@ -267,6 +268,16 @@ def test_reinforcement_and_piles_take_the_apps_presets():
     assert (nail.tensile_capacity, nail.spacing, nail.pullout, nail.application) == (100, 1.5, "bond", "passive")
     tie = m.add_reinforcement((20, 12), (10, 8), kind="tieback", tensile_capacity=250)
     assert tie.tensile_capacity == 250 and tie.bonded_length == 5
+    sheet = m.add_reinforcement((20, 12), (10, 12), kind="geosynthetic")
+    assert (sheet.pullout, sheet.scale_factor, sheet.min_embedment) == ("interface", 0.8, 1)
+    sheet.scale_factor, sheet.min_embedment = 0.6, 0
+    pullout = m.definition["definition"]["reinforcements"][-1]["pullout"]
+    assert (pullout["scaleFactor"], pullout["minEmbedment"]) == (0.6, 0)
+    for bad in (0, 1.1, -0.5):
+        with pytest.raises(ValueError, match="scale_factor must be"):
+            sheet.scale_factor = bad
+    with pytest.raises(ValueError, match="min_embedment"):
+        sheet.min_embedment = -1
     with pytest.raises(TypeError, match="Unknown reinf field"):
         m.add_reinforcement((20, 12), (10, 8), capacity=3)
     pile = m.add_pile((30, 7.5), (30, 0), mode="force", force=50)
@@ -497,6 +508,7 @@ def every_field() -> Model:
     m.add_line_load(x=12, p=30, angle=10, y=15)
     m.add_reinforcement((20, 12), (10, 8), kind="tieback", prestress=50)
     m.add_reinforcement((22, 11), (14, 9), kind="anchor", pullout="development", development_length1=1, development_length2=2)
+    m.add_reinforcement((24, 10), (14, 10), kind="geosynthetic", scale_factor=0.6, min_embedment=0.5)
     m.add_pile((30, 7.5), (30, 0), mode="force", force=50, shear_capacity=10, moment_capacity=5,
                bending_stiffness=1e4, direction="angle", location="slip-surface")
     m.add_pile((40, 5), (40, 0), kind="sheet-pile")
@@ -512,6 +524,8 @@ def every_field() -> Model:
     o.seismic_horizontal, o.seismic_vertical = 0.1, 0.05
     o.min_slip_depth, o.tension_crack_depth, o.tension_crack_water = 0.5, 1.0, 0.5
     o.tension_crack_auto, o.tension_crack_angle = True, 60
+    o.tension_crack_strength = "developed"
+    o.max_entry_angle, o.max_exit_angle = 60, 30
     o.max_iterations, o.min_failure_dist, o.min_slip_area = 20, 0.1, 0.1
     o.janbu_correction = o.non_circular_optimization = o.composite_base = True
     o.interslice_function = "data-point-specified"
@@ -596,6 +610,67 @@ def test_the_unit_weight_of_water_is_an_option_of_the_model(tmp_path):
     m.options.water_unit_weight = None
     assert "waterUnitWeight" not in m.data["options"]
     assert Options(water_unit_weight=9.82).to_dict()["waterUnitWeight"] == 9.82
+
+
+def test_the_strength_in_the_automatic_crack_depth(tmp_path):
+    m = quick(slope())
+    m.options.tension_crack_auto = True
+    assert m.options.tension_crack_strength is None and "tensionCrackStrength" not in m.data["options"]
+    full = m.analyse(threads=2)
+    m.options.tension_crack_strength = "full"  # the default, not written
+    assert "tensionCrackStrength" not in m.data["options"]
+    same = m.analyse(threads=2)
+    assert same.fos == full.fos and same.data["criticalSurface"].get("crack") == full.data["criticalSurface"].get("crack")
+    m.options.tension_crack_strength = "developed"
+    r = m.analyse(threads=2)
+    crack = r.data["criticalSurface"]["crack"]
+    text = "{:.2f} m (developed strength)".format(crack["top"] - crack["bottom"])
+    assert r.critical_surface["crackText"] == text
+    assert "Tension crack: " + text in cslope.cli.format_summary(r.summary)
+    assert crack["strength"] == "developed" and crack["top"] > crack["bottom"]
+    with pytest.raises(ValueError, match="tension_crack_strength must be 'full' or 'developed'"):
+        m.options.tension_crack_strength = "mobilized"
+    p = Project()
+    p.add_model(m)
+    p.save(tmp_path / "c.cslp")
+    assert Project.open(tmp_path / "c.cslp").models[0].options.tension_crack_strength == "developed"
+    m.options.tension_crack_strength = None
+    assert "tensionCrackStrength" not in m.data["options"]
+
+
+def test_the_largest_entry_and_exit_angles(tmp_path):
+    m = quick(slope())
+    assert m.options.max_entry_angle is None and "maxEntryAngle" not in m.data["options"]
+    free = m.analyse(threads=2)
+    m.options.max_entry_angle = 45
+    m.options.max_exit_angle = 20
+    held = m.analyse(threads=2)
+    # surfaces are left out, so the lowest factor cannot be lower
+    assert held.fos > free.fos
+    p = Project()
+    p.add_model(m)
+    p.save(tmp_path / "a.cslp")
+    read = Project.open(tmp_path / "a.cslp").models[0].options
+    assert (read.max_entry_angle, read.max_exit_angle) == (45, 20)
+    m.options.max_entry_angle = 0  # no limit, not written
+    m.options.max_exit_angle = None
+    assert "maxEntryAngle" not in m.data["options"] and "maxExitAngle" not in m.data["options"]
+    assert m.analyse(threads=2).fos == free.fos
+    for value in (90, -1):
+        with pytest.raises(ValueError, match="max_entry_angle"):
+            m.options.max_entry_angle = value
+
+
+def test_the_limit_of_f3d_is_kept_in_a_project(tmp_path):
+    p = Project()
+    for cap in (True, False, None):
+        m = slope()
+        m.name = str(cap)
+        m.options.sgi3d = {"enabled": True, "length": 5, "excludeMaterials": [], **({} if cap is None else {"capF3D": cap})}
+        p.add_model(m)
+    p.save(tmp_path / "f3d.cslp")
+    read = [m.options.sgi3d for m in Project.open(tmp_path / "f3d.cslp").models]
+    assert [o.get("capF3D") for o in read] == [True, False, None]
 
 
 def test_analyse_passes_on_the_inputs_warnings():
@@ -715,3 +790,19 @@ def test_analyse_names_a_capped_minimum_distance_and_objects_that_cannot_act():
         m.analyse()
     text = " | ".join(str(w.message) for w in caught if issubclass(w.category, cslope.InputWarning))
     assert "49.5 m is used" in text and "lies outside the model: it has no effect" in text
+
+
+@pytest.mark.parametrize("method", ["Bishop", "Morgenstern-Price"])
+def test_the_kept_result_is_the_one_the_engine_would_save_whole(method):
+    """analyse() keeps the trial surfaces in Python instead of sending them
+    through the native saved_result; what it keeps is the same, key for key."""
+    from cslope import _native
+
+    m = quick(slope())
+    m.options.method = method
+    m.analyse(threads=1)
+    kept = m.result.saved
+    assert len(kept["result"]["allSurfaces"]) > 100
+    whole = _native.saved_result(m.data, result=kept["result"])
+    assert whole == kept  # lists stay lists
+    assert json.dumps(whole) == json.dumps(kept)  # and the keys keep their order

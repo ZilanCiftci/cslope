@@ -29,7 +29,9 @@
 //! an array over all rows: Karsavuran, Ng, Peyton & Peyton 2024,
 //! arXiv:2409.13090, § 2.1). The substitutions run over the same panels.
 //! The inner loops then go through consecutive numbers instead of an index
-//! per entry.
+//! per entry. They take four columns of a panel at a time, and the product
+//! two of its own columns: fewer passes over the same numbers, with the
+//! additions of each entry in one fixed order (the tests write it out).
 //!
 //! The separator of a split is the minimum vertex cover of the bipartite
 //! graph of the edges that cross it (König's theorem; the vertex separator
@@ -306,6 +308,11 @@ struct Symbolic {
     supernodes: Vec<Supernode>,
     /// Position in the panels of each entry of the lower triangle of A.
     a_pos: Vec<usize>,
+    /// The supernodes' rows below their diagonal blocks, one after the other.
+    below: Vec<u32>,
+    /// The most rows below a supernode, and the most columns in one.
+    max_below: usize,
+    max_columns: usize,
 }
 
 /// A run of columns of L with the same rows below them. Its panel holds them
@@ -317,6 +324,8 @@ struct Supernode {
     columns: usize,
     /// Start of the panel in the values of L.
     panel: usize,
+    /// Its rows below the diagonal block, in `Symbolic::below`.
+    below: Range<usize>,
     updates: Vec<Update>,
 }
 
@@ -356,6 +365,7 @@ impl Symbolic {
                     first: j,
                     columns: 1,
                     panel: 0,
+                    below: 0..0,
                     updates: Vec::new(),
                 }),
             }
@@ -368,6 +378,11 @@ impl Symbolic {
             panel = self.panel(s).end;
             let mut start = s.columns;
             let rows = &self.li[lp[s.first]..lp[s.first + 1]];
+            let at = self.below.len();
+            self.below.extend(rows[start..].iter().map(|&r| r as u32));
+            self.max_below = self.max_below.max(rows.len() - start);
+            self.max_columns = self.max_columns.max(start);
+            self.supernodes[from].below = at..self.below.len();
             while start < rows.len() {
                 let to = &mut self.supernodes[of[rows[start]]];
                 let next = to.first + to.columns;
@@ -429,21 +444,26 @@ impl Symbolic {
         Ok(())
     }
 
-    /// Solves L Lᵀ x = b in place with the panels `lx`, two columns of a
-    /// panel at a time.
+    /// Solves L Lᵀ x = b in place with the panels `lx`. Each supernode's
+    /// dense triangle is solved two columns at a time, apart from the rows
+    /// below it, which are taken four columns at a time.
     fn solve(&self, lx: &[f64], b: &mut [f64]) {
-        // the part of the rows below a supernode, side by side
-        let mut w: Vec<f64> = Vec::new();
+        // the part of the rows below a supernode, side by side, and their
+        // products with its columns
+        let mut w = vec![0.0; self.max_below];
+        let mut sums = vec![0.0; self.max_columns];
         for s in &self.supernodes {
-            let (height, columns) = (self.rows(s).len(), s.columns);
-            let below = &self.rows(s)[columns..];
-            w.clear();
-            w.resize(below.len(), 0.0);
+            let columns = s.columns;
+            let below = &self.below[s.below.clone()];
+            let height = columns + below.len();
+            let panel = &lx[s.panel..s.panel + columns * height];
             let x = &mut b[s.first..s.first + columns];
-            let mut pairs = lx[self.panel(s)].chunks_exact(2 * height);
             let mut j = 0;
-            for pair in &mut pairs {
-                let (l0, l1) = pair.split_at(height);
+            while j + 2 <= columns {
+                let (l0, l1) = (
+                    &panel[j * height..][..columns],
+                    &panel[(j + 1) * height..][..columns],
+                );
                 let x0 = x[j] / l0[j];
                 let x1 = (x[j + 1] - l0[j + 1] * x0) / l1[j + 1];
                 x[j] = x0;
@@ -451,46 +471,92 @@ impl Symbolic {
                 for i in j + 2..columns {
                     x[i] -= l0[i] * x0 + l1[i] * x1;
                 }
-                for ((v, a0), a1) in w.iter_mut().zip(&l0[columns..]).zip(&l1[columns..]) {
+                j += 2;
+            }
+            if j < columns {
+                x[j] /= panel[j * height + j];
+            }
+            if below.is_empty() {
+                continue;
+            }
+            let w = &mut w[..below.len()];
+            w.fill(0.0);
+            let col = |j: usize| &panel[j * height + columns..(j + 1) * height];
+            let mut j = 0;
+            while j + 4 <= columns {
+                add4(
+                    w,
+                    col(j),
+                    col(j + 1),
+                    col(j + 2),
+                    col(j + 3),
+                    [x[j], x[j + 1], x[j + 2], x[j + 3]],
+                );
+                j += 4;
+            }
+            if j + 2 <= columns {
+                let (x0, x1) = (x[j], x[j + 1]);
+                for ((v, a0), a1) in w.iter_mut().zip(col(j)).zip(col(j + 1)) {
                     *v += a0 * x0 + a1 * x1;
                 }
                 j += 2;
             }
-            let last = pairs.remainder();
-            if !last.is_empty() {
-                x[j] /= last[j];
-                for (v, a) in w.iter_mut().zip(&last[columns..]) {
-                    *v += a * x[j];
+            if j < columns {
+                let x0 = x[j];
+                for (v, a) in w.iter_mut().zip(col(j)) {
+                    *v += a * x0;
                 }
             }
-            for (&r, v) in below.iter().zip(&w) {
-                b[r] -= v;
+            for (&r, v) in below.iter().zip(&*w) {
+                b[r as usize] -= v;
             }
         }
         for s in self.supernodes.iter().rev() {
-            let (height, columns) = (self.rows(s).len(), s.columns);
-            w.clear();
-            w.extend(self.rows(s)[columns..].iter().map(|&r| b[r]));
-            let x = &mut b[s.first..s.first + columns];
-            let pairs = lx[self.panel(s)].chunks_exact(2 * height);
-            let last = pairs.remainder();
-            let mut j = columns;
-            if !last.is_empty() {
-                j -= 1;
+            let columns = s.columns;
+            let below = &self.below[s.below.clone()];
+            let height = columns + below.len();
+            let panel = &lx[s.panel..s.panel + columns * height];
+            let w = &mut w[..below.len()];
+            for (v, &r) in w.iter_mut().zip(below) {
+                *v = b[r as usize];
+            }
+            let sums = &mut sums[..columns];
+            let col = |j: usize| &panel[j * height + columns..(j + 1) * height];
+            let mut j = 0;
+            while j + 4 <= columns {
+                sums[j..j + 4].copy_from_slice(&dot4(
+                    w,
+                    col(j),
+                    col(j + 1),
+                    col(j + 2),
+                    col(j + 3),
+                ));
+                j += 4;
+            }
+            if j + 2 <= columns {
+                sums[j..j + 2].copy_from_slice(&dot2(w, col(j), col(j + 1)));
+                j += 2;
+            }
+            if j < columns {
                 let mut sum = 0.0;
-                for (v, a) in w.iter().zip(&last[columns..]) {
+                for (v, a) in w.iter().zip(col(j)) {
                     sum += a * v;
                 }
-                x[j] = (x[j] - sum) / last[j];
+                sums[j] = sum;
             }
-            for pair in pairs.rev() {
+            let x = &mut b[s.first..s.first + columns];
+            let mut j = columns;
+            if columns % 2 == 1 {
+                j -= 1;
+                x[j] = (x[j] - sums[j]) / panel[j * height + j];
+            }
+            while j > 0 {
                 j -= 2;
-                let (l0, l1) = pair.split_at(height);
-                let (mut sum0, mut sum1) = (0.0, 0.0);
-                for ((v, a0), a1) in w.iter().zip(&l0[columns..]).zip(&l1[columns..]) {
-                    sum0 += a0 * v;
-                    sum1 += a1 * v;
-                }
+                let (l0, l1) = (
+                    &panel[j * height..][..columns],
+                    &panel[(j + 1) * height..][..columns],
+                );
+                let (mut sum0, mut sum1) = (sums[j], sums[j + 1]);
                 for i in j + 2..columns {
                     sum0 += l0[i] * x[i];
                     sum1 += l1[i] * x[i];
@@ -502,30 +568,122 @@ impl Symbolic {
     }
 }
 
+/// Two numbers side by side, which the compiler keeps in one register.
+type V2 = [f64; 2];
+
+/// s + a b, each number on its own.
+#[inline(always)]
+fn madd(s: V2, a: V2, b: V2) -> V2 {
+    [s[0] + a[0] * b[0], s[1] + a[1] * b[1]]
+}
+
+/// w += A x for four columns of A, added two at a time.
+fn add4(w: &mut [f64], a0: &[f64], a1: &[f64], a2: &[f64], a3: &[f64], x: [f64; 4]) {
+    let n = w.len();
+    let (a0, a1, a2, a3) = (&a0[..n], &a1[..n], &a2[..n], &a3[..n]);
+    for i in 0..n {
+        w[i] = (w[i] + (a0[i] * x[0] + a1[i] * x[1])) + (a2[i] * x[2] + a3[i] * x[3]);
+    }
+}
+
+/// The products of w with four columns, each summed in the order of the rows.
+fn dot4(w: &[f64], a0: &[f64], a1: &[f64], a2: &[f64], a3: &[f64]) -> [f64; 4] {
+    let (mut s, mut t): (V2, V2) = ([0.0; 2], [0.0; 2]);
+    let n = w.len();
+    let (a0, a1, a2, a3) = (&a0[..n], &a1[..n], &a2[..n], &a3[..n]);
+    let mut i = 0;
+    while i + 2 <= n {
+        let (w0, w1) = ([w[i]; 2], [w[i + 1]; 2]);
+        s = madd(s, [a0[i], a1[i]], w0);
+        t = madd(t, [a2[i], a3[i]], w0);
+        s = madd(s, [a0[i + 1], a1[i + 1]], w1);
+        t = madd(t, [a2[i + 1], a3[i + 1]], w1);
+        i += 2;
+    }
+    if i < n {
+        s = madd(s, [a0[i], a1[i]], [w[i]; 2]);
+        t = madd(t, [a2[i], a3[i]], [w[i]; 2]);
+    }
+    [s[0], s[1], t[0], t[1]]
+}
+
+/// `dot4` for two columns.
+fn dot2(w: &[f64], a0: &[f64], a1: &[f64]) -> [f64; 2] {
+    let mut s = [0.0; 2];
+    let n = w.len();
+    let (a0, a1) = (&a0[..n], &a1[..n]);
+    for i in 0..n {
+        s = madd(s, [a0[i], a1[i]], [w[i]; 2]);
+    }
+    s
+}
+
 /// C −= A Bᵀ on and below the diagonal, for A the rows of `l` (columns of
 /// `height` numbers) from `start` on, B the first of them and C by columns of
 /// as many rows as A.
 fn subtract_product(l: &[f64], height: usize, start: usize, c: &mut [f64]) {
-    for (j, col) in c.chunks_exact_mut(height - start).enumerate() {
-        let (col, row) = (&mut col[j..], start + j);
-        // four columns of A at a time
-        let mut fours = l.chunks_exact(4 * height);
-        for four in &mut fours {
-            let a0 = &four[row..height];
-            let a1 = &four[height + row..2 * height];
-            let a2 = &four[2 * height + row..3 * height];
-            let a3 = &four[3 * height + row..];
-            let (b0, b1, b2, b3) = (a0[0], a1[0], a2[0], a3[0]);
-            for ((((c, a0), a1), a2), a3) in col.iter_mut().zip(a0).zip(a1).zip(a2).zip(a3) {
-                *c -= a0 * b0 + a1 * b1 + a2 * b2 + a3 * b3;
-            }
+    let m = height - start;
+    let mut pairs = c.chunks_exact_mut(2 * m);
+    let mut j = 0;
+    for pair in &mut pairs {
+        let (c0, c1) = pair.split_at_mut(m);
+        // the diagonal entry of the first column, then both columns together
+        subtract_column(l, height, start + j, &mut c0[j..j + 1]);
+        subtract_columns2(l, height, start + j, &mut c0[j + 1..], &mut c1[j + 1..]);
+        j += 2;
+    }
+    let last = pairs.into_remainder();
+    if !last.is_empty() {
+        subtract_column(l, height, start + j, &mut last[j..]);
+    }
+}
+
+/// col −= A bᵀ, b the row `row` of `l` and A its rows from there on.
+fn subtract_column(l: &[f64], height: usize, row: usize, col: &mut [f64]) {
+    let end = row + col.len();
+    // four columns of A at a time
+    let mut fours = l.chunks_exact(4 * height);
+    for four in &mut fours {
+        let a0 = &four[row..end];
+        let a1 = &four[height + row..height + end];
+        let a2 = &four[2 * height + row..2 * height + end];
+        let a3 = &four[3 * height + row..3 * height + end];
+        let (b0, b1, b2, b3) = (a0[0], a1[0], a2[0], a3[0]);
+        for ((((c, a0), a1), a2), a3) in col.iter_mut().zip(a0).zip(a1).zip(a2).zip(a3) {
+            *c -= a0 * b0 + a1 * b1 + a2 * b2 + a3 * b3;
         }
-        for a in fours.remainder().chunks_exact(height) {
-            let a = &a[row..];
-            let b = a[0];
-            for (c, a) in col.iter_mut().zip(a) {
-                *c -= a * b;
-            }
+    }
+    for a in fours.remainder().chunks_exact(height) {
+        let a = &a[row..end];
+        let b = a[0];
+        for (c, a) in col.iter_mut().zip(a) {
+            *c -= a * b;
+        }
+    }
+}
+
+/// `subtract_column` for the columns of rows `row` and `row` + 1 at once,
+/// each with the rows from `row` + 1 on.
+fn subtract_columns2(l: &[f64], height: usize, row: usize, c0: &mut [f64], c1: &mut [f64]) {
+    let n = c0.len();
+    let c1 = &mut c1[..n];
+    let mut fours = l.chunks_exact(4 * height);
+    for four in &mut fours {
+        let col = |k: usize| (four[k * height + row], &four[k * height + row + 1..][..n]);
+        let ((b0, a0), (b1, a1), (b2, a2), (b3, a3)) = (col(0), col(1), col(2), col(3));
+        let (d0, d1, d2, d3) = (a0[0], a1[0], a2[0], a3[0]);
+        for i in 0..n {
+            let (p, q, r, s) = (a0[i], a1[i], a2[i], a3[i]);
+            c0[i] -= p * b0 + q * b1 + r * b2 + s * b3;
+            c1[i] -= p * d0 + q * d1 + r * d2 + s * d3;
+        }
+    }
+    for a in fours.remainder().chunks_exact(height) {
+        let (b, a) = (a[row], &a[row + 1..][..n]);
+        let d = a[0];
+        for i in 0..n {
+            c0[i] -= a[i] * b;
+            c1[i] -= a[i] * d;
         }
     }
 }
@@ -537,7 +695,9 @@ fn factor_panel(panel: &mut [f64], height: usize) -> std::result::Result<(), usi
     for j in 0..panel.len() / height {
         let (before, rest) = panel.split_at_mut(j * height);
         let col = &mut rest[j..height];
-        subtract_product(before, height, j, col);
+        if j > 0 {
+            subtract_column(before, height, j, col);
+        }
         let d = col[0];
         // (!(d > 0): NaN fails too)
         if d.is_nan() || d <= 0.0 {
@@ -708,6 +868,9 @@ impl SparseCholesky {
             parent,
             supernodes: Vec::new(),
             a_pos: Vec::with_capacity(nnz),
+            below: Vec::new(),
+            max_below: 0,
+            max_columns: 0,
         };
         sym.find_supernodes();
         SparseCholesky::with_symbolic(Arc::new(sym), false)
@@ -875,5 +1038,241 @@ impl SparseCholesky {
         } else {
             sym.solve(lx, b);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fem::model::{build_fe_model, FeModelOptions};
+    use crate::model::build_slope::build_slope;
+    use crate::model::canonical::to_canonical_slope_definition;
+    use crate::types::SlopeDefinition;
+    use serde_json::json;
+
+    // The factorisation and the solve written out one entry at a time, with
+    // the additions in the order the blocked loops must keep: the result is
+    // the same bit for bit.
+
+    /// C −= A Bᵀ (`subtract_product`): per entry, the products of four
+    /// columns of A are summed and subtracted, then those of the columns left
+    /// over one by one.
+    fn plain_subtract_product(l: &[f64], height: usize, start: usize, c: &mut [f64]) {
+        let (columns, m) = (l.len() / height, height - start);
+        for j in 0..c.len() / m {
+            for i in j..m {
+                let ab = |q: usize| l[q * height + start + i] * l[q * height + start + j];
+                let v = &mut c[j * m + i];
+                let mut q = 0;
+                while q + 4 <= columns {
+                    *v -= ab(q) + ab(q + 1) + ab(q + 2) + ab(q + 3);
+                    q += 4;
+                }
+                for q in q..columns {
+                    *v -= ab(q);
+                }
+            }
+        }
+    }
+
+    fn plain_factor_panel(panel: &mut [f64], height: usize) {
+        for j in 0..panel.len() / height {
+            let (before, rest) = panel.split_at_mut(j * height);
+            let col = &mut rest[j..height];
+            plain_subtract_product(before, height, j, col);
+            let root = col[0].sqrt();
+            col[0] = root;
+            for v in &mut col[1..] {
+                *v /= root;
+            }
+        }
+    }
+
+    fn plain_factor(sym: &Symbolic, a: &[f64]) -> Vec<f64> {
+        let mut lx = vec![0.0; sym.supernodes.last().map_or(0, |s| sym.panel(s).end)];
+        for (&p, &v) in sym.a_pos.iter().zip(a) {
+            lx[p] = v;
+        }
+        for s in &sym.supernodes {
+            let rows = sym.rows(s);
+            for u in &s.updates {
+                let from = &sym.supernodes[u.from];
+                let from_rows = sym.rows(from);
+                let m = from_rows.len() - u.start;
+                let mut product = vec![0.0; m * (u.end - u.start)];
+                let l = &lx[sym.panel(from)];
+                plain_subtract_product(l, from_rows.len(), u.start, &mut product);
+                for j in 0..u.end - u.start {
+                    for i in j..m {
+                        let row = rows.binary_search(&from_rows[u.start + i]).unwrap();
+                        let column = from_rows[u.start + j] - s.first;
+                        lx[s.panel + column * rows.len() + row] += product[j * m + i];
+                    }
+                }
+            }
+            plain_factor_panel(&mut lx[sym.panel(s)], rows.len());
+        }
+        lx
+    }
+
+    /// L Lᵀ x = b: the columns of a supernode in pairs from its first, a last
+    /// odd one alone; the rows below it are summed apart.
+    fn plain_solve(sym: &Symbolic, lx: &[f64], b: &[f64]) -> Vec<f64> {
+        let mut x = b.to_vec();
+        for s in &sym.supernodes {
+            let (rows, n) = (sym.rows(s), s.columns);
+            let l = |i: usize, j: usize| lx[s.panel + j * rows.len() + i];
+            let mut w = vec![0.0; rows.len()];
+            for j in (0..n).step_by(2) {
+                if j + 1 == n {
+                    x[s.first + j] /= l(j, j);
+                    for i in n..rows.len() {
+                        w[i] += l(i, j) * x[s.first + j];
+                    }
+                    continue;
+                }
+                let x0 = x[s.first + j] / l(j, j);
+                let x1 = (x[s.first + j + 1] - l(j + 1, j) * x0) / l(j + 1, j + 1);
+                x[s.first + j] = x0;
+                x[s.first + j + 1] = x1;
+                for i in j + 2..n {
+                    x[s.first + i] -= l(i, j) * x0 + l(i, j + 1) * x1;
+                }
+                for i in n..rows.len() {
+                    w[i] += l(i, j) * x0 + l(i, j + 1) * x1;
+                }
+            }
+            for i in n..rows.len() {
+                x[rows[i]] -= w[i];
+            }
+        }
+        for s in sym.supernodes.iter().rev() {
+            let (rows, n) = (sym.rows(s), s.columns);
+            let l = |i: usize, j: usize| lx[s.panel + j * rows.len() + i];
+            // Σ L(i, j) x_i over the rows below, then those of later columns
+            let sum = |x: &[f64], j: usize, from: usize| {
+                let mut sum = 0.0;
+                for i in (n..rows.len()).chain(from..n) {
+                    sum += l(i, j) * x[rows[i]];
+                }
+                sum
+            };
+            for j in (0..n).step_by(2).rev() {
+                let at = s.first + j;
+                if j + 1 == n {
+                    x[at] = (x[at] - sum(&x, j, n)) / l(j, j);
+                    continue;
+                }
+                let (sum0, sum1) = (sum(&x, j, j + 2), sum(&x, j + 1, j + 2));
+                x[at + 1] = (x[at + 1] - sum1) / l(j + 1, j + 1);
+                x[at] = (x[at] - sum0 - l(j + 1, j) * x[at + 1]) / l(j, j);
+            }
+        }
+        x
+    }
+
+    /// Numbers in [0, 1) (linear congruential).
+    fn random(seed: &mut u64) -> f64 {
+        *seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (*seed >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    fn bits(v: &[f64]) -> Vec<u64> {
+        v.iter().map(|v| v.to_bits()).collect()
+    }
+
+    /// Factorises `k` and solves, against the plain loops.
+    fn check(name: &str, k: &mut SparseCholesky, seed: &mut u64) {
+        k.factor().unwrap();
+        // (the entries above the diagonal of a panel are not used: 0 in both)
+        let lx = plain_factor(&k.sym, &k.values);
+        assert!(bits(&k.lx) == bits(&lx), "{name}: the factor");
+        for _ in 0..3 {
+            let b: Vec<f64> = (0..k.n).map(|_| 2.0 * random(seed) - 1.0).collect();
+            let mut x = b.clone();
+            k.solve(&mut x);
+            let plain = plain_solve(&k.sym, &lx, &b);
+            assert!(bits(&x) == bits(&plain), "{name}: the solution");
+        }
+    }
+
+    /// The supernodes of `k` by columns (to 9) and rows below (to 9, more as 9).
+    fn count_shapes(k: &SparseCholesky, seen: &mut [[usize; 10]; 10]) {
+        for s in &k.sym.supernodes {
+            if s.columns < 10 {
+                seen[s.columns][s.below.len().min(9)] += 1;
+            }
+        }
+    }
+
+    #[test]
+    fn the_blocked_loops_give_the_bits_of_the_plain_ones_on_random_matrices() {
+        let mut seed = 7;
+        let mut seen = [[0; 10]; 10];
+        let mut sizes = [0; 4];
+        for n in (1..=40).chain([63, 90, 121, 200]) {
+            for _ in 0..12 {
+                // blocks of 1 to 9 equations, each coupled to some later ones
+                let mut groups: Vec<i64> = Vec::new();
+                const SIZE: usize = 20;
+                let mut i = 0;
+                while i < n {
+                    let end = n.min(i + 1 + (9.0 * random(&mut seed)) as usize);
+                    let mut group: Vec<i64> = (i..end).map(|q| q as i64).collect();
+                    for _ in 0..(11.0 * random(&mut seed)) as usize {
+                        let q = end + ((n - end) as f64 * random(&mut seed)) as usize;
+                        if q < n && !group.contains(&(q as i64)) {
+                            group.push(q as i64);
+                        }
+                    }
+                    group.resize(SIZE, -1);
+                    groups.extend(group);
+                    i = end;
+                }
+                let mut k = SparseCholesky::from_groups(n, &groups, SIZE);
+                // diagonally dominant: positive definite
+                let mut sum = vec![1.0; n];
+                for i in 0..n {
+                    for p in k.sym.row_ptr[i]..k.sym.row_ptr[i + 1] - 1 {
+                        let v = 2.0 * random(&mut seed) - 1.0;
+                        k.values[p] = v;
+                        sum[i] += v.abs();
+                        sum[k.sym.row_cols[p]] += v.abs();
+                    }
+                }
+                for i in 0..n {
+                    k.values[k.diag[i]] = sum[i];
+                }
+                check(&format!("{n} equations"), &mut k, &mut seed);
+                count_shapes(&k, &mut seen);
+                sizes[n % 4] += 1;
+            }
+        }
+        assert!(sizes.iter().all(|&n| n > 0));
+        // every remainder of the blocks, in columns and in rows
+        for columns in 1..=9 {
+            for below in 0..=9 {
+                assert!(seen[columns][below] > 0, "no {columns} × {below}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_blocked_loops_give_the_bits_of_the_plain_ones_on_a_stiffness_matrix() {
+        let def: SlopeDefinition = serde_json::from_value(json!({
+            "coordinates": [[0, 0], [0, 10], [10, 10], [20, 5], [40, 5], [40, 0]],
+            "materials": [{ "name": "Soil", "model": { "kind": "mohr-coulomb", "unitWeight": 20, "cohesion": 8, "frictionAngle": 25 } }],
+        }))
+        .unwrap();
+        let slope = build_slope(&to_canonical_slope_definition(&def, None).unwrap()).unwrap();
+        let options = FeModelOptions {
+            element_size: Some(1.0),
+            ..Default::default()
+        };
+        let mut k = build_fe_model(&slope, &options).unwrap().k;
+        assert!(k.n > 1000, "{} equations", k.n);
+        check("the stiffness matrix", &mut k, &mut 3);
     }
 }

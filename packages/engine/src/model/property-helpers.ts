@@ -319,7 +319,7 @@ export function transformDefinition(
       ? { kind: "bond", strength: p.strength * s * k, ...(p.bondedLength !== undefined ? { bondedLength: p.bondedLength * k } : {}) }
       : p.kind === "development"
         ? { kind: "development", length1: p.length1 * k, length2: p.length2 * k }
-        : { ...p, adhesion: p.adhesion * s };
+        : { ...p, adhesion: p.adhesion * s, minEmbedment: (p.minEmbedment ?? 1) * k };
   const out: SlopeDefinition = { ...def, coordinates: def.coordinates.map(P) };
   out.materials = def.materials.map((m) => {
     const model = materialModelOf(m);

@@ -14,7 +14,6 @@ use crate::js;
 use crate::math::circle::{get_circle_line_intersections, get_circle_y_coordinate_at_x};
 use crate::math::interpolation::{get_y_at_x, get_y_at_x_in, get_y_at_x_many, is_sorted};
 use crate::math::loads::calculate_all_loads;
-use crate::math::polygon::is_point_in_polygon;
 use crate::model::composite::{floor_dip_tolerance, floor_y_at};
 use crate::model::geometry_ops::{
     material_layer_top_at, polyline_y_from, polyline_y_from_in, Polyline, Side,
@@ -63,9 +62,26 @@ pub struct SliceScratch {
     gy: Vec<f64>,
     /// A region cut down to a slice's strip (`SliceIndex::cut`).
     cut: (Vec<f64>, Vec<f64>),
+    /// Set by `get_slices`: the surface was cut off at a crack of the
+    /// automatic depth (not at the limiting base inclination).
+    pub crack_from_soil: bool,
+    /// The ground, the surface's depth and the soil at the steps of
+    /// `find_crack_x`, kept between the passes on one surface (by slope: a
+    /// rapid drawdown has two). None: not kept.
+    crack_steps: Option<Vec<(usize, Vec<CrackStep>)>>,
 }
 
+/// A step of `find_crack_x`: the depth of the surface below the ground and
+/// the soil at the ground.
+type CrackStep = (f64, Option<CrackSoil>);
+
 impl SliceScratch {
+    /// Keeps what the steps of the crack find from one `get_slices_at` to
+    /// the next, for passes that change only the factor of safety.
+    pub(crate) fn keep_crack_steps(&mut self, on: bool) {
+        self.crack_steps = on.then(Vec::new);
+    }
+
     pub fn new() -> Self {
         SliceScratch {
             ax: vec![0.0; 64],
@@ -75,6 +91,8 @@ impl SliceScratch {
             gx: Vec::new(),
             gy: Vec::new(),
             cut: (Vec::new(), Vec::new()),
+            crack_from_soil: false,
+            crack_steps: None,
         }
     }
 
@@ -945,7 +963,7 @@ fn free_water_line_at(slope: &Slope, x: f64) -> Option<&Polyline> {
         material = slope
             .material_geometries()
             .iter()
-            .find(|g| is_point_in_polygon(x, y, &g.px, &g.py))
+            .find(|g| g.contains(x, y))
             .map(|g| g.material);
     }
     slope.get_water_line_for_material(material)
@@ -1004,6 +1022,9 @@ impl Floor<'_> {
 /// non-circular surface is the polyline `points` from entry to exit (x
 /// increasing); (cx, cy) is then the axis point and `radius` is unused.
 /// Returns the valid slices (empty: no admissible surface).
+///
+/// An automatic crack depth with developed strength is taken here with the
+/// strength in full; `get_slices_at` takes the surface's factor of safety.
 #[allow(clippy::too_many_arguments)]
 pub fn get_slices(
     slope: &Slope,
@@ -1015,6 +1036,25 @@ pub fn get_slices(
     points: Option<&[Pt]>,
     scratch: &mut SliceScratch,
 ) -> Result<Vec<Slice>> {
+    get_slices_at(slope, entry_x, x1, cx, cy, radius, points, None, scratch)
+}
+
+/// `get_slices` with the factor of safety that an automatic crack depth with
+/// developed strength is formed with (None: 1, the strength in full). No
+/// other setting uses it.
+#[allow(clippy::too_many_arguments)]
+pub fn get_slices_at(
+    slope: &Slope,
+    entry_x: f64,
+    x1: f64,
+    cx: f64,
+    cy: f64,
+    radius: f64,
+    points: Option<&[Pt]>,
+    fos: Option<f64>,
+    scratch: &mut SliceScratch,
+) -> Result<Vec<Slice>> {
+    scratch.crack_from_soil = false;
     if entry_x >= x1 {
         return Err(EngineError::new("x0 must be less than x1"));
     }
@@ -1135,13 +1175,32 @@ pub fn get_slices(
     let mut x0 = entry_x;
     let mut crack_depth = 0.0;
     if slope.tension_crack_auto() {
-        let depth_at = |x: f64| rankine_crack_depth(slope, x);
+        let fos = fos.filter(|_| slope.developed_crack());
+        let mut last = None;
+        let mut depth_at = |x: f64| -> Result<f64> {
+            let soil = crack_soil_at(slope, x, get_y_at_x(&surf_xy.x, &surf_xy.y, x))?;
+            Ok(soil.map_or(0.0, |s| s.depth(fos, &mut last)))
+        };
         if depth_at(entry_x)? > 0.0 || depth_at(x1)? > 0.0 {
-            let Some(xc) = find_crack_x(surf_xy, entry_x, x1, base_y, depth_at)? else {
+            let mut unkept = Vec::new();
+            let steps = match &mut scratch.crack_steps {
+                Some(kept) => {
+                    let of = slope as *const Slope as usize; // (compared only)
+                    let k = kept.iter().position(|e| e.0 == of).unwrap_or_else(|| {
+                        kept.push((of, Vec::new()));
+                        kept.len() - 1
+                    });
+                    &mut kept[k].1
+                }
+                None => &mut unkept,
+            };
+            let crack = find_soil_crack_x(slope, surf_xy, [entry_x, x1], base_y, fos, steps)?;
+            let Some(xc) = crack else {
                 return Ok(Vec::new());
             };
             x0 = xc;
             crack_depth = depth_at(xc)?;
+            scratch.crack_from_soil = true;
         }
     } else if slope.tension_crack_depth() > 0.0 {
         crack_depth = slope.tension_crack_depth();
@@ -1160,6 +1219,7 @@ pub fn get_slices(
         };
         if xa > x0 {
             x0 = xa;
+            scratch.crack_from_soil = false;
             crack_depth = js::math::max(0.0, get_y_at_x(&surf_xy.x, &surf_xy.y, xa) - base_y(xa));
         }
     }
@@ -1944,26 +2004,86 @@ fn apply_material_factors(s: &mut Slice, materials: &[Material], f: &PartialFact
 /// partial factors), q the (factored) distributed load and any free water
 /// standing on the ground at x. A combined material uses its drained c′,
 /// which is what governs near the surface.
+///
+/// This is the depth with the strength in full; `rankine_crack_depth_at`
+/// has the one with developed strength.
 pub fn rankine_crack_depth(slope: &Slope, x: f64) -> Result<f64> {
+    rankine_crack_depth_at(slope, x, None)
+}
+
+/// `rankine_crack_depth` at the factor of safety `fos` of the surface.
+///
+/// With the option `tensionCrackStrength: "developed"` the strength is the
+/// developed one of USACE EM 1110-2-1902 (31 Oct 2003), pp. 2-6 to 2-9 and
+/// C-36: zt = (2 cD/γ) tan(45° + φD/2) (eq. 2-4), which is
+/// 2 cD/(γ tan(45° − φD/2)) (eq. C-36), with cD = c/F (eq. 2-5) and
+/// tan φD = tan φ/F (eq. 2-6). Duncan, Wright and Brandon (2014), p. 236,
+/// eq. 14.4, give the same equation. The manual's equation is for total
+/// stresses, level ground and homogeneous soil without a surcharge; the term
+/// q/γ comes from the same Rankine stress, as with full strength (its σa = 0).
+/// Without the option, or without a factor, the strength is in full (F = 1).
+/// An infinite factor gives no crack.
+pub fn rankine_crack_depth_at(slope: &Slope, x: f64, fos: Option<f64>) -> Result<f64> {
     let Some(surf) = slope.surface_line_xy() else {
         return Ok(0.0);
     };
-    let y_ground = get_y_at_x(&surf.x, &surf.y, x);
+    let soil = crack_soil_at(slope, x, get_y_at_x(&surf.x, &surf.y, x))?;
+    let fos = fos.filter(|_| slope.developed_crack());
+    Ok(soil.map_or(0.0, |s| s.depth(fos, &mut None)))
+}
+
+/// What the Rankine depth of a tension crack at x takes from the soil just
+/// below the ground there (`rankine_crack_depth_at`): design strength,
+/// unit weight and surcharge. None of it depends on the factor of safety.
+#[derive(Debug, Clone, Copy)]
+struct CrackSoil {
+    c: f64,
+    tan_phi: f64,
+    gamma: f64,
+    q: f64,
+}
+
+impl CrackSoil {
+    /// The crack's depth with the strength divided by `fos` (None: in
+    /// full). `last`: tan φ and √Ka of the last call, which mostly are the
+    /// next one's (the same material).
+    fn depth(&self, fos: Option<f64>, last: &mut Option<[f64; 2]>) -> f64 {
+        let (c, tan_phi) = match fos {
+            Some(fos) => (self.c / fos, self.tan_phi / fos),
+            None => (self.c, self.tan_phi),
+        };
+        let sqrt_ka = match *last {
+            Some([t, k]) if t.to_bits() == tan_phi.to_bits() => k,
+            _ => {
+                let phi = js::math::atan(tan_phi);
+                js::math::tan(PI / 4.0 - phi / 2.0)
+            }
+        };
+        *last = Some([tan_phi, sqrt_ka]);
+        js::math::max(
+            0.0,
+            (2.0 * c) / (self.gamma * sqrt_ka) - self.q / self.gamma,
+        )
+    }
+}
+
+/// `CrackSoil` at x under the ground at `y_ground`; None: no crack there.
+fn crack_soil_at(slope: &Slope, x: f64, y_ground: f64) -> Result<Option<CrackSoil>> {
     if !y_ground.is_finite() {
-        return Ok(0.0);
+        return Ok(None);
     }
     let y = y_ground - 1e-3;
     let Some(geo) = slope
         .material_geometries()
         .iter()
-        .find(|g| is_point_in_polygon(x, y, &g.px, &g.py))
+        .find(|g| g.contains(x, y))
     else {
-        return Ok(0.0);
+        return Ok(None);
     };
     let material = slope.material(geo.material);
     let model = &*material.model;
     if is_rock(model) {
-        return Ok(0.0);
+        return Ok(None);
     }
     let y_layer_top = if needs_layer_top(model) {
         material_layer_top_at(slope.material_geometries(), geo.material, x, y)
@@ -1995,10 +2115,8 @@ pub fn rankine_crack_depth(slope: &Slope, x: f64) -> Result<f64> {
     };
     let gamma = resolve_unit_weight(model, material.unit_weight(), x, y);
     if !(c > 0.0) || !(gamma > 0.0) {
-        return Ok(0.0);
+        return Ok(None);
     }
-    let phi = js::math::atan(tan_phi);
-    let sqrt_ka = js::math::tan(PI / 4.0 - phi / 2.0);
     let load_factor = f.map(|f| f.variable_load).unwrap_or(1.0);
     let mut q = 0.0;
     for u in slope.udls() {
@@ -2015,10 +2133,12 @@ pub fn rankine_crack_depth(slope: &Slope, x: f64) -> Result<f64> {
             q += slope.water_unit_weight() * (wy - y_ground);
         }
     }
-    Ok(js::math::max(
-        0.0,
-        (2.0 * c) / (gamma * sqrt_ka) - q / gamma,
-    ))
+    Ok(Some(CrackSoil {
+        c,
+        tan_phi,
+        gamma,
+        q,
+    }))
 }
 
 /// x of a tension crack at a limiting base inclination: the first point
@@ -2094,6 +2214,49 @@ pub fn find_crack_x(
             for _ in 0..50 {
                 let mid = (lo + hi) / 2.0;
                 if below(mid)? >= 0.0 {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            return Ok(if hi < x_exit { Some(hi) } else { None });
+        }
+        prev = x;
+    }
+    Ok(None)
+}
+
+/// `find_crack_x` with the Rankine depth (`rankine_crack_depth_at`), the same
+/// point bit for bit. `steps`: what earlier calls for this surface found at
+/// the first steps, which does not depend on `fos`; added to.
+fn find_soil_crack_x(
+    slope: &Slope,
+    surf: &Polyline,
+    [x_entry, x_exit]: [f64; 2],
+    base_y: impl Fn(f64) -> f64,
+    fos: Option<f64>,
+    steps: &mut Vec<CrackStep>,
+) -> Result<Option<f64>> {
+    let mut last = None;
+    let step_at = |x: f64| -> Result<CrackStep> {
+        let y_ground = get_y_at_x(&surf.x, &surf.y, x);
+        Ok((y_ground - base_y(x), crack_soil_at(slope, x, y_ground)?))
+    };
+    let mut reached =
+        |(below, soil): CrackStep| below - soil.map_or(0.0, |s| s.depth(fos, &mut last)) >= 0.0;
+    let count = 200;
+    let mut prev = x_entry;
+    for k in 1..=count {
+        let x = x_entry + ((x_exit - x_entry) * k as f64) / count as f64;
+        if steps.len() < k {
+            steps.push(step_at(x)?);
+        }
+        if reached(steps[k - 1]) {
+            let mut lo = prev;
+            let mut hi = x;
+            for _ in 0..50 {
+                let mid = (lo + hi) / 2.0;
+                if reached(step_at(mid)?) {
                     hi = mid;
                 } else {
                     lo = mid;
@@ -2213,4 +2376,114 @@ fn fragment_unit_weight(material: &Material, px: &[f64], py: &[f64], area: f64) 
         cx / (3.0 * a2),
         cy / (3.0 * a2),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::test_models::analysed_model;
+    use serde_json::json;
+
+    /// The passes on one surface with developed strength in the crack keep
+    /// what the steps found: the slices and the crack are those computed
+    /// from nothing, whatever factors came before.
+    #[test]
+    fn kept_crack_steps_give_the_crack_and_slices_of_a_fresh_start() {
+        let mut cracked = 0;
+        for id in ["V001", "V021d", "V050b", "V086d", "V107b"] {
+            let options = json!({
+                "tensionCrackAuto": true, "tensionCrackStrength": "developed",
+                "tensionCrackDepth": 0, "slices": 15,
+            });
+            let slope = analysed_model(id, json!({}), options);
+            assert!(slope.developed_crack());
+            let slopes = [Some(&slope), slope.drawdown_before()];
+            let mut kept = SliceScratch::new();
+            for p in slope.search().iter().step_by(1 + slope.search().len() / 60) {
+                kept.keep_crack_steps(true);
+                for fos in [1.0, 2.3, 0.6, 1.1, f64::INFINITY, 1.1] {
+                    // (a drawdown slices two slopes in every pass)
+                    for slope in slopes.into_iter().flatten() {
+                        let slices = |scratch: &mut SliceScratch| {
+                            let points = p.points.as_deref();
+                            let (a, b) = (p.lc[0], p.rc[0]);
+                            let s = get_slices_at(
+                                slope,
+                                a,
+                                b,
+                                p.cx,
+                                p.cy,
+                                p.radius,
+                                points,
+                                Some(fos),
+                                scratch,
+                            );
+                            format!("{s:?} {}", scratch.crack_from_soil)
+                        };
+                        let reused = slices(&mut kept);
+                        assert_eq!(reused, slices(&mut SliceScratch::new()), "{id} F {fos}");
+                        cracked += usize::from(kept.crack_from_soil);
+                    }
+                }
+                kept.keep_crack_steps(false);
+            }
+        }
+        assert!(cracked > 200, "{cracked}");
+    }
+
+    /// tan φ and √Ka of the last call are used only for the same tan φ.
+    #[test]
+    fn a_crack_depth_does_not_depend_on_the_depth_asked_for_before() {
+        let soil = |tan_phi: f64| CrackSoil {
+            c: 12.0,
+            tan_phi,
+            gamma: 18.0,
+            q: 3.0,
+        };
+        let mut last = None;
+        for tan_phi in [0.5, 0.5, 0.5 + 1e-16, 0.5 + 1e-15, 0.0, -0.0, 0.0, 0.7, 0.5] {
+            for fos in [None, Some(1.3), Some(1.3), Some(f64::INFINITY), Some(1.0)] {
+                let d = soil(tan_phi).depth(fos, &mut last);
+                let (c, t) = fos.map_or((12.0, tan_phi), |f| (12.0 / f, tan_phi / f));
+                let ka = js::math::tan(PI / 4.0 - js::math::atan(t) / 2.0);
+                let expected = js::math::max(0.0, (2.0 * c) / (18.0 * ka) - 3.0 / 18.0);
+                assert_eq!(
+                    d.to_bits(),
+                    expected.to_bits(),
+                    "tan φ {tan_phi:?} F {fos:?}"
+                );
+            }
+        }
+    }
+
+    /// `find_soil_crack_x`, with and without kept steps, against
+    /// `find_crack_x` asking `rankine_crack_depth_at` at every point.
+    #[test]
+    fn the_crack_in_the_soil_is_the_one_found_from_the_depth_at_every_point() {
+        let mut found = 0;
+        for id in ["V001", "V021d", "V050b", "V086d"] {
+            let options = json!({"tensionCrackAuto": true, "tensionCrackStrength": "developed"});
+            let slope = analysed_model(id, json!({}), options);
+            let surf = slope.surface_line_xy().unwrap();
+            for p in slope.search().iter().step_by(1 + slope.search().len() / 25) {
+                let (a, b) = (p.lc[0], p.rc[0]);
+                let base_y = |x: f64| get_circle_y_coordinate_at_x(p.cx, p.cy, p.radius, x);
+                let mut steps = Vec::new();
+                for fos in [1.0, 2.3, 0.6, f64::INFINITY] {
+                    let depth = |x: f64| rankine_crack_depth_at(&slope, x, Some(fos));
+                    let expected = find_crack_x(surf, a, b, base_y, depth).unwrap();
+                    for steps in [&mut steps, &mut Vec::new()] {
+                        let x = find_soil_crack_x(&slope, surf, [a, b], base_y, Some(fos), steps);
+                        assert_eq!(
+                            x.unwrap().map(f64::to_bits),
+                            expected.map(f64::to_bits),
+                            "{id} F {fos}"
+                        );
+                    }
+                    found += usize::from(expected.is_some());
+                }
+            }
+        }
+        assert!(found > 100, "{found}");
+    }
 }

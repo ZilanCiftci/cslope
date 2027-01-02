@@ -136,6 +136,8 @@ EXPECTED.onDrawingAsset = ["on", "drawing:asset"];
 // The slice hovered in the Results plot window.
 EXPECTED.sendResultsPlotHover = ["send", "resultsPlot:hover"];
 EXPECTED.onResultsPlotHover = ["on", "resultsPlot:hover"];
+// The main window is told when the Results plot window closes.
+EXPECTED.onResultsPlotClosed = ["on", "resultsPlot:closed"];
 
 for (const name of SYNC_FAMILIES) {
   const prefix = name[0].toLowerCase() + name.slice(1);

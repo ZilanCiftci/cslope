@@ -285,6 +285,8 @@ pub struct PlaneMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crack: Option<Pt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crack_from_soil: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub composite: Option<Vec<Pt>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tangent_to: Option<f64>,
@@ -319,6 +321,7 @@ fn meta(p: &SearchPlane) -> PlaneMeta {
         optimised: p.optimised,
         points: p.points.clone(),
         crack: p.crack,
+        crack_from_soil: p.crack_from_soil,
         composite: p.composite.clone(),
         tangent_to: p.tangent_to.map(|v| v as f64),
         below_min_size: p.below_min_size,
@@ -384,6 +387,7 @@ pub fn planes_from_js(v: JsValue) -> JsResult<Vec<SearchPlane>> {
             optimised: m.optimised,
             points: m.points,
             crack: m.crack,
+            crack_from_soil: m.crack_from_soil,
             composite: m.composite,
             tangent_to: m.tangent_to.map(|v| v as usize),
             below_min_size: m.below_min_size,

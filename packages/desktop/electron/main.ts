@@ -543,7 +543,10 @@ function createResultsPlotWindow() {
 
   resultsPlotWin.on("closed", () => {
     // (no slice stays marked once the window is gone)
-    if (win && !win.isDestroyed()) win.webContents.send("resultsPlot:hover", null);
+    if (win && !win.isDestroyed()) {
+      win.webContents.send("resultsPlot:hover", null);
+      win.webContents.send("resultsPlot:closed");
+    }
     resultsPlotWin = null;
   });
 
@@ -690,6 +693,10 @@ function createOptionsWindow() {
 // and close the splash screen.
 ipcMain.on("app:ready", () => {
   showMainWindow();
+  // A Results plot window that is open already (the main window was
+  // reloaded) asks the new page for its state, so that the page knows the
+  // window is there and sends it what changes.
+  if (resultsPlotWin && !resultsPlotWin.isDestroyed()) win?.webContents.send("resultsPlot:requestState");
 });
 
 // A dialog window opens at a fixed height. Once laid out, and again when

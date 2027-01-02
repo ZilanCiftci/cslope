@@ -18,8 +18,10 @@ cSlope is an early version: its number on the [changelog](/changelog) starts wit
 
 - **The search finds the lowest factor of the surfaces it tries**: circles between the entry and exit ranges, composite circles along bedrock, block surfaces through your search objects, and the non-circular surfaces the optimization makes from the best of them ([Slip surface search](/docs/search)). A mechanism outside these, or outside the search limits, is not found. Check that the critical surface does not end at a search limit, and that more iterations no longer lower the factor.
 - **Bishop on non-circular surfaces.** Bishop's simplified method is defined for circles. On a non-circular or composite surface cSlope computes it with moments about an axis point, and its factor then depends on that point; the result carries a warning. Use Spencer or Morgenstern-Price for such surfaces.
+- **Non-circular optimization in soil with little or no friction.** The optimized factor can be well below the circle's and below the finite element and limit analysis results, with every method; Bishop's also depends on the axis point. Compare them before you rely on it ([Too low a factor after the optimization](/docs/search#too-low-a-factor-after-the-optimization)).
 - **Very thin slides** parallel to a cohesionless slope face are below what the slices can represent. The result warns when the face's infinite-slope factor tan φ′/tan β is lower than the critical surface's, or when the critical surface is a shallow slide in cohesionless soil ([Troubleshooting](/docs/troubleshooting#shallow-slides-in-cohesionless-soil)).
 - **Steep entries.** Where a surface enters steeper than 70°, cohesion can hold the slices only with tension at the base, which soil cannot take. The result warns, and a tension crack at a base angle removes the steep part.
+- **Circles steeper than the failure angle.** A circle can be steeper at its ends than the angles at which soil with friction fails, 45° + φ′/2 at the crest and 45° − φ′/2 at the toe. cSlope does not limit the angles by itself. You can set the largest entry and exit angles ([Entry and exit angles](/docs/search#entry-and-exit-angles)).
 
 ## Water
 
@@ -30,11 +32,13 @@ cSlope is an early version: its number on the [changelog](/changelog) starts wit
 
 ## Three dimensions
 
-There is no three-dimensional analysis. The only 3D effect cSlope computes is the end-face correction of SGI Vägledning 8 for a **temporary excavation in clay opened in stages**: the undrained strength of the two end faces of a stage of length L added to the circular surfaces of the 2D search ([3D effects](/docs/analysis#3d-effects-temporary-slopes)). The guidance applies to total stress analysis of normally to lightly overconsolidated clay; it is not a 3D factor of safety for other slopes, and a 3D factor more than 25 % above the critical 2D factor is to be judged with care (the result warns).
+There is no three-dimensional analysis. The only 3D effect cSlope computes is the end-face correction of SGI Vägledning 8 for a **temporary excavation in clay opened in stages**: the undrained strength of the two end faces of a stage of length L added to the circular surfaces of the 2D search ([3D effects](/docs/analysis#3d-effects-temporary-slopes)). The guidance applies to total stress analysis of normally to lightly overconsolidated clay; it is not a 3D factor of safety for other slopes, and shallow surfaces smaller than L in plan can come out on the unsafe side, which cSlope does not check. F3D is limited to 1.25 × the critical F2D unless you turn the limit off. It is not compared with the 2D factor of the adjacent stretches: check yourself that it is not higher.
 
 ## Reinforcement and piles
 
 Reinforcement (anchors, tiebacks, nails, geosynthetics) and piles are **experimental**: not yet tested as thoroughly as the rest of the limit equilibrium analysis, and their results may change between versions. The Reinforcement window and the notes of a result mark them so ([Reinforcement and piles](/docs/reinforcement)). Check such a result independently.
+
+The factor of safety on pullout that FHWA GEC 11 asks for geosynthetics, 1.5 or 2, is not applied; you include it in the interface friction ([Geosynthetics: pullout by FHWA GEC 11](/docs/reinforcement#geosynthetics-pullout-by-fhwa-gec-11)).
 
 Limit equilibrium does not check the facing or the soil at the head of a nail or anchor, nor the embedment of a pile below the slip surface ([The plate and the face](/docs/reinforcement#the-plate-and-the-face)).
 

@@ -196,7 +196,7 @@ export function get_morgenstern_price_solver(): string;
 
 export function get_precision(n: number): number;
 
-export function get_slices(handle: number, entry_x: number, x1: number, cx: number, cy: number, radius: number, points: any): any;
+export function get_slices(handle: number, entry_x: number, x1: number, cx: number, cy: number, radius: number, points: any, fos?: number | null): any;
 
 export function get_surface_line(px: Float64Array | number[], py: Float64Array | number[]): any;
 
@@ -325,7 +325,7 @@ export function public_default_options(): any;
 
 export function pullout_beyond(env: any, s: number): number;
 
-export function rankine_crack_depth(handle: number, x: number): number;
+export function rankine_crack_depth(handle: number, x: number, fos?: number | null): number;
 
 export function ray_to_ground(ground: any, x0: number, y0: number, dx: number, dy: number): any;
 
@@ -737,7 +737,7 @@ export interface InitOutput {
     readonly get_line_between_points: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly get_morgenstern_price_solver: () => [number, number];
     readonly get_precision: (a: number) => number;
-    readonly get_slices: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => [number, number, number];
+    readonly get_slices: (a: number, b: number, c: number, d: number, e: number, f: number, g: any, h: number, i: number) => [number, number, number];
     readonly get_surface_line: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly get_y_at_x: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly get_y_at_x_many: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -787,7 +787,7 @@ export interface InitOutput {
     readonly polyline_y_at: (a: any, b: number) => [number, number, number];
     readonly public_default_options: () => [number, number, number];
     readonly pullout_beyond: (a: any, b: number) => [number, number, number];
-    readonly rankine_crack_depth: (a: number, b: number) => [number, number, number];
+    readonly rankine_crack_depth: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly ray_to_ground: (a: any, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly reliability_steps_free: (a: number) => number;
     readonly reliability_steps_new: (a: any, b: any, c: any, d: any) => [number, number, number];

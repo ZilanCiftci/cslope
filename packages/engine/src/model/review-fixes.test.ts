@@ -175,7 +175,7 @@ describe("reinforcement coverage", () => {
     });
     const element = (coverage: number) => ({
       x1: 2, y1: -3, x2: 12, y2: -3, tensileCapacity: 1e6, spacing: 1.5, end1Capacity: 40, end2Capacity: 0,
-      pullout: { kind: "interface" as const, adhesion: 0, frictionAngle: 25, coverage },
+      pullout: { kind: "interface" as const, adhesion: 0, frictionAngle: 25, scaleFactor: 1, coverage },
     });
     const full = buildEnvelope(slope, element(1));
     const strip = buildEnvelope(slope, element(0.2));
