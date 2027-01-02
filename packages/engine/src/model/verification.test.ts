@@ -464,6 +464,23 @@ describe("Automatic tension crack depth", () => {
     expect(rankineCrackDepth(slopeWith(mc(0, 30, 18)).slope, 5)).toBe(0);
   });
 
+  it("with developed strength is the depth with c/F and tan φ/F", () => {
+    const { slope } = slopeWith(mc(10, 30, 18), { tensionCrackStrength: "developed" });
+    // EM 1110-2-1902, eq. C-36 at F = 1.5
+    const phiD = Math.atan(Math.tan(Math.PI / 6) / 1.5);
+    const depth = (2 * 10) / 1.5 / (18 * Math.tan(Math.PI / 4 - phiD / 2));
+    expect(rankineCrackDepth(slope, 5, 1.5)).toBeCloseTo(depth, 9);
+    expect(rankineCrackDepth(slope, 5, 1)).toBeCloseTo(rankineCrackDepth(slope, 5), 9);
+    // Re-sliced with its own factor, a surface has the crack it was analyzed with
+    const p = slope.search.find((q) => q.fos != null && q.crack)!;
+    expect(p.crackFromSoil).toBe(true);
+    const again = getSlices(slope, p.lc[0], p.rc[0], p.cx, p.cy, p.radius, p.points, p.fos!);
+    expect(again[0].xLeft).toBeCloseTo(p.crack![0], 2);
+    // Full strength takes no factor
+    const full = slopeWith(mc(10, 30, 18)).slope;
+    expect(rankineCrackDepth(full, 5, 1.5)).toBe(rankineCrackDepth(full, 5));
+  });
+
   it("depends on the soil at the crack, so re-slicing from the crack finds it again", () => {
     // Load from x = 0 to 3 on the crest; this circle enters under the load
     // (Rankine depth 1.67 m) and cracks beyond it (2.22 m), so the depth at

@@ -432,7 +432,7 @@ fn nail(change: Value) -> Reinforcement {
 
 #[test]
 fn reinforcement_rejects_invalid_input() {
-    let cases: [(&str, Value, &str); 12] = [
+    let cases: [(&str, Value, &str); 16] = [
         (
             "non-finite end",
             json!({ "x2": "NaN" }),
@@ -493,6 +493,26 @@ fn reinforcement_rejects_invalid_input() {
             json!({ "pullout": { "kind": "interface", "adhesion": 0, "frictionAngle": 20, "coverage": 0 } }),
             "adhesion",
         ),
+        (
+            "scale factor 0",
+            json!({ "pullout": { "kind": "interface", "adhesion": 0, "frictionAngle": 20, "scaleFactor": 0 } }),
+            "scale factor",
+        ),
+        (
+            "scale factor > 1",
+            json!({ "pullout": { "kind": "interface", "adhesion": 0, "frictionAngle": 20, "scaleFactor": 1.1 } }),
+            "scale factor",
+        ),
+        (
+            "scale factor null",
+            json!({ "pullout": { "kind": "interface", "adhesion": 0, "frictionAngle": 20, "scaleFactor": null } }),
+            "scale factor",
+        ),
+        (
+            "minimum embedment < 0",
+            json!({ "pullout": { "kind": "interface", "adhesion": 0, "frictionAngle": 20, "minEmbedment": -0.1 } }),
+            "minimum embedment",
+        ),
     ];
     for (label, change, msg) in cases {
         let e = err(model().set_reinforcements(&[nail(change)]));
@@ -514,10 +534,11 @@ fn reinforcement_accepts_the_boundary_values_and_keeps_zero_capacity_elements() 
         nail(json!({ "pullout": { "kind": "bond", "strength": 0, "bondedLength": 0 } })),
         nail(json!({ "pullout": { "kind": "development", "length1": 0, "length2": 0 } })),
         nail(json!({ "pullout": { "kind": "interface", "adhesion": 0, "frictionAngle": 0, "coverage": 1e-6 } })),
+        nail(json!({ "pullout": { "kind": "interface", "adhesion": 0, "frictionAngle": 0, "scaleFactor": 1, "minEmbedment": 0 } })),
     ])
     .unwrap();
-    assert_eq!(s.reinforcements().len(), 4);
-    assert_eq!(s.reinforcement_envelopes().len(), 4);
+    assert_eq!(s.reinforcements().len(), 5);
+    assert_eq!(s.reinforcement_envelopes().len(), 5);
 }
 
 fn pile(change: Value) -> Pile {
@@ -691,6 +712,17 @@ fn rejects_invalid_options() {
             "porePressureHead must be",
         ),
         (json!({ "searchMethod": 5 }), "searchMethod must be"),
+        (json!({ "maxEntryAngle": 90 }), "maxEntryAngle must be"),
+        (json!({ "maxEntryAngle": "NaN" }), "maxEntryAngle must be"),
+        (json!({ "maxExitAngle": -1 }), "maxExitAngle must be"),
+        (
+            json!({ "tensionCrackStrength": "mobilized" }),
+            "tensionCrackStrength must be 'full' or 'developed'",
+        ),
+        (
+            json!({ "tensionCrackStrength": null }),
+            "tensionCrackStrength must be",
+        ),
         (
             json!({ "intersliceFunction": "cubic" }),
             "intersliceFunction must be one of",

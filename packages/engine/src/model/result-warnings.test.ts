@@ -150,7 +150,10 @@ describe("Bishop on a non-circular surface", () => {
     });
     // The optimised surface follows the weak seam.
     expect(slope.search.find((p) => p.fos != null)?.points).toBeDefined();
-    expect(hasWarning(slope)).toBe(true);
+    const w = analysisWarnings(slope).filter((x) => x.code === "bishop-non-circular");
+    expect(w).toHaveLength(1);
+    expect(w[0].message).toMatch(/comes from the non-circular optimization/);
+    expect(w[0].message).toMatch(/depends on the moment axis and is not reliable/);
   });
 });
 

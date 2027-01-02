@@ -1,6 +1,7 @@
 /**
- * 3D effects of a temporary slope after SGI's guidance (Vägledning 8,
- * Temporära slänter, 2024, section 2.1): the critical stretch of length L is
+ * 3D effects of a temporary slope after SGI's guidance (Sabattini, Hall,
+ * Ekstrand & Thorén 2024, "Temporära slänter", annex to SGI Vägledning 8,
+ * section 2.1): the critical stretch of length L is
  * bounded by two plane end faces, whose undrained shear strength adds
  * resisting moment to the 2D slip surface.
  *
@@ -18,7 +19,8 @@ import { h } from "../facade/wire";
  * circular surfaces with a factor of safety. Null when it has none.
  * Strengths and loads are design values when the slope has partial factors;
  * the end faces take the undrained strength without anisotropy (its
- * factor at α = 0, the direct shear strength).
+ * factor at α = 0, the direct shear strength). At most 1.25 × the critical
+ * F_2D unless `capF3D` is false.
  */
 export function sgi3dFactorOfSafety(slope: Slope, options: Sgi3dOptions): Sgi3dResult | null {
   return (wasm().sgi3d_factor_of_safety(h(slope), options) as Sgi3dResult | null | undefined) ?? null;

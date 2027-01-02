@@ -62,6 +62,7 @@ export type {
   AnalysisMethod,
   IntersliceFunctionType,
   PorePressureHead,
+  TensionCrackStrength,
   SearchMethod,
   PartialFactors,
   SafetyClass,

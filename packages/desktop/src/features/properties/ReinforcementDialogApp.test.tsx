@@ -199,7 +199,15 @@ describe("ReinforcementDialogApp — elements", () => {
     expect(store().reinforcements[1]).toMatchObject({
       adhesion: 5,
       interfaceFriction: 25,
+      scaleFactor: 0.8,
+      minEmbedment: 1,
     });
+    // the scale factor is above 0 and at most 1; 0 is no minimum embedment
+    pasteCell("Scale factor", "1.2");
+    expect(store().reinforcements[1].scaleFactor).toBe(0.8);
+    await setCell("Scale factor", "0.6");
+    await setCell("Minimum embedment", "0");
+    expect(store().reinforcements[1]).toMatchObject({ scaleFactor: 0.6, minEmbedment: 0 });
 
     await userEvent.selectOptions(screen.getByLabelText("Force direction"), "bisector");
     await userEvent.selectOptions(screen.getByLabelText("Force application"), "passive");

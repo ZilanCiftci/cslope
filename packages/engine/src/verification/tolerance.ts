@@ -11,8 +11,10 @@
  *  - a reference value read from a chart or a figure: + 1 %;
  *  - a slicing-sensitive surface: the reference surface has a vertical or
  *    near-vertical end (its centre at crest level), where the factor depends
- *    on how the steep part is divided into slices (Low 1989 calls the Bishop
- *    value there misleading): + 1 %;
+ *    on how the steep part is divided into slices: + 1 %. This addition is an
+ *    implementation choice of cSlope, with no source for it or its size. (Low
+ *    1989, pp. 221–222, calls the Bishop value of V068 misleading for another
+ *    reason: negative normal forces on steep bases with high cohesion);
  *  - a reference from a different method (finite elements, strength
  *    reduction): 5 %, an indication rather than a check of the method.
  */

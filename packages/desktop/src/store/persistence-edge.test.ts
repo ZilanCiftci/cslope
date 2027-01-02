@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isResultOutOfDate } from "./out-of-date";
 import { PROJECT_FILE_VERSION, parseProjectFile } from "./persistence";
 import { DEFAULT_ANALYSIS_LIMITS } from "./defaults";
 
@@ -123,6 +124,9 @@ describe("parseProjectFile: models", () => {
       enabled: true, length: 12, overstrongF2D: 2.3, excludeMaterials: ["Let"],
     });
     expect(opts({ enabled: "yes", length: -1, overstrongF2D: 0 })).toEqual({ enabled: false, length: 15, overstrongF2D: null, excludeMaterials: [] });
+    // the limit to 1.25 × F2D: kept when given, left out (the engine then limits F3D) when not or not a boolean
+    for (const capF3D of [true, false]) expect(opts({ enabled: true, length: 12, capF3D })?.capF3D).toBe(capF3D);
+    expect(opts({ enabled: true, length: 12, capF3D: "no" })).not.toHaveProperty("capF3D");
     expect(parseOne({}).options?.sgi3d).toBeUndefined();
   });
 
@@ -311,16 +315,33 @@ describe("parseProjectFile: models", () => {
     expect(parseOne({ runState: "done", result: { ...result, warnings } }).result?.warnings).toEqual(warnings);
     // a 3D result is kept whole or dropped, the rest of the result stays
     const sgi3d = {
-      factorOfSafety: 1.03, f2dCritical: 0.92, equation: "2-3",
+      factorOfSafety: 1.03, f2dCritical: 0.92, equation: "2-1", capped: false, f3dUncapped: 1.03,
       critical: { cx: 4, cy: 2, radius: 6, f2d: 0.93, fp: 1.1, f3d: 1.03, drivingMoment: 900, endFaceArea: 23, endFaceMoment: 1000 },
-      options: { length: 15, overstrongF2D: null, excludeMaterials: [] }, warnings: [],
+      options: { length: 15, overstrongF2D: null, excludeMaterials: [], capF3D: true }, warnings: [],
     };
     expect(parseOne({ runState: "done", result: { ...result, sgi3d } }).result?.sgi3d).toEqual(sgi3d);
-    for (const bad of [{ ...sgi3d, options: {} }, { ...sgi3d, warnings: [3] }, { ...sgi3d, critical: { ...sgi3d.critical, fp: "x" } }]) {
+    for (const bad of [{ ...sgi3d, options: {} }, { ...sgi3d, warnings: [3] }, { ...sgi3d, critical: { ...sgi3d.critical, fp: "x" } }, { ...sgi3d, capped: 1 }, { ...sgi3d, f3dUncapped: "x" }]) {
       const r = parseOne({ runState: "done", result: { ...result, sgi3d: bad } }).result;
       expect(r?.minFOS).toBe(1.3);
       expect(r?.sgi3d).toBeUndefined();
     }
+    // one saved before the limit: not limited, and eq. 2-1 was called 2-3
+    const old: Record<string, unknown> = { ...sgi3d, equation: "2-3", options: { length: 15, overstrongF2D: null, excludeMaterials: [] } };
+    delete old.capped;
+    delete old.f3dUncapped;
+    expect(parseOne({ runState: "done", result: { ...result, sgi3d: old } }).result?.sgi3d).toEqual({ ...sgi3d, options: { ...sgi3d.options, capF3D: false } });
+    // such a result is out of date when a new run would limit it (F3D above 1.25 × F2D), not otherwise
+    const oldResult = (factorOfSafety: number) => parseOne({ runState: "done", result: { ...result, sgi3d: { ...old, factorOfSafety } } }).result;
+    expect(isResultOutOfDate(oldResult(1.03))).toBe(false);
+    expect(isResultOutOfDate(oldResult(1.2))).toBe(true);
+    expect(isResultOutOfDate(parseOne({ runState: "done", result: { ...result, sgi3d: { ...sgi3d, factorOfSafety: 1.2 } } }).result)).toBe(false);
+    // so is the result of a model with interface friction from before its scale factor and minimum embedment
+    const element = (more: object) => ({ id: "g", type: "geosynthetic", x1: 8, y1: 2, x2: 2, y2: 2, pullout: "interface", interfaceFriction: 20, ...more });
+    const withElement = (more: object) => parseOne({ runState: "done", result, reinforcements: [element(more)] });
+    expect(isResultOutOfDate(withElement({}).result)).toBe(true);
+    expect(withElement({}).reinforcements?.[0]).toMatchObject({ scaleFactor: 0.8, minEmbedment: 1 });
+    expect(isResultOutOfDate(withElement({ scaleFactor: 0.8, minEmbedment: 1 }).result)).toBe(false);
+    expect(isResultOutOfDate(withElement({ pullout: "none" }).result)).toBe(false);
     expect(parseOne({ runState: "error", errorMessage: "x" })).toMatchObject({
       runState: "error",
       progress: 0,
@@ -371,6 +392,26 @@ describe("parseProjectFile: analysis options", () => {
     expect(options.tensionCrackWater).toBe(1);
     expect(options.porePressureHead).toBe(defaults.porePressureHead);
     expect(options.janbuCorrection).toBe(defaults.janbuCorrection);
+  });
+
+  it("keeps the crack depth with developed strength, and drops any other value", () => {
+    const read = (tensionCrackStrength: unknown) => parseOne({ options: { tensionCrackAuto: true, tensionCrackStrength } }).options;
+    expect(read("developed").tensionCrackStrength).toBe("developed");
+    // full is the default and is not stored
+    for (const v of ["full", "Developed", "", 1, true, null, undefined]) {
+      expect(read(v), String(v)).not.toHaveProperty("tensionCrackStrength");
+    }
+  });
+
+  it("keeps a largest entry and exit angle between 0 and 90°, and drops any other value", () => {
+    for (const key of ["maxEntryAngle", "maxExitAngle"] as const) {
+      const read = (v: unknown) => parseOne({ options: { [key]: v } }).options;
+      expect(read(60)[key]).toBe(60);
+      // 0 is no limit, the default, and is not stored
+      for (const v of [0, -5, 90, NaN, "60", null, undefined]) {
+        expect(read(v), String(v)).not.toHaveProperty(key);
+      }
+    }
   });
 
   it("keeps valid choices, data points and opt-in flags", () => {

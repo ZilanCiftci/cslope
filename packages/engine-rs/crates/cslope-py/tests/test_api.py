@@ -237,6 +237,27 @@ def test_engine_option_error_message():
         cslope.analyse(examples.simple_slope(), {"slices": float("nan")})
 
 
+def test_f3d_is_limited_to_1_25_times_the_critical_f2d_unless_turned_off():
+    clay = {
+        "orientation": "ltr",
+        "coordinates": [[0, -12], [0, 0], [6, 0], [14, -4], [20, -4], [20, -12]],
+        "materials": [{"name": "clay", "model": {"kind": "undrained", "unitWeight": 18, "undrainedShearStrength": 15}}],
+        "regionAssignments": [{"point": [10, -8], "materialName": "clay"}],
+    }
+
+    def run(**settings):
+        sgi3d = {"enabled": True, "length": 5, "excludeMaterials": [], **settings}
+        return cslope.analyse(clay, {"method": "Bishop", "iterations": 300, "refinedIterations": 0, "sgi3d": sgi3d})["sgi3d"]
+
+    off = run(capF3D=False)
+    assert off["capped"] is False and off["factorOfSafety"] == off["f3dUncapped"] > 1.25 * off["f2dCritical"]
+    # settings from before the option are limited too
+    for on in (run(), run(capF3D=True)):
+        assert on["capped"] is True and on["factorOfSafety"] == 1.25 * on["f2dCritical"]
+        assert on["f3dUncapped"] == off["f3dUncapped"] and on["critical"] == off["critical"]
+        assert on["warnings"][0].startswith("F3D was limited to 1.25 × the critical F2D: ")
+
+
 def test_validate_material_model():
     assert cslope.validate_material_model({"kind": "mohr-coulomb", "unitWeight": 19, "cohesion": 5, "frictionAngle": 30}) == []
     errors = cslope.validate_material_model({"kind": "mohr-coulomb", "unitWeight": 19, "cohesion": -5, "frictionAngle": 30})

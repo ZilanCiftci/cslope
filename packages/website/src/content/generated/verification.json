@@ -1,10 +1,10 @@
 {
  "summary": {
-  "problems": 189,
-  "results": 399,
-  "publishedValues": 245,
-  "problemsWithPublished": 150,
-  "literatureProblems": 179,
+  "problems": 194,
+  "results": 406,
+  "publishedValues": 250,
+  "problemsWithPublished": 154,
+  "literatureProblems": 184,
   "reliabilityQuantities": 26
  },
  "problems": [
@@ -778,7 +778,7 @@
      }
     }
    ],
-   "note": "Borges & Cardoso print two decimals and do not name the method; the other programs differ from them by up to 2.5 %."
+   "note": "Borges & Cardoso print two decimals, from their own limit equilibrium method for circles (moment equilibrium, F = resisting / overturning moment); the other programs differ from them by up to 2.5 %."
   },
   {
    "id": "V011b",
@@ -805,7 +805,7 @@
      }
     }
    ],
-   "note": "Borges & Cardoso print two decimals and do not name the method; the other programs differ from them by up to 2.5 %."
+   "note": "Borges & Cardoso print two decimals, from their own limit equilibrium method for circles (moment equilibrium, F = resisting / overturning moment); the other programs differ from them by up to 2.5 %."
   },
   {
    "id": "V012",
@@ -844,7 +844,7 @@
      "programs": null
     }
    ],
-   "note": "Borges & Cardoso print two decimals and do not name the method.",
+   "note": "Borges & Cardoso print two decimals, from their own limit equilibrium method for circles (moment equilibrium, F = resisting / overturning moment).",
    "fem": {
     "flowRule": "non-associated",
     "levels": [
@@ -1113,7 +1113,7 @@
      }
     }
    ],
-   "note": "The paper gives its results in figures only; the comparison is with the other programs."
+   "note": "The cited papers analyze other walls: Cao et al. a 6 m wall (V017a) and Grodecki a 4 m wall in other soil, with their factors of safety in tables. The comparison is with the other programs."
   },
   {
    "id": "V016b",
@@ -1142,7 +1142,7 @@
      }
     }
    ],
-   "note": "The paper gives its results in figures only; the comparison is with the other programs."
+   "note": "The cited papers analyze other walls: Cao et al. a 6 m wall (V017a) and Grodecki a 4 m wall in other soil, with their factors of safety in tables. The comparison is with the other programs."
   },
   {
    "id": "V016c",
@@ -1163,7 +1163,7 @@
      }
     }
    ],
-   "note": "The paper gives its results in figures only; the comparison is with the other programs."
+   "note": "The cited papers analyze other walls: Cao et al. a 6 m wall (V017a) and Grodecki a 4 m wall in other soil, with their factors of safety in tables. The comparison is with the other programs."
   },
   {
    "id": "V017a",
@@ -1192,7 +1192,7 @@
      }
     }
    ],
-   "note": "The paper gives its results in figures only; the comparison is with the other programs."
+   "note": "Cao et al. give 1.34–1.48 for the overall stability of their four cases (Table 2), and 1.376 and 1.289 on the circles of their Fig. 3, without naming the method. The comparison is with the other programs, on a program's version of the wall."
   },
   {
    "id": "V017b",
@@ -1213,7 +1213,7 @@
      }
     }
    ],
-   "note": "The paper gives its results in figures only; the comparison is with the other programs."
+   "note": "Cao et al. give 1.34–1.48 for the overall stability of their four cases (Table 2), and 1.376 and 1.289 on the circles of their Fig. 3, without naming the method. The comparison is with the other programs, on a program's version of the wall."
   },
   {
    "id": "V018",
@@ -4313,7 +4313,7 @@
      "programs": null
     }
    ],
-   "note": "The paper gives its results in figures only; the comparison is with the other programs.",
+   "note": "Guo & Griffiths' factors of safety are finite element results. In the text they give about 1.35 at and above the strength ratio of about 1.5, where the mechanism changes from deep to shallow; the value for this ratio is read from their Fig. 2. The comparison with slices is with the other programs.",
    "fem": {
     "flowRule": "non-associated",
     "levels": [
@@ -4360,7 +4360,7 @@
      "programs": null
     }
    ],
-   "note": "The paper gives its results in figures only; the comparison is with the other programs.",
+   "note": "Guo & Griffiths' factors of safety are finite element results: about 1.35 at this strength ratio, where the deep and the shallow mechanism have the same factor. The comparison with slices is with the other programs.",
    "fem": {
     "flowRule": "non-associated",
     "levels": [
@@ -4407,7 +4407,7 @@
      "programs": null
     }
    ],
-   "note": "The paper gives its results in figures only; the comparison is with the other programs.",
+   "note": "Guo & Griffiths' factors of safety are finite element results: about 1.35 above the strength ratio of about 1.5, where the mechanism is shallow; the value for this ratio is read from their Fig. 2. The comparison with slices is with the other programs.",
    "fem": {
     "flowRule": "non-associated",
     "levels": [
@@ -4445,7 +4445,7 @@
      }
     }
    ],
-   "note": "Hassan & Wolff give 2.753 on a fixed circle (V062a), not a search result."
+   "note": "Hassan & Wolff's 2.753 is the minimum of their own search at the mean strengths (their surface A). On that circle the programs give 2.55–2.56 (V062a)."
   },
   {
    "id": "V060b",
@@ -4529,7 +4529,7 @@
      }
     }
    ],
-   "note": "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %."
+   "note": "Hassan & Wolff's own factors of safety at the mean strengths (V062a and V062f–V062i) differ from the programs' by 8–74 %, while the programs agree with each other within 0.5 % on this circle."
   },
   {
    "id": "V062b",
@@ -4542,6 +4542,7 @@
    "published": [
     {
      "value": 2.352,
+     "method": "one strength parameter one standard deviation below its mean",
      "source": "Hassan & Wolff (1999)",
      "computed": null
     }
@@ -4556,7 +4557,7 @@
      }
     }
    ],
-   "note": "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %."
+   "note": "Hassan & Wolff's 2.352 is the minimum of a search with one strength parameter one standard deviation below its mean, not the factor of safety at the mean strengths, which the programs and cSlope compute; the two are not comparable. The programs agree with each other within 0.5 %."
   },
   {
    "id": "V062c",
@@ -4569,6 +4570,7 @@
    "published": [
     {
      "value": 2.523,
+     "method": "one strength parameter one standard deviation below its mean",
      "source": "Hassan & Wolff (1999)",
      "computed": null
     }
@@ -4583,7 +4585,7 @@
      }
     }
    ],
-   "note": "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %."
+   "note": "Hassan & Wolff's 2.523 is the minimum of a search with one strength parameter one standard deviation below its mean, not the factor of safety at the mean strengths, which the programs and cSlope compute; the two are not comparable. The programs agree with each other within 0.5 %."
   },
   {
    "id": "V062d",
@@ -4596,6 +4598,7 @@
    "published": [
     {
      "value": 2.457,
+     "method": "one strength parameter one standard deviation below its mean",
      "source": "Hassan & Wolff (1999)",
      "computed": null
     }
@@ -4610,7 +4613,7 @@
      }
     }
    ],
-   "note": "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %."
+   "note": "Hassan & Wolff's 2.457 is the minimum of a search with one strength parameter one standard deviation below its mean, not the factor of safety at the mean strengths, which the programs and cSlope compute; the two are not comparable. The programs agree with each other within 0.5 %."
   },
   {
    "id": "V062e",
@@ -4623,6 +4626,7 @@
    "published": [
     {
      "value": 2.602,
+     "method": "one strength parameter one standard deviation below its mean",
      "source": "Hassan & Wolff (1999)",
      "computed": null
     }
@@ -4637,7 +4641,7 @@
      }
     }
    ],
-   "note": "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %."
+   "note": "Hassan & Wolff's 2.602 is the minimum of a search with one strength parameter one standard deviation below its mean, not the factor of safety at the mean strengths, which the programs and cSlope compute; the two are not comparable. The programs agree with each other within 0.5 %."
   },
   {
    "id": "V062f",
@@ -4664,7 +4668,7 @@
      }
     }
    ],
-   "note": "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %."
+   "note": "Hassan & Wolff's own factors of safety at the mean strengths (V062a and V062f–V062i) differ from the programs' by 8–74 %, while the programs agree with each other within 0.5 % on this circle."
   },
   {
    "id": "V062g",
@@ -4691,7 +4695,7 @@
      }
     }
    ],
-   "note": "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %."
+   "note": "Hassan & Wolff's own factors of safety at the mean strengths (V062a and V062f–V062i) differ from the programs' by 8–74 %, while the programs agree with each other within 0.5 % on this circle."
   },
   {
    "id": "V062h",
@@ -4718,7 +4722,7 @@
      }
     }
    ],
-   "note": "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %."
+   "note": "Hassan & Wolff's own factors of safety at the mean strengths (V062a and V062f–V062i) differ from the programs' by 8–74 %, while the programs agree with each other within 0.5 % on this circle."
   },
   {
    "id": "V062i",
@@ -4745,7 +4749,7 @@
      }
     }
    ],
-   "note": "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %."
+   "note": "Hassan & Wolff's own factors of safety at the mean strengths (V062a and V062f–V062i) differ from the programs' by 8–74 %. The programs agree with each other within 0.5 % on the other circles but differ by 3 % on this one (11.230 and 11.583)."
   },
   {
    "id": "V063",
@@ -5072,10 +5076,10 @@
    "published": [
     {
      "value": 1,
-     "method": "Bishop simplified, circular",
-     "source": "Leshchinsky & Han (2004)",
+     "source": "Leshchinsky & Han",
+     "method": "Bishop simplified",
      "analysis": "Bishop simplified",
-     "computed": 1.01
+     "computed": 1.0148
     },
     {
      "value": 1.01,
@@ -5087,14 +5091,11 @@
    "results": [
     {
      "method": "Bishop simplified",
-     "computed": 1.01,
-     "programs": {
-      "min": 1.01,
-      "max": 1.01
-     }
+     "computed": 1.0148,
+     "programs": null
     }
    ],
-   "note": "Leshchinsky & Han give 1.00 with Bishop's method for every variant of the wall (the reinforcement was designed for that value), and a finite-difference value."
+   "note": "Leshchinsky & Han give 1.00 with Bishop's method for every variant of the wall (the reinforcement was designed for that value), and a finite-difference value. They print no circle for this case; the circle here is the critical one of another program's version of it. A search with cSlope finds a lower Bishop value, 0.974 (2.6 % below the paper), on a circle that ends vertically at the crest."
   },
   {
    "id": "V066e",
@@ -5130,6 +5131,27 @@
     }
    ],
    "note": "Leshchinsky & Han give 1.00 with Bishop's method for every variant of the wall (the reinforcement was designed for that value), and a finite-difference value. Here the reinforcement keeps the baseline strength of 10 kN/m, as in the program compared with, not the 11.6 kN/m designed for the surcharge, so the published 1.00 is not directly comparable."
+  },
+  {
+   "id": "V066f",
+   "title": "Leshchinsky & Han MSE wall, another program's version of the water case",
+   "reference": "A slope stability program's version of the water case of Leshchinsky & Han (2004), J. Geotech. Geoenviron. Eng. 130(12); not the paper's case (V066d).",
+   "literature": true,
+   "commercial": false,
+   "surface": "fixed",
+   "units": "SI",
+   "published": [],
+   "results": [
+    {
+     "method": "Bishop simplified",
+     "computed": 1.01,
+     "programs": {
+      "min": 1.01,
+      "max": 1.01
+     }
+    }
+   ],
+   "note": "Leshchinsky & Han's factors of safety are not shown here: their wall has water on both sides and an effective stress analysis (V066d), and this version has neither the water in front of the wall nor the pore pressure in the fill. The problem compares cSlope with another program on the same input, and covers a material with its own water table."
   },
   {
    "id": "V101",
@@ -6479,7 +6501,8 @@
       "max": 0.975
      }
     }
-   ]
+   ],
+   "note": "Tandjiria, Low & Teh's 0.981 is by the generalized method of slices; the paper does not name Spencer's method, which is cSlope's nearest. It is for the paper's own geometry, checked in V086d."
   },
   {
    "id": "V086c",
@@ -6515,7 +6538,8 @@
       "max": 1.218
      }
     }
-   ]
+   ],
+   "note": "Tandjiria, Low & Teh's 1.219 is by the generalized method of slices; the paper does not name Spencer's method, which is cSlope's nearest. It is for the paper's own geometry, checked in V086e."
   },
   {
    "id": "V086d",
@@ -6546,7 +6570,7 @@
   {
    "id": "V086e",
    "title": "Tandjiria embankment, sand fill, the paper's geometry",
-   "reference": "Tandjiria, V., Low, B.K. & Teh, C.I. (2002). Effect of reinforcement force distribution on stability of embankments. Geotextiles and Geomembranes 20, 423–443; problem 2.",
+   "reference": "Tandjiria, V., Low, B.K. & Teh, C.I. (2002). Effect of reinforcement force distribution on stability of embankments. Geotextiles and Geomembranes 20, 423–443; problem 1, sand fill.",
    "literature": true,
    "commercial": false,
    "surface": "search",
@@ -6696,6 +6720,126 @@
       "min": 2.744,
       "max": 2.744
      }
+    }
+   ]
+  },
+  {
+   "id": "V107a",
+   "title": "USACE rapid drawdown example, before drawdown (EM 1110-2-1902 app. G)",
+   "reference": "USACE EM 1110-2-1902 (2003), Appendix G, sections G-4 to G-8.",
+   "literature": true,
+   "commercial": false,
+   "surface": "fixed",
+   "units": "SI",
+   "published": [
+    {
+     "value": 2.2,
+     "source": "USACE EM 1110-2-1902",
+     "method": "Bishop simplified",
+     "analysis": "Bishop simplified",
+     "computed": 2.1984
+    },
+    {
+     "value": 2.23,
+     "source": "USACE EM 1110-2-1902",
+     "method": "Spencer",
+     "analysis": "Spencer",
+     "computed": 2.2032
+    }
+   ],
+   "results": [
+    {
+     "method": "Bishop simplified",
+     "computed": 2.1984,
+     "programs": null
+    },
+    {
+     "method": "Spencer",
+     "computed": 2.2032,
+     "programs": null
+    }
+   ],
+   "note": "The manual computes the example by hand with 12 slices; its Spencer value is given for the interslice force inclination of Spencer's method (6.0°)."
+  },
+  {
+   "id": "V107b",
+   "title": "USACE rapid drawdown example, after drawdown (EM 1110-2-1902 app. G)",
+   "reference": "USACE EM 1110-2-1902 (2003), Appendix G, sections G-4 to G-8.",
+   "literature": true,
+   "commercial": false,
+   "surface": "fixed",
+   "units": "SI",
+   "published": [
+    {
+     "value": 1.44,
+     "source": "USACE EM 1110-2-1902",
+     "method": "Bishop simplified",
+     "analysis": "Bishop simplified",
+     "computed": 1.4348
+    }
+   ],
+   "results": [
+    {
+     "method": "Bishop simplified",
+     "computed": 1.4348,
+     "programs": null
+    },
+    {
+     "method": "Spencer",
+     "computed": 1.4367,
+     "programs": null
+    }
+   ],
+   "note": "The manual computes the example by hand with 12 slices. Its second stage, with the undrained strength on every slice, has F = 1.52 with both methods; in the third stage the drained strength is lower on slices at both ends of the surface, which gives 1.44. cSlope reports the factor of the third stage."
+  },
+  {
+   "id": "V108a",
+   "title": "Duncan, Wright & Brandon fig. 8.4, reinforced slope on rock, force not divided by F (method A)",
+   "reference": "Duncan, Wright & Brandon (2014), Soil Strength and Slope Stability, 2nd ed., §8.7, fig. 8.4, pp. 164–165.",
+   "literature": true,
+   "commercial": false,
+   "surface": "fixed",
+   "units": "SI",
+   "published": [
+    {
+     "value": 1.62,
+     "source": "Duncan, Wright & Brandon",
+     "method": "Spencer",
+     "analysis": "Spencer",
+     "computed": 1.6204
+    }
+   ],
+   "results": [
+    {
+     "method": "Spencer",
+     "computed": 1.6204,
+     "programs": null
+    }
+   ],
+   "note": "The book gives 1.62 for forces that are not divided by the factor of safety (method A) and 1.46 for forces that are (method B, V108b), each on its own critical circle, from the crest to just above the toe."
+  },
+  {
+   "id": "V108b",
+   "title": "Duncan, Wright & Brandon fig. 8.4, reinforced slope on rock, force divided by F (method B)",
+   "reference": "Duncan, Wright & Brandon (2014), Soil Strength and Slope Stability, 2nd ed., §8.7, fig. 8.4, pp. 164–165.",
+   "literature": true,
+   "commercial": false,
+   "surface": "fixed",
+   "units": "SI",
+   "published": [
+    {
+     "value": 1.46,
+     "source": "Duncan, Wright & Brandon",
+     "method": "Spencer",
+     "analysis": "Spencer",
+     "computed": 1.4591
+    }
+   ],
+   "results": [
+    {
+     "method": "Spencer",
+     "computed": 1.4591,
+     "programs": null
     }
    ]
   },

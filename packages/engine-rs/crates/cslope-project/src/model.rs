@@ -309,6 +309,12 @@ pub struct ReinforcementRow {
     pub prestress: Option<f64>,
     pub adhesion: f64,
     pub interface_friction: f64,
+    /// Scale effect correction factor α of the interface friction; absent: 0.8.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_factor: Option<f64>,
+    /// Minimum embedment behind the slip surface (m), interface friction; absent: 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_embedment: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub development_length1: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

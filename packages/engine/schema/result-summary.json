@@ -49,6 +49,13 @@
           "minItems": 2,
           "type": "array"
         },
+        "crackText": {
+          "description": "The tension crack on it, \"3.92 m (developed strength)\": its depth\nand, for a depth from the soil, the strength it was computed with.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "entry": {
           "description": "Where the surface enters the ground (upslope).",
           "items": {

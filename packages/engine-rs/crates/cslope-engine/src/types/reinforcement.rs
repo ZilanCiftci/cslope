@@ -48,11 +48,15 @@ pub enum ReinforcementApplication {
 /// length):
 /// - "bond": a constant bond strength, over the whole element or only over
 ///   the bonded length at end 2 (grouted tiebacks);
-/// - "interface": r = 2·(a + σ′v·tan δ)·Rc per metre of slope, soil
+/// - "interface": r = 2·(a + α·σ′v·tan δ)·Rc per metre of slope, soil
 ///   bearing on both faces of a sheet, with σ′v the effective vertical
 ///   stress at the element (the weight of the soil column above it less the
-///   pore pressure) and Rc the coverage ratio (1 for a continuous sheet,
-///   strip width / spacing for strips; FHWA's F*·α·σ′v·C·Rc). Rc only sets
+///   pore pressure), α the scale effect correction factor and Rc the
+///   coverage ratio (1 for a continuous sheet, strip width / spacing for
+///   strips): FHWA's F*·α·σ′v·C·Rc (FHWA-NHI-10-024, 2009, eqs. 3-2 and
+///   4-35) with C = 2 and F* = tan δ; the adhesion is not in it. An element
+///   that reaches less than `minEmbedment` behind the slip surface carries
+///   nothing there (FHWA-NHI-10-025, 2009, p. 9-14). Rc only sets
 ///   the width of soil contact: the tensile and end capacities are per
 ///   element (per strip), so they are not multiplied by it. A
 ///   geosynthetic "coverage" A (as commercial programs define it) scales all strengths given per metre of
@@ -88,6 +92,22 @@ pub enum ReinforcementPullout {
             deserialize_with = "crate::types::json::present_num"
         )]
         coverage: Option<f64>,
+        /// Scale effect correction factor α on the friction term, above 0 and
+        /// at most 1. Default 0.8 (geogrids; 0.6 for geotextiles, 1 for steel).
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::types::json::present_num"
+        )]
+        scale_factor: Option<f64>,
+        /// Minimum embedment length behind the slip surface (m): a shorter
+        /// element carries nothing on that surface. Default 1; 0: no minimum.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::types::json::present_num"
+        )]
+        min_embedment: Option<f64>,
     },
     Development {
         // A missing length reads as NaN (TypeScript's `undefined`), which
@@ -106,6 +126,20 @@ pub enum ReinforcementPullout {
         length2: f64,
     },
 }
+
+/// The scale effect correction factor α of an interface pullout that gives
+/// none: "In the absence of test data, α = 0.8 for geogrids and α = 0.6 for
+/// geotextiles (extensible sheets) is recommended" (FHWA-NHI-10-024, 2009,
+/// p. 3-16; 1.0 for steel, Table 3-6, p. 3-17). One default for every sheet,
+/// also for definitions from before the field, is cSlope's choice.
+pub const DEFAULT_SCALE_FACTOR: f64 = 0.8;
+
+/// The minimum embedment length (m) of an interface pullout that gives none:
+/// "Only count reinforcement that extends 3 ft (1 m) beyond the surface to
+/// account for pullout resistance" (FHWA-NHI-10-025, 2009, p. 9-14; the
+/// minimum of Le also on p. 9-5). The default for definitions from before
+/// the field is cSlope's choice.
+pub const DEFAULT_MIN_EMBEDMENT: f64 = 1.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]

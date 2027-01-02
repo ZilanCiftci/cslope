@@ -64,7 +64,7 @@ fn maps_results_back_to_rtl_space() {
     }));
     let r = result(json!({
         "minFOS": 1.2, "maxFOS": 1.8, "method": "Bishop", "elapsedMs": 100,
-        "criticalSurface": { "cx": 3, "cy": 2, "radius": 6, "fos": 1.2, "entryPoint": [2, 9], "exitPoint": [8, 4], "crack": { "x": 2, "top": 10, "bottom": 9 } },
+        "criticalSurface": { "cx": 3, "cy": 2, "radius": 6, "fos": 1.2, "entryPoint": [2, 9], "exitPoint": [8, 4], "crack": { "x": 2, "top": 10, "bottom": 9, "strength": "developed" } },
         "allSurfaces": [{ "cx": 3, "cy": 2, "radius": 6, "fos": 1.2, "entryPoint": [2, 9], "exitPoint": [8, 4] }],
         "criticalSlices": [slice_json()],
     }));
@@ -78,7 +78,8 @@ fn maps_results_back_to_rtl_space() {
         Some(Crack {
             x: 8.0,
             top: 10.0,
-            bottom: 9.0
+            bottom: 9.0,
+            strength: Some(TensionCrackStrength::Developed),
         })
     );
     assert!(mapped.critical_slices[0].x_left < mapped.critical_slices[0].x_right);

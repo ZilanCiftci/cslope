@@ -17,15 +17,17 @@ use crate::js;
 use crate::math::helpers::{extrapolate_lambda, get_interslice_function_value};
 use crate::model::block_search::{best_distinct, block_search_steps, BLOCK_SEEDS};
 use crate::model::drawdown::apply_rapid_drawdown;
+use crate::model::fos_passes;
 use crate::model::mp_march::{analyse_morgenstern_price_march, LAMBDA_MAX, LAMBDA_MIN};
 use crate::model::optimize::{optimise_non_circular_steps, optimise_polylines_steps};
 use crate::model::search::{
     generate_local_planes, generate_refined_planes, is_plane_within_external_boundary, plane_id,
     plane_keys, set_entry_exit_planes, PlaneId,
 };
-use crate::model::slices::{get_slices, SliceScratch, WATER_LINE_GAP};
+use crate::model::slices::{get_slices_at, SliceScratch, WATER_LINE_GAP};
 use crate::model::slope::{Pt, SearchPlane, Slope};
 use crate::model::steps::{run_steps_with_hint, BoxedSteps, PlaneSteps, Step};
+use crate::model::surface::steep_end;
 use crate::types::analysis::{
     AnalysisMethod, IntersliceFunctionType, SearchMethod, SurfaceRejection,
 };
@@ -116,12 +118,60 @@ pub struct SliceArrays {
     pub c_eff: Vec<f64>,
     pub u_bl: Vec<f64>,
     pub cu_bl: Vec<f64>,
+    /// α and φ that `cos_as`, `sin_as` and `tan_phis` belong to (`angles`).
+    angle_of: Vec<[f64; 2]>,
+    /// More combined terms (fos_passes.rs): sin α·tan φ, tan φ·cos α, the
+    /// cohesion force times cos α and times sin α, and the driving moment
+    /// without the part of the normal force.
+    pub sin_tan: Vec<f64>,
+    pub tan_cos: Vec<f64>,
+    pub c_eff_cos: Vec<f64>,
+    pub c_eff_sin: Vec<f64>,
+    pub driving: Vec<f64>,
+    /// No passive reinforcement and no combined-strength slice: the solves
+    /// take the passes of fos_passes.rs.
+    pub simple: bool,
     /// Whether the undrained strength governed each slice in the last pass
     /// of a solve (written to the slices once, at its end).
     pub undrained: Vec<bool>,
+    /// Whether it did so because the drained strength was negative.
+    pub drained_negative: Vec<bool>,
 }
 
 impl SliceArrays {
+    /// cos α, sin α and tan φ of the slices (`cos_as`, `sin_as`, `tan_phis`):
+    /// computed again only where α or φ is not, bit for bit, the one they
+    /// were computed from. A surface asks for them several times (the
+    /// Ordinary method, each solve, m_α) and its α never change.
+    fn angles(&mut self, slices: &[Slice]) {
+        let n = slices.len();
+        // (NaN where nothing is computed yet: also right for an angle that
+        // is itself NaN)
+        self.angle_of.resize(n, [f64::NAN; 2]);
+        self.cos_as.resize(n, f64::NAN);
+        self.sin_as.resize(n, f64::NAN);
+        self.tan_phis.resize(n, f64::NAN);
+        let mut last = [f64::NAN; 2];
+        for (i, s) in slices.iter().enumerate() {
+            let of = &mut self.angle_of[i];
+            if of[0].to_bits() != s.alpha.to_bits() {
+                of[0] = s.alpha;
+                self.cos_as[i] = js::math::cos(s.alpha);
+                self.sin_as[i] = js::math::sin(s.alpha);
+            }
+            if of[1].to_bits() != s.phi.to_bits() {
+                of[1] = s.phi;
+                // (neighbours mostly stand in the same material)
+                self.tan_phis[i] = if last[0].to_bits() == s.phi.to_bits() {
+                    last[1]
+                } else {
+                    js::math::tan(s.phi)
+                };
+            }
+            last = [s.phi, self.tan_phis[i]];
+        }
+    }
+
     pub fn new() -> Self {
         SliceArrays::default()
     }
@@ -170,9 +220,6 @@ impl SliceArrays {
             material_codes,
             dxs,
             funcs,
-            tan_phis,
-            cos_as,
-            sin_as,
             normals,
             w0,
             h0,
@@ -180,9 +227,17 @@ impl SliceArrays {
             c_eff,
             u_bl,
             cu_bl,
-            undrained
+            sin_tan,
+            tan_cos,
+            c_eff_cos,
+            c_eff_sin,
+            driving,
+            undrained,
+            drained_negative
         );
-        for s in slices {
+        self.angles(slices);
+        self.simple = true;
+        for (i, s) in slices.iter().enumerate() {
             self.weights.push(s.weight);
             // Free water on the slice acts like a surface load.
             self.udls.push(s.udl + s.water_load.unwrap_or(0.0));
@@ -215,12 +270,9 @@ impl SliceArrays {
                 x1,
                 interslice_data_points,
             ));
-            self.tan_phis.push(js::math::tan(s.phi));
-            self.cos_as.push(js::math::cos(s.alpha));
-            self.sin_as.push(js::math::sin(s.alpha));
             self.normals.push(0.0);
             let bl = s.base_length;
-            let tan_phi = *self.tan_phis.last().unwrap_or(&0.0);
+            let tan_phi = self.tan_phis[i];
             self.w0
                 .push(s.weight + self.udls[self.udls.len() - 1] + s.ll + av);
             self.h0.push(s.h_force.unwrap_or(0.0) + ah);
@@ -228,12 +280,32 @@ impl SliceArrays {
             self.c_eff.push(s.cohesion * bl - s.u * bl * tan_phi);
             self.u_bl.push(s.u * bl);
             self.cu_bl.push(s.cohesion_undrained * bl);
+            let (cos_a, sin_a) = (self.cos_as[i], self.sin_as[i]);
+            let c_eff = self.c_eff[i];
+            self.sin_tan.push(sin_a * tan_phi);
+            self.tan_cos.push(tan_phi * cos_a);
+            self.c_eff_cos.push(c_eff * cos_a);
+            self.c_eff_sin.push(c_eff * sin_a);
+            self.driving
+                .push(self.w0[i] * s.dx + self.extra_moments[i] + am);
+            self.simple &= self.material_codes[i] == 0 && pv == 0.0 && ph == 0.0;
             self.undrained.push(false);
+            self.drained_negative.push(false);
+        }
+        #[cfg(test)]
+        {
+            self.simple &= !fos_passes::tests::GENERAL_ONLY.get();
         }
     }
 
     /// Refill from the slices with the slope's interslice function.
-    fn fill_for(&mut self, slope: &Slope, slices: &[Slice]) {
+    /// `coupled`: whether λ can be other than 0; at 0 the interslice
+    /// function is never used and is left out.
+    fn fill_for(&mut self, slope: &Slope, slices: &[Slice], coupled: bool) {
+        if !coupled {
+            let constant = IntersliceFunctionType::Constant;
+            return self.fill(slices, f64::NEG_INFINITY, f64::INFINITY, constant, &[]);
+        }
         let points = slope.interslice_data_points();
         self.fill(
             slices,
@@ -338,63 +410,152 @@ fn store_undrained(p: &SliceArrays, slices: &mut [Slice]) {
     }
 }
 
-/// The iteration on F shared by both solvers: `pass(F)` runs over the slices
-/// at the trial value F and returns (resisting, pushing); passive
-/// reinforcement is already in both.
+/// The iteration on F shared by both solvers, one trial value at a time:
+/// `trial` is the next value of F, and `step` takes the (resisting, pushing)
+/// of a pass over the slices there; passive reinforcement is already in both.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FosIteration {
+    prev_fos: f64,
+    fos: f64,
+    pushing: f64,
+    resisting: f64,
+    non_positive: u32,
+    sec_f: f64,
+    sec_r: f64,
+    iter: f64,
+    max_iters: f64,
+    tolerance: f64,
+    done: Option<SolverResult>,
+}
+
+impl FosIteration {
+    pub(crate) fn new(initial_fos: f64, max_iters: f64, tolerance: f64) -> Self {
+        let mut it = FosIteration {
+            prev_fos: initial_fos,
+            fos: initial_fos,
+            pushing: 0.0,
+            resisting: 0.0,
+            non_positive: 0,
+            sec_f: 0.0,
+            sec_r: 0.0,
+            iter: 0.0,
+            max_iters,
+            tolerance,
+            done: None,
+        };
+        it.check_end();
+        it
+    }
+
+    fn check_end(&mut self) {
+        if !(self.iter < self.max_iters) {
+            self.end(Some(self.fos), false);
+        }
+    }
+
+    fn end(&mut self, fos: Option<f64>, converged: bool) {
+        self.done = Some(SolverResult {
+            fos,
+            pushing: self.pushing,
+            resisting: self.resisting,
+            converged,
+        });
+    }
+
+    #[inline]
+    pub(crate) fn running(&self) -> bool {
+        self.done.is_none()
+    }
+
+    #[inline]
+    pub(crate) fn trial(&self) -> f64 {
+        self.prev_fos
+    }
+
+    pub(crate) fn result(&self) -> SolverResult {
+        self.done.expect("the iteration has ended")
+    }
+
+    #[inline]
+    pub(crate) fn step(&mut self, resisting: f64, pushing: f64) {
+        self.resisting = resisting;
+        self.pushing = pushing;
+        // A trial FOS far too low can make the driving side vanish for one
+        // iteration (large active loads, steep slices): raise the trial
+        // value instead of giving up on the surface.
+        if pushing <= 0.0 {
+            self.non_positive += 1;
+            if self.non_positive > MAX_NON_POSITIVE {
+                return self.end(None, false);
+            }
+            self.prev_fos = js::math::max(2.0 * self.prev_fos, 0.1);
+        } else {
+            self.fos = resisting / pushing;
+            if (self.prev_fos - self.fos).abs() < self.tolerance {
+                return self.end(Some(self.fos), true);
+            }
+            self.prev_fos = secant_next(
+                self.iter,
+                self.fos,
+                self.prev_fos,
+                &mut self.sec_f,
+                &mut self.sec_r,
+            );
+        }
+        self.iter += 1.0;
+        self.check_end();
+    }
+}
+
+/// `FosIteration` to its end, `pass(F)` giving (resisting, pushing).
 fn iterate_fos(
     initial_fos: f64,
     max_iters: f64,
     tolerance: f64,
     mut pass: impl FnMut(f64) -> (f64, f64),
 ) -> SolverResult {
-    let mut prev_fos = initial_fos;
-    let mut fos = initial_fos;
-    let mut pushing = 0.0;
-    let mut resisting = 0.0;
-    let mut non_positive = 0;
-    let mut sec_f = 0.0;
-    let mut sec_r = 0.0;
-    let mut iter = 0.0;
-    while iter < max_iters {
-        (resisting, pushing) = pass(prev_fos);
-        // A trial FOS far too low can make the driving side vanish for one
-        // iteration (large active loads, steep slices): raise the trial
-        // value instead of giving up on the surface.
-        if pushing <= 0.0 {
-            non_positive += 1;
-            if non_positive > MAX_NON_POSITIVE {
-                return SolverResult {
-                    fos: None,
-                    pushing,
-                    resisting,
-                    converged: false,
-                };
-            }
-            prev_fos = js::math::max(2.0 * prev_fos, 0.1);
-            iter += 1.0;
-            continue;
-        }
-        fos = resisting / pushing;
-        if (prev_fos - fos).abs() < tolerance {
-            return SolverResult {
-                fos: Some(fos),
-                pushing,
-                resisting,
-                converged: true,
-            };
-        }
-        prev_fos = secant_next(iter, fos, prev_fos, &mut sec_f, &mut sec_r);
-        iter += 1.0;
+    let mut it = FosIteration::new(initial_fos, max_iters, tolerance);
+    while it.running() {
+        let (resisting, pushing) = pass(it.trial());
+        it.step(resisting, pushing);
     }
-    SolverResult {
-        fos: Some(fos),
-        pushing,
-        resisting,
-        converged: false,
+    it.result()
+}
+
+/// The moment and the force solution at one λ, each from its own first
+/// value: the results of the two solvers below. Without a moment solution
+/// the force one is not sought (the callers then do not read it), and the
+/// moment's is returned for both.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn solve_fos_both(
+    p: &mut SliceArrays,
+    slices: &mut [Slice],
+    lambda: f64,
+    initial_moment: f64,
+    initial_force: f64,
+    max_iters: f64,
+    tolerance: f64,
+) -> (SolverResult, SolverResult) {
+    if p.simple {
+        let at = |f| FosIteration::new(f, max_iters, tolerance);
+        return fos_passes::solve_both(p, lambda, at(initial_moment), at(initial_force));
     }
+    let m = solve_fos_generic_moment(p, slices, lambda, initial_moment, max_iters, tolerance);
+    if m.fos.is_none() {
+        return (m, m);
+    }
+    let f =
+        solve_fos_generic_force_circular(p, slices, lambda, initial_force, max_iters, tolerance);
+    (m, f)
 }
 
 /// Generic moment equilibrium FOS solver.
+///
+/// Two copies of the pass over the slices, which must stay in step: the one
+/// here, for every slice, and for a surface without passive reinforcement
+/// and combined-strength slices (`SliceArrays::simple`) the faster one in
+/// fos_passes.rs. So also in `solve_fos_generic_force_circular`. The tests in
+/// fos_passes.rs require the same bits from both.
 pub fn solve_fos_generic_moment(
     p: &mut SliceArrays,
     slices: &mut [Slice],
@@ -406,6 +567,10 @@ pub fn solve_fos_generic_moment(
     let n = p.len();
     p.normals.clear();
     p.normals.resize(n, 0.0);
+    if p.simple {
+        let it = FosIteration::new(initial_fos, max_iters, tolerance);
+        return fos_passes::solve::<true>(p, lambda_val, it);
+    }
     // Passive reinforcement's moment does not depend on F: F = (R − P) / D
     // with P (< 0) collected unscaled, so no division by a driving moment
     // the passive force could make vanish.
@@ -435,6 +600,7 @@ pub fn solve_fos_generic_moment(
             active_m,
             normals,
             undrained,
+            drained_negative,
             ..
         } = &mut *p;
         let (
@@ -476,7 +642,11 @@ pub fn solve_fos_generic_moment(
             &extra_moments[..n],
             &active_m[..n],
         );
-        let (normals, undrained) = (&mut normals[..n], &mut undrained[..n]);
+        let (normals, undrained, drained_negative) = (
+            &mut normals[..n],
+            &mut undrained[..n],
+            &mut drained_negative[..n],
+        );
         iterate_fos(initial_fos, max_iters, tolerance, |fos| {
             // Passive reinforcement mobilises with the soil: divided by F.
             let k_p = if fos > 0.0 { 1.0 / fos } else { 1.0 };
@@ -515,8 +685,10 @@ pub fn solve_fos_generic_moment(
                 // keeps the iteration stable. (Compared as forces: on a
                 // non-circular surface the arm can be negative.)
                 let mut governs = false;
+                let mut negative = false;
                 if material_codes[i] == 1 && !(shear >= 0.0 && shear <= cu_bl[i]) {
                     governs = true;
+                    negative = shear < 0.0;
                     [nn, e_right, x_right] = solve_slice_normal(
                         w,
                         x_left,
@@ -531,6 +703,7 @@ pub fn solve_fos_generic_moment(
                     res = cu_bl[i] * r;
                 }
                 undrained[i] = governs;
+                drained_negative[i] = negative;
                 resisting += res;
                 // On a non-circular surface the normal force has a moment too.
                 pushing += (w - pv) * dxs[i] + extra_moments[i] + active_m[i] + nn * normal_arms[i];
@@ -557,6 +730,10 @@ pub fn solve_fos_generic_force_circular(
     let n = p.len();
     p.normals.clear();
     p.normals.resize(n, 0.0);
+    if p.simple {
+        let it = FosIteration::new(initial_fos, max_iters, tolerance);
+        return fos_passes::solve::<false>(p, lambda_val, it);
+    }
     // Passive horizontal force (< 0) on the resisting side, unscaled.
     let passive_force: f64 = p.passive_h.iter().sum();
     let has_passive = p.passive_v.iter().chain(&p.passive_h).any(|&v| v != 0.0);
@@ -577,6 +754,7 @@ pub fn solve_fos_generic_force_circular(
             sin_as,
             normals,
             undrained,
+            drained_negative,
             ..
         } = &mut *p;
         let (
@@ -608,7 +786,11 @@ pub fn solve_fos_generic_force_circular(
             &cos_as[..n],
             &sin_as[..n],
         );
-        let (normals, undrained) = (&mut normals[..n], &mut undrained[..n]);
+        let (normals, undrained, drained_negative) = (
+            &mut normals[..n],
+            &mut undrained[..n],
+            &mut drained_negative[..n],
+        );
         iterate_fos(initial_fos, max_iters, tolerance, |fos| {
             let k_p = if fos > 0.0 { 1.0 / fos } else { 1.0 };
             let mut pushing = 0.0;
@@ -642,8 +824,10 @@ pub fn solve_fos_generic_force_circular(
                 // Combined method: where the undrained strength governs, N and
                 // the interslice forces must follow from that shear as well.
                 let mut governs = false;
+                let mut negative = false;
                 if material_codes[i] == 1 && !(res >= 0.0 && res <= cu_bl[i] * cos_a) {
                     governs = true;
+                    negative = res < 0.0;
                     [nn, e_right, x_right] = solve_slice_normal(
                         w,
                         x_left,
@@ -658,6 +842,7 @@ pub fn solve_fos_generic_force_circular(
                     res = cu_bl[i] * cos_a;
                 }
                 undrained[i] = governs;
+                drained_negative[i] = negative;
                 resisting += res;
                 pushing += nn * sin_a + h - ph;
                 normals[i] = nn;
@@ -677,6 +862,12 @@ pub fn solve_fos_generic_force_circular(
 
 /// Ordinary (Swedish) method of slices.
 pub fn analyse_ordinary(_slope: &Slope, slices: &[Slice]) -> Option<f64> {
+    analyse_ordinary_with(slices, &mut SliceArrays::new())
+}
+
+/// `analyse_ordinary` with a reused scratch.
+fn analyse_ordinary_with(slices: &[Slice], p: &mut SliceArrays) -> Option<f64> {
+    p.angles(slices);
     let mut pushing = 0.0;
     let mut resisting = 0.0;
     // External moments as forces along the base: divided by the mean shear
@@ -698,7 +889,8 @@ pub fn analyse_ordinary(_slope: &Slope, slices: &[Slice]) -> Option<f64> {
     // over the mean arm.
     let about_centre = slices.iter().any(|s| s.circular == Some(true));
 
-    for s in slices {
+    for (i, s) in slices.iter().enumerate() {
+        let (cos_a, sin_a, tan_phi) = (p.cos_as[i], p.sin_as[i], p.tan_phis[i]);
         // Reinforcement: active forces load the slice; passive ones (divided
         // by F in the solvers) are added to the resistance.
         let ra = s.reinforcement_active;
@@ -707,8 +899,7 @@ pub fn analyse_ordinary(_slope: &Slope, slices: &[Slice]) -> Option<f64> {
         let r_moment = ra.map_or(0.0, |r| r[2]);
         // A horizontal force (+x, sliding direction: reinforcement, water on
         // the ground or in a crack) lifts the slice off its base.
-        let h_normal =
-            (ra.map_or(0.0, |r| r[1]) + s.h_force.unwrap_or(0.0)) * js::math::sin(s.alpha);
+        let h_normal = (ra.map_or(0.0, |r| r[1]) + s.h_force.unwrap_or(0.0)) * sin_a;
         if let Some(rp) = rp {
             if mean_arm > 1e-9 {
                 resisting -= (rp[0] * s.dx + rp[2]) / mean_arm;
@@ -722,18 +913,12 @@ pub fn analyse_ordinary(_slope: &Slope, slices: &[Slice]) -> Option<f64> {
         };
         if s.is_combined == Some(true) {
             let fd = s.cohesion * s.base_length
-                + js::math::max(
-                    0.0,
-                    w * js::math::cos(s.alpha) - h_normal - s.u * s.base_length,
-                ) * js::math::tan(s.phi);
+                + js::math::max(0.0, w * cos_a - h_normal - s.u * s.base_length) * tan_phi;
             let fu = s.cohesion_undrained * s.base_length;
             resisting += js::math::min(fd, fu) * arm;
         } else {
             resisting += (s.cohesion * s.base_length
-                + js::math::max(
-                    0.0,
-                    w * js::math::cos(s.alpha) - h_normal - s.u * s.base_length,
-                ) * js::math::tan(s.phi))
+                + js::math::max(0.0, w * cos_a - h_normal - s.u * s.base_length) * tan_phi)
                 * arm;
         }
 
@@ -741,10 +926,9 @@ pub fn analyse_ordinary(_slope: &Slope, slices: &[Slice]) -> Option<f64> {
         // over the mean arm (the same moment as the other methods), on a
         // composite circle with the floor slices' normal forces' moments too.
         let drive = if about_centre && mean_arm > 1e-9 {
-            (w * s.dx + (w * js::math::cos(s.alpha) - h_normal) * s.normal_arm.unwrap_or(0.0))
-                / mean_arm
+            (w * s.dx + (w * cos_a - h_normal) * s.normal_arm.unwrap_or(0.0)) / mean_arm
         } else {
-            w * js::math::sin(s.alpha)
+            w * sin_a
         };
         pushing += drive
             + if mean_arm > 1e-9 {
@@ -778,13 +962,13 @@ pub fn analyse_bishop_with(
 ) -> MethodResult {
     let fs = match fs {
         Some(f) => Some(f),
-        None => analyse_ordinary(slope, slices),
+        None => analyse_ordinary_with(slices, p),
     };
     let Some(fs) = fs else {
         return (None, None, None, true);
     };
 
-    p.fill_for(slope, slices);
+    p.fill_for(slope, slices, false);
     let r = solve_fos_generic_moment(
         p,
         slices,
@@ -889,13 +1073,13 @@ pub fn analyse_janbu_with(
 ) -> MethodResult {
     let fs = match fs {
         Some(f) => Some(f),
-        None => analyse_ordinary(slope, slices),
+        None => analyse_ordinary_with(slices, p),
     };
     let Some(fs) = fs else {
         return (None, None, None, true);
     };
 
-    p.fill_for(slope, slices);
+    p.fill_for(slope, slices, false);
     let r = solve_fos_generic_force_circular(
         p,
         slices,
@@ -962,6 +1146,34 @@ fn effective_normal(p: &SliceArrays, i: usize) -> f64 {
     p.normals[i] - p.us[i] * p.base_lengths[i]
 }
 
+/// Number of combined-method slices of a solved surface that take the
+/// undrained strength because their drained strength is negative (tension at
+/// the base), in the equilibrium of `solved_effective_normals`. Not counted:
+/// a slice whose drained trial is negative only because m_α is (a base rising
+/// steeply at the toe at a low F) while its drained strength at the normal
+/// force of the solution is above the undrained one, which is then the lower
+/// of the two.
+pub fn combined_slices_in_tension(
+    slope: &Slope,
+    slices: &[Slice],
+    fos: f64,
+    lff_array: Option<&[[f64; 4]]>,
+) -> usize {
+    if !slices.iter().any(|s| s.is_combined == Some(true)) {
+        return 0;
+    }
+    let mut p = SliceArrays::new();
+    if !solve_effective_normals_in(slope, &mut slices.to_vec(), fos, lff_array, &mut p) {
+        return 0;
+    }
+    (0..p.len())
+        .filter(|&i| {
+            let drained = p.c_bl[i] + (p.normals[i] - p.u_bl[i]) * p.tan_phis[i];
+            p.drained_negative[i] && drained < p.cu_bl[i]
+        })
+        .count()
+}
+
 /// `solved_effective_normals` leaving the normal forces in `p` (read with
 /// `effective_normal`); false where it gives None.
 fn solve_effective_normals_in(
@@ -974,7 +1186,8 @@ fn solve_effective_normals_in(
     if slices.is_empty() || !fos.is_finite() {
         return false;
     }
-    p.fill_for(slope, slices);
+    let coupled = slope.method() == AnalysisMethod::MorgensternPrice;
+    p.fill_for(slope, slices, coupled);
     if slope.method() == AnalysisMethod::Janbu {
         let f = if slope.janbu_correction() {
             fos / janbu_correction_factor(slices)
@@ -1166,11 +1379,11 @@ pub fn analyse_morgenstern_price_with(
     slices: &mut [Slice],
     props: &mut SliceArrays,
 ) -> Result<MpOutcome> {
-    let Some(fs_ord) = analyse_ordinary(slope, slices) else {
+    let Some(fs_ord) = analyse_ordinary_with(slices, props) else {
         return Ok(mp(None, None, None, None, true));
     };
 
-    props.fill_for(slope, slices);
+    props.fill_for(slope, slices, true);
     let max_iters = slope.max_iterations();
     // The tolerance of the gap Fm − Ff, at most MP_GAP_CAP (see there).
     let tol = js::math::min(slope.tolerance(), MP_GAP_CAP);
@@ -1182,7 +1395,7 @@ pub fn analyse_morgenstern_price_with(
     let eval_tol = tol * 0.1;
 
     // Step 1: Initial Bishop solution (lambda = 0)
-    let r = solve_fos_generic_moment(props, slices, 0.0, fs_ord, max_iters, eval_tol);
+    let (r, mut rf) = solve_fos_both(props, slices, 0.0, fs_ord, fs_ord, max_iters, eval_tol);
     let Some(mut fs_m) = r.fos else {
         return Ok(mp(None, None, None, None, false));
     };
@@ -1191,7 +1404,6 @@ pub fn analyse_morgenstern_price_with(
     let mut resisting0: f64;
 
     // Step 1b: Initial force solution (lambda = 0)
-    let mut rf = solve_fos_generic_force_circular(props, slices, 0.0, fs_ord, max_iters, eval_tol);
     if rf.fos.is_none() {
         // Retry with different initial FS values
         for fact in [2.0, 0.5, 1.5, 0.75, 1.1, 0.9] {
@@ -1234,7 +1446,7 @@ pub fn analyse_morgenstern_price_with(
 
     // Step 2: Second point (lambda = 0.1)
     let lambda2 = 0.1;
-    let r = solve_fos_generic_moment(props, slices, lambda2, fs_m, max_iters, eval_tol);
+    let (r, rf) = solve_fos_both(props, slices, lambda2, fs_m, fs_f, max_iters, eval_tol);
     pushing0 = r.pushing;
     resisting0 = r.resisting;
     let Some(m2) = r.fos else {
@@ -1248,7 +1460,6 @@ pub fn analyse_morgenstern_price_with(
     };
     fs_m = m2;
 
-    let rf = solve_fos_generic_force_circular(props, slices, lambda2, fs_f, max_iters, eval_tol);
     pushing_f = rf.pushing;
     resisting_f = rf.resisting;
     let Some(f2) = rf.fos else {
@@ -1346,8 +1557,9 @@ pub fn analyse_morgenstern_price_with(
         }
 
         if !exhausted {
-            let tm =
-                solve_fos_generic_moment(props, slices, lambda_new, fs_extrap, max_iters, eval_tol);
+            let (tm, tf) = solve_fos_both(
+                props, slices, lambda_new, fs_extrap, fs_f, max_iters, eval_tol,
+            );
             let Some(trial_m) = tm.fos else {
                 return Ok(mp(
                     None,
@@ -1358,9 +1570,6 @@ pub fn analyse_morgenstern_price_with(
                 ));
             };
 
-            let tf = solve_fos_generic_force_circular(
-                props, slices, lambda_new, fs_f, max_iters, eval_tol,
-            );
             let Some(trial_f) = tf.fos else {
                 return Ok(mp(
                     Some(trial_m),
@@ -1601,6 +1810,7 @@ fn for_evaluation(p: &SearchPlane) -> SearchPlane {
         fos: None,
         slices: None,
         crack: None,
+        crack_from_soil: None,
         converged: Some(true),
         ..p.clone()
     }
@@ -1838,7 +2048,7 @@ fn update_hoek_brown(slope: &Slope, slices: &mut [Slice], solved: &SliceArrays) 
         );
         s.cohesion = (s.cohesion + d.cohesion) / 2.0;
         s.cohesion_undrained = s.cohesion;
-        s.phi = js::math::atan((js::math::tan(s.phi) + d.tan_phi) / 2.0);
+        s.phi = js::math::atan((solved.tan_phis[i] + d.tan_phi) / 2.0);
         s.friction_angle = (s.phi * 180.0) / PI;
     }
 }
@@ -1898,6 +2108,102 @@ pub fn evaluate_plane(
     mp_solver: MpSolver,
     scratch: &mut EvalScratch,
 ) -> Result<()> {
+    if slope.developed_crack() {
+        scratch.slices.keep_crack_steps(true);
+        let r = evaluate_developed_crack(slope, plane, mp_solver, scratch);
+        scratch.slices.keep_crack_steps(false);
+        r?;
+        // The largest entry and exit angles apply to the surface below the
+        // crack it ends up with, not to those tried on the way.
+        if plane.fos.is_some() {
+            if let Some(why) = steep_end(slope, plane, plane.slices.as_deref().unwrap_or(&[])) {
+                reject_steep(plane, why);
+            }
+        }
+        Ok(())
+    } else {
+        evaluate_plane_at(slope, plane, None, mp_solver, scratch)
+    }
+}
+
+/// Leaves a plane without a factor: steeper at an end than the options allow.
+fn reject_steep(plane: &mut SearchPlane, why: SurfaceRejection) {
+    plane.fos = None;
+    plane.converged = Some(true);
+    plane.rejection = Some(why);
+}
+
+/// A plane whose tension crack has the depth with developed strength, which
+/// depends on the factor of safety the surface gets with that crack.
+///
+/// USACE EM 1110-2-1902 (2003) gives the equation but no iteration: "in most
+/// practical problems, the factor of safety can be estimated with sufficient
+/// accuracy" (p. 2-9). Duncan, Wright and Brandon (2014), p. 236, say that
+/// cD and φD "can be adjusted and the calculations repeated with a revised
+/// crack depth". That repetition until F no longer changes is implemented
+/// here. The rest is an implementation choice of cSlope: F has settled when
+/// it differs from the one the crack was formed with by less than the
+/// solver's own tolerance, at most the solver's own number of iterations are
+/// made, and a surface that does not settle has no factor and is counted as
+/// not converged, as one whose F does not settle in the solver.
+///
+/// The first crack is the one with full strength (F = 1). When that does not
+/// settle (the surface may not reach that depth), it starts again from no
+/// crack (F infinite). A surface that has no factor without a crack either,
+/// that the crack makes smaller than the minimum size, or whose solver does
+/// not converge with a crack on the way, keeps that reason.
+fn evaluate_developed_crack(
+    slope: &Slope,
+    plane: &mut SearchPlane,
+    mp_solver: MpSolver,
+    scratch: &mut EvalScratch,
+) -> Result<()> {
+    let mut had_factor = false;
+    for start in [1.0, f64::INFINITY] {
+        let mut crack_fos = start;
+        let mut pass = 0.0;
+        loop {
+            // (what a pass writes only sometimes)
+            plane.crack = None;
+            plane.crack_from_soil = None;
+            plane.lff_array = None;
+            plane.closest_pair = None;
+            plane.equilibrium_gap = None;
+            evaluate_plane_at(slope, plane, Some(crack_fos), mp_solver, scratch)?;
+            let Some(fos) = plane.fos else {
+                break;
+            };
+            if (fos - crack_fos).abs() < slope.tolerance() {
+                return Ok(());
+            }
+            had_factor = true;
+            pass += 1.0;
+            if pass >= slope.max_iterations() {
+                break;
+            }
+            crack_fos = fos;
+        }
+    }
+    if had_factor
+        && plane.below_min_size != Some(true)
+        && plane.rejection != Some(SurfaceRejection::NotConverged)
+    {
+        plane.fos = None;
+        plane.converged = Some(false);
+        plane.rejection = Some(SurfaceRejection::CrackDepthNotSettled);
+    }
+    Ok(())
+}
+
+/// One plane, with the factor of safety that an automatic crack depth with
+/// developed strength is formed with (None: no such crack).
+fn evaluate_plane_at(
+    slope: &Slope,
+    plane: &mut SearchPlane,
+    crack_fos: Option<f64>,
+    mp_solver: MpSolver,
+    scratch: &mut EvalScratch,
+) -> Result<()> {
     plane.below_min_size = None;
     plane.composite = None;
     plane.rejection = None;
@@ -1911,7 +2217,7 @@ pub fn evaluate_plane(
         plane.rejection = Some(SurfaceRejection::OutsideModel);
         return Ok(());
     }
-    let mut slices = match get_slices(
+    let mut slices = match get_slices_at(
         slope,
         plane.lc[0],
         plane.rc[0],
@@ -1919,6 +2225,7 @@ pub fn evaluate_plane(
         plane.cy,
         plane.radius,
         plane.points.as_deref(),
+        crack_fos,
         &mut scratch.slices,
     ) {
         Ok(s) => s,
@@ -1941,6 +2248,7 @@ pub fn evaluate_plane(
     }
     if slices[0].x_left > plane.lc[0] + 1e-9 {
         plane.crack = Some([slices[0].x_left, slices[0].y0_bottom]);
+        plane.crack_from_soil = scratch.slices.crack_from_soil.then_some(true);
     }
     // A composite circle: the surface as analysed, along the floor where the
     // circle went below it.
@@ -1955,6 +2263,16 @@ pub fn evaluate_plane(
             pts.push([s.x_right, s.y1_bottom]);
         }
         plane.composite = Some(pts);
+    }
+
+    // Steeper at an end than the options allow (with a crack depth that
+    // depends on F: checked when it has settled, in evaluate_plane).
+    if crack_fos.is_none() {
+        if let Some(why) = steep_end(slope, plane, &slices) {
+            reject_steep(plane, why);
+            plane.slices = Some(slices);
+            return Ok(());
+        }
     }
 
     // Minimum depth: shallower surfaces are not analysed. Surfaces that
@@ -2026,7 +2344,7 @@ pub fn evaluate_plane(
     // a symmetric circle under level ground, or one that would slide the
     // other way) cannot fail here.  The iterative solvers oscillate on
     // such surfaces, which used to report them as "weak equilibrium".
-    if !has_driving_moment(&slices) {
+    if !has_driving_moment(&slices, &mut scratch.arrays) {
         plane.fos = None;
         plane.slices = Some(slices);
         plane.converged = Some(true);
@@ -2044,7 +2362,7 @@ pub fn evaluate_plane(
     // Rapid drawdown: the undrained strength from the consolidation
     // stresses before drawdown (model/drawdown.rs).
     if slope.drawdown_before().is_some()
-        && !apply_rapid_drawdown(slope, &mut slices, plane, scratch)?
+        && !apply_rapid_drawdown(slope, &mut slices, plane, crack_fos, scratch)?
     {
         plane.fos = None;
         plane.slices = Some(slices);
@@ -2151,7 +2469,9 @@ pub fn evaluate_plane(
     // lower the FOS. Such surfaces are rejected, as is common practice.
     if let Some(f) = fos {
         let at = solved_fos.unwrap_or(f);
-        if slices.iter().any(|s| m_alpha(s, at) <= 0.0) {
+        let p = &mut scratch.arrays;
+        p.angles(&slices);
+        if (0..slices.len()).any(|i| m_alpha(&slices[i], p, i, at) <= 0.0) {
             fos = None;
         }
     }
@@ -2174,18 +2494,21 @@ pub fn slice_vertical_load(s: &Slice) -> f64 {
 /// non-circular surface the base normal force has a moment too; it is
 /// estimated here with N ≈ W·cos α (the solvers use the solved N).
 pub fn slice_driving_moment(s: &Slice) -> f64 {
+    driving_moment(s, js::math::cos(s.alpha))
+}
+
+fn driving_moment(s: &Slice, cos_a: f64) -> f64 {
     let w = slice_vertical_load(s);
-    w * s.dx
-        + s.extra_moment.unwrap_or(0.0)
-        + w * js::math::cos(s.alpha) * s.normal_arm.unwrap_or(0.0)
+    w * s.dx + s.extra_moment.unwrap_or(0.0) + w * cos_a * s.normal_arm.unwrap_or(0.0)
 }
 
 /// True when the slices' net driving moment is clearly positive.
-fn has_driving_moment(slices: &[Slice]) -> bool {
+fn has_driving_moment(slices: &[Slice], p: &mut SliceArrays) -> bool {
+    p.angles(slices);
     let mut net = 0.0;
     let mut gross = 0.0;
-    for s in slices {
-        let m = slice_driving_moment(s);
+    for (s, &cos_a) in slices.iter().zip(&p.cos_as) {
+        let m = driving_moment(s, cos_a);
         net += m;
         gross += m.abs();
     }
@@ -2195,13 +2518,13 @@ fn has_driving_moment(slices: &[Slice]) -> bool {
     gross > 0.0 && net > 1e-3 * gross
 }
 
-fn m_alpha(s: &Slice, fos: f64) -> f64 {
+fn m_alpha(s: &Slice, p: &SliceArrays, i: usize, fos: f64) -> f64 {
     // A combined-method slice in equilibrium with its undrained strength has
     // tan φ = 0 in the equation that was solved.
     let tan_phi = if s.undrained_governs == Some(true) {
         0.0
     } else {
-        js::math::tan(s.phi)
+        p.tan_phis[i]
     };
-    js::math::cos(s.alpha) + (js::math::sin(s.alpha) * tan_phi) / fos
+    p.cos_as[i] + (p.sin_as[i] * tan_phi) / fos
 }

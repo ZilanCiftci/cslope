@@ -73,7 +73,17 @@ describe("analysis worker: 3D effects (SGI)", () => {
     expect(g.f2dCritical).toBeCloseTo(on.result.minFOS, 6);
     // the slope faces left: the circle's centre over the slope as drawn, right of its middle
     expect(g.critical.cx).toBeGreaterThan(10);
-    expect(g.equation).toBe("2-3");
+    expect(g.equation).toBe("2-1");
+    // a model saved before the limit of F3D gets it: 1.25 × F2D, with the value before it alongside
+    expect(g.capped).toBe(true);
+    expect(g.factorOfSafety).toBe(1.25 * g.f2dCritical);
+    const free = run(CUT_RTL, {
+      method: "Morgenstern-Price",
+      iterations: 300,
+      sgi3d: { enabled: true, length: 10, overstrongF2D: null, excludeMaterials: [], capF3D: false },
+    });
+    if (free.type !== "analysis-complete") throw new Error("analysis failed");
+    expect(free.result.sgi3d).toMatchObject({ capped: false, factorOfSafety: g.f3dUncapped, f3dUncapped: g.f3dUncapped, critical: g.critical });
     // a bad length reports an error and keeps the 2D result
     const bad = run(CUT_RTL, { method: "Morgenstern-Price", iterations: 300, sgi3d: { enabled: true, length: 0, overstrongF2D: null, excludeMaterials: [] } });
     if (bad.type !== "analysis-complete") throw new Error("analysis failed");

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { useAppStore } from "./app-store";
-import { performUndo } from "./selectors";
+import { performRedo, performUndo } from "./selectors";
 
 describe("undo history across models", () => {
   beforeEach(() => {
@@ -37,5 +37,35 @@ describe("undo history across models", () => {
     store.setCoordinate(1, [x + 3, y]);
     performUndo();
     expect(useAppStore.getState().coordinates).toEqual(before);
+  });
+
+  it("takes an edit as a step, and not the cursor, a pan of the sheet or an edit that changes nothing", () => {
+    const steps = () => useAppStore.temporal.getState().pastStates.length;
+    const store = useAppStore.getState();
+    const before = store.coordinates;
+    const [x, y] = before[1];
+
+    store.setCursorWorld([1, 2]);
+    store.setCursorWorld([3, 4]);
+    expect(steps()).toBe(0);
+    const { paperFrame } = useAppStore.getState().resultViewSettings;
+    store.setResultViewSettings({ paperFrame: { ...paperFrame, offsetX: 25 } });
+    expect(steps()).toBe(0);
+    // Other objects with the same contents are still told by their contents.
+    useAppStore.setState({ coordinates: structuredClone(before) });
+    expect(steps()).toBe(0);
+
+    store.setCoordinate(1, [x + 3, y]);
+    expect(steps()).toBe(1);
+    const edited = useAppStore.getState().coordinates;
+    store.setCursorWorld([5, 6]);
+    expect(steps()).toBe(1);
+
+    performUndo();
+    expect(useAppStore.getState().coordinates).toEqual(before);
+    // Moving the cursor after Undo does not take Redo away.
+    store.setCursorWorld([7, 8]);
+    performRedo();
+    expect(useAppStore.getState().coordinates).toEqual(edited);
   });
 });

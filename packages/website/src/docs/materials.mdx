@@ -59,6 +59,8 @@ $$
 
 with $c'$ at the same depth $z$ as $S_u$. Ticking the box fills in c′ = 0.1·Su and φ′ = 30° as a starting point. With partial factors, $S_u$ takes γcu and $c'$ and $\tan\varphi'$ their own factors. The anisotropy applies to $S_u$ only. In the SGI 3D analysis of a temporary slope the end faces take $S_u$.
 
+The lesser of the two for every part of the slip surface is what the Swedish guidance asks for (SGI Vägledning 8, p. 49; TK Geo 11, section 2.2.2). In limit equilibrium there is one exception: where the drained strength comes out **negative**, the slice takes $S_u$ instead. This happens where the pore pressure is higher than the normal stress on the base, or where a steep base near the crest is in tension. A negative strength has no physical meaning, and the guidance does not say what to use there. The slice then has more strength than the drained one, so the result carries a note with the number of such slices on the critical surface: *… slices take the undrained strength of a combined material because the drained strength is negative*. Check the pore pressure at these slices, and consider a [tension crack](/docs/analysis#tension-crack) if they are near the crest. The same holds for a Mohr-Coulomb material with a combined strength.
+
 ### S = f(datum)
 
 $$
@@ -152,7 +154,11 @@ Under *Additional pore pressure (added to the water line)* a material can have a
 
 ### Drawdown envelope (rapid drawdown)
 
-A Mohr-Coulomb material can have a **drawdown strength (R envelope, cR, φR)**: the total-stress envelope of isotropically consolidated undrained tests. In a [rapid drawdown analysis](/docs/water#rapid-drawdown) such a soil does not drain; without the envelope it is free-draining.
+A Mohr-Coulomb material can have a **drawdown strength (R envelope, cR, φR)**: the total-stress envelope of isotropically consolidated undrained tests. In a [rapid drawdown analysis](/docs/water#rapid-drawdown) such a soil does not drain: it takes the lower of the undrained strength from this envelope and its drained strength after the drawdown.
+
+Without the envelope the material is taken as free-draining: it keeps its drained strength c′, φ′ with the water after drawdown. That is right for soils with a permeability of about 10⁻⁴ cm/s (10⁻⁶ m/s) or more, or with a time factor $T = c_v t/D^2$ of 3 or more (Duncan, Wright & Brandon 2014, p. 169; US Army Corps of Engineers EM 1110-2-1902, 2003, p. 2-11, for the permeability). When the critical surface of a rapid drawdown analysis runs through a material with cohesion and no envelope, the result carries a note that says so ([Which materials drain](/docs/water#which-materials-drain)).
+
+Enter cR and φR of the envelope drawn **tangent to the Mohr circles** (circles with σ₃ at consolidation and the diameter σ₁ − σ₃ at failure). cSlope converts it with Eqs. 9.6–9.7 of Duncan, Wright & Brandon (2014). An envelope drawn through the points for the stresses on the failure plane has other values of cR and φR, for which the book gives Eqs. 9.8–9.9; cSlope does not have that form, so redraw such an envelope as a tangent first.
 
 ### High strength and bedrock
 

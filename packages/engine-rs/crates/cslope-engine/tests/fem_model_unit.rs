@@ -1005,6 +1005,52 @@ fn pile_row() -> Value {
     json!({ "x1": 22, "y1": 15.0 - (7.0 * 10.0) / 15.0, "x2": 22, "y2": 0.5, "diameter": 0.6, "spacing": 2, "application": "passive" })
 }
 
+/// σ′v at a pile spring is the weight of the layers above the node (the
+/// effective overburden pressure, Poulos 1995 eq. 11), not the unit weight
+/// at the node times the whole depth.
+#[test]
+fn pile_springs_take_the_overburden_of_the_layers_above_the_node() {
+    let layered = |fill: f64, found: f64| {
+        let mut def = pile_def(json!([
+            { "x1": 5, "y1": 14, "x2": 5, "y2": 1, "diameter": 0.6, "spacing": 2, "application": "passive" }
+        ]));
+        def["materials"] = json!([
+            { "name": "found", "model": { "kind": "mohr-coulomb", "unitWeight": found, "cohesion": 8, "frictionAngle": 25 } },
+            { "name": "fill", "model": { "kind": "mohr-coulomb", "unitWeight": fill, "cohesion": 8, "frictionAngle": 25 } },
+        ]);
+        def["materialBoundaries"] =
+            json!([{ "coordinates": [[0, 8], [50, 8]], "materialName": "found" }]);
+        def["regionAssignments"] = json!([{ "point": [40, 3], "materialName": "found" }, { "point": [5, 12], "materialName": "fill" }]);
+        build_fe_model(&slope_of(def), &size(1.5)).unwrap()
+    };
+    // the same mesh and springs; only the unit weights differ
+    let (uniform, model) = (layered(19.0, 19.0), layered(12.0, 22.0));
+    assert_eq!(uniform.bars.count, model.bars.count);
+    let mut below = 0;
+    for b in 0..model.bars.count {
+        if model.bars.cap_kind[2 * b] != 1 {
+            continue;
+        }
+        let y = model.y[model.bars.nodes[3 * b]];
+        if (y - 8.0).abs() < 0.3 {
+            continue; // at the boundary: the sampling of the column
+        }
+        let expected = if y > 8.0 {
+            12.0 * (15.0 - y)
+        } else {
+            below += 1;
+            12.0 * 7.0 + 22.0 * (8.0 - y)
+        };
+        let ratio = model.bars.cap_sv[2 * b] / uniform.bars.cap_sv[2 * b];
+        let want = expected / (19.0 * (15.0 - y));
+        assert!(
+            (ratio / want - 1.0).abs() < 0.02,
+            "y {y}: {ratio} vs {want}"
+        );
+    }
+    assert!(below >= 2);
+}
+
 /// The buildFeModel part of "warn where the forces exceed the pile's
 /// capacity, and leave out a pile without a diameter" (its analyzeFem part
 /// waits for the analysis port).

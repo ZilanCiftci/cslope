@@ -82,7 +82,7 @@ describe("resolveAnnotationText single pass (round 5)", () => {
 });
 
 describe("resolveAnnotationText #FOS3D", () => {
-  const sgi3d = { factorOfSafety: 1.61234, equation: "2-3" };
+  const sgi3d = { factorOfSafety: 1.61234, equation: "2-1" };
 
   it("shows the smallest 3D factor of safety when the result has one", () => {
     const out = resolveAnnotationText({

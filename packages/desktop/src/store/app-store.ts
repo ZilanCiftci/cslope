@@ -109,7 +109,11 @@ export const useAppStore = create<AppState>()(
       handleSet: coalescingHandleSet<UndoableState>(() => undoHistory()) as never,
       // Panning and zooming the result paper is no edit: a pan would
       // otherwise push one step per pointer move and evict real edits.
+      // The slices replace what they change, so an update that touched none
+      // of these fields (the cursor's position, the progress of a run) has
+      // the same objects and needs no comparison of their contents.
       equality: (pastState, currentState) =>
+        (Object.keys(currentState) as (keyof UndoableState)[]).every((k) => pastState[k] === currentState[k]) ||
         JSON.stringify({ ...pastState, resultViewSettings: withoutPaperViewport(pastState.resultViewSettings) }) ===
         JSON.stringify({ ...currentState, resultViewSettings: withoutPaperViewport(currentState.resultViewSettings) }),
     },
