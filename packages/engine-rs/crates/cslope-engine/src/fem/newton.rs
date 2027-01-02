@@ -154,9 +154,24 @@ impl Planes {
     }
 }
 
-/// Closest-point return in sorted principal space (s0 ≥ s1 ≥ s2): the
-/// returned stresses in `ret` and the active planes in `act` / `active_count`.
-/// Returns false if elastic.
+/// Distance from a plane within which a stress s0 ≥ s1 ≥ s2 counts as on it.
+fn yield_tolerance(s0: f64, s2: f64, c: f64, cu: f64) -> f64 {
+    1e-10 * (s0.abs() + s2.abs() + c + (if cu.is_finite() { cu } else { 0.0 }) + 1.0)
+}
+
+/// Whether the stress s0 ≥ s1 ≥ s2 is elastic: within the Mohr–Coulomb
+/// plane, the Rankine plane and the Tresca plane of `principal_return`, the
+/// planes that can yield. None of them depends on s1.
+fn is_elastic(s0: f64, s2: f64, c: f64, sin_phi: f64, cos_phi: f64, cutoff: bool, cu: f64) -> bool {
+    let tol_f = yield_tolerance(s0, s2, c, cu);
+    (1.0 + sin_phi) / 2.0 * s0 - (1.0 - sin_phi) / 2.0 * s2 - c * cos_phi <= tol_f
+        && (!cutoff || s0 <= tol_f)
+        && (!cu.is_finite() || 0.5 * s0 - 0.5 * s2 - cu <= tol_f)
+}
+
+/// Closest-point return in sorted principal space (s0 ≥ s1 ≥ s2) of a stress
+/// that is not elastic (`is_elastic`): the returned stresses in `ret` and the
+/// active planes in `act` / `active_count`.
 fn principal_return(
     pl: &mut Planes,
     s0: f64,
@@ -170,7 +185,7 @@ fn principal_return(
     cutoff: bool,
     cu: f64,
     sin_psi: f64,
-) -> Result<bool> {
+) -> Result<()> {
     // planes aᵀσ ≤ b: 0 Mohr–Coulomb, 1 Rankine, 2 σ₂ ≤ σ₁, 3 σ₃ ≤ σ₂,
     // 4 Tresca (σ₁ − σ₃)/2 ≤ cu, the undrained cap of a combined material.
     // The plastic flow is along g (PG): the plane's normal, except for the
@@ -200,13 +215,7 @@ fn principal_return(
     pl.pg[0] = (1.0 + sin_psi) / 2.0;
     pl.pg[2] = -(1.0 - sin_psi) / 2.0;
     let use_mask: u32 = 1 | (if cutoff { 2 } else { 0 }) | 4 | 8 | (if tresca { 16 } else { 0 });
-    let tol_f = 1e-10 * (s0.abs() + s2.abs() + c + (if tresca { cu } else { 0.0 }) + 1.0);
-    if pl.plane(0, s0, s1, s2) <= tol_f
-        && (!cutoff || pl.plane(1, s0, s1, s2) <= tol_f)
-        && (!tresca || pl.plane(4, s0, s1, s2) <= tol_f)
-    {
-        return Ok(false);
-    }
+    let tol_f = yield_tolerance(s0, s2, c, cu);
     let mut da = [0.0f64; 9];
     let mut ms = [0.0f64; 9];
     let mut rhs = [0.0f64; 3];
@@ -269,7 +278,7 @@ fn principal_return(
         if ok {
             pl.ret = [o0, o1, o2];
             pl.active_count = n as i32;
-            return Ok(true);
+            return Ok(());
         }
     }
     // Beyond the apex with ψ < φ the deviatoric flow cannot reach the yield
@@ -285,7 +294,7 @@ fn principal_return(
         };
         pl.ret = [v, v, v];
         pl.active_count = APEX;
-        return Ok(true);
+        return Ok(());
     }
     Err(EngineError::new("stress return failed"))
 }
@@ -334,8 +343,6 @@ pub fn return_map_into(
     let rad = (hd * hd + txy * txy).sqrt();
     let s_a = pm + rad;
     let s_b = pm - rad;
-    let c2 = if rad > 0.0 { hd / rad } else { 1.0 };
-    let s2 = if rad > 0.0 { txy / rad } else { 0.0 };
     // order of (A, B, z), largest first: idx0..2 (0 = A, 1 = B, 2 = z), stable
     // for ties as the sort it replaces; pos* is each one's place in that order
     let (idx0, idx1, idx2) = if sz > s_a {
@@ -354,18 +361,8 @@ pub fn return_map_into(
         sz
     };
     let v2 = if idx2 == 1 { s_b } else { sz };
-    let mut pl = Planes {
-        pa: [0.0; 15],
-        pb: [0.0; 5],
-        pg: [0.0; 15],
-        act: [0; 3],
-        active_count: 0,
-        ret: [0.0; 3],
-    };
-    let plastic = principal_return(
-        &mut pl, v0, v1, v2, lam, mu, c, sin_phi, cos_phi, cutoff, cu, sin_psi,
-    )?;
-    if !plastic {
+    // Most points are elastic: they need neither the directions nor the planes.
+    if is_elastic(v0, v2, c, sin_phi, cos_phi, cutoff, cu) {
         s_out[0] = sx;
         s_out[1] = sy;
         s_out[2] = txy;
@@ -375,6 +372,19 @@ pub fn return_map_into(
         }
         return Ok(false);
     }
+    let c2 = if rad > 0.0 { hd / rad } else { 1.0 };
+    let s2 = if rad > 0.0 { txy / rad } else { 0.0 };
+    let mut pl = Planes {
+        pa: [0.0; 15],
+        pb: [0.0; 5],
+        pg: [0.0; 15],
+        act: [0; 3],
+        active_count: 0,
+        ret: [0.0; 3],
+    };
+    principal_return(
+        &mut pl, v0, v1, v2, lam, mu, c, sin_phi, cos_phi, cutoff, cu, sin_psi,
+    )?;
     let pos_a = if idx0 == 0 {
         0
     } else if idx1 == 0 {
@@ -1039,6 +1049,8 @@ pub fn newton_at_f(
     )?;
     let mut history: Vec<f64> = Vec::new();
     let mut converged_at: Option<usize> = None;
+    // Whether the last iteration took the full step.
+    let mut full_step = true;
     let at_rest = |rn: f64| rn <= REST_FACTOR * tol * fnorm;
     for it in 1..=limit {
         if rn <= tol * fnorm {
@@ -1083,15 +1095,20 @@ pub fn newton_at_f(
         let mut accepted = false;
         let mut best_alpha = 0.0;
         let mut best_rn = rn0;
-        // The tangent is assembled at the full step only, which is usually the
-        // one taken; after a shorter step it is assembled below, for the step
-        // taken.
-        let mut with_tangent = true;
+        // The tangent is assembled with the residual at the full step when the
+        // last iteration took the full step: usually this one does too. Else,
+        // and after a shorter step, it is assembled below, for the step taken.
+        // When it is assembled moves no result, only the time.
+        let mut with_tangent = false;
         for step in 0..LS_STEPS {
             for i in 0..neq {
                 trial_u[i] = u[i] + alpha * du[i];
             }
-            with_tangent = step == 0;
+            with_tangent = step == 0 && full_step;
+            #[cfg(test)]
+            if step == 0 && tests::ALWAYS_WITH_TANGENT.get() {
+                with_tangent = true;
+            }
             let rt = residual(
                 &trial_u,
                 with_tangent,
@@ -1138,6 +1155,9 @@ pub fn newton_at_f(
                 iterations: it,
             });
         }
+        full_step = accepted && alpha == 1.0;
+        #[cfg(test)]
+        tests::STEPS.with_borrow_mut(|s| s.push((best_alpha.to_bits(), best_rn.to_bits())));
         if !with_tangent || !accepted || alpha != best_alpha {
             // The step with the lowest residual is taken; its stresses and
             // tangent are evaluated again (the trial points overwrote them).
@@ -1176,4 +1196,177 @@ pub fn newton_at_f(
         converged: true,
         iterations,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fem::model::{build_fe_model, FeMaterialParameters, FeModelOptions};
+    use crate::fem::srm::{strength_reduction, SrmOptions, SrmResult, TrialSolver};
+    use crate::model::build_slope::build_slope;
+    use crate::model::canonical::to_canonical_slope_definition;
+    use crate::types::{FlowRule, SlopeDefinition};
+    use serde_json::json;
+    use std::cell::{Cell, RefCell};
+    use std::collections::BTreeMap;
+
+    thread_local! {
+        /// Assemble the tangent at every full step, whatever the last
+        /// iteration did (`newton_at_f`).
+        pub static ALWAYS_WITH_TANGENT: Cell<bool> = const { Cell::new(false) };
+        /// The step taken by each iteration and its residual, as bits.
+        pub static STEPS: RefCell<Vec<(u64, u64)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Numbers in [0, 1) (linear congruential).
+    fn random(seed: &mut u64) -> f64 {
+        *seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (*seed >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    fn bits(v: &[f64]) -> Vec<u64> {
+        v.iter().map(|v| v.to_bits()).collect()
+    }
+
+    fn strength_reduction_of_a_slope(rule: FlowRule, cutoff: bool, always: bool) -> SrmResult {
+        let def: SlopeDefinition = serde_json::from_value(json!({
+            "coordinates": [[0, 0], [0, 10], [10, 10], [20, 5], [40, 5], [40, 0]],
+            "materials": [{ "name": "Soil", "model": { "kind": "mohr-coulomb", "unitWeight": 20, "cohesion": 8, "frictionAngle": 25 } }],
+        }))
+        .unwrap();
+        let slope = build_slope(&to_canonical_slope_definition(&def, None).unwrap()).unwrap();
+        let soil = FeMaterialParameters {
+            dilation_angle: Some(0.0),
+            ..Default::default()
+        };
+        let options = FeModelOptions {
+            element_size: Some(2.0),
+            material_parameters: Some(BTreeMap::from([("Soil".to_string(), soil)])),
+            ..Default::default()
+        };
+        let mut m = build_fe_model(&slope, &options).unwrap();
+        ALWAYS_WITH_TANGENT.set(always);
+        STEPS.take();
+        let r = strength_reduction(
+            &mut m,
+            &SrmOptions {
+                flow_rule: Some(rule),
+                solver: Some(TrialSolver::Newton),
+                tension_cutoff: Some(cutoff),
+                ..Default::default()
+            },
+        );
+        ALWAYS_WITH_TANGENT.set(false);
+        r.unwrap()
+    }
+
+    #[test]
+    fn when_the_tangent_is_assembled_moves_no_step_and_no_result() {
+        for (rule, cutoff) in [
+            (FlowRule::DavisB, false),
+            (FlowRule::DavisB, true),
+            (FlowRule::NonAssociated, false),
+        ] {
+            let after_full_steps = strength_reduction_of_a_slope(rule, cutoff, false);
+            let steps = STEPS.take();
+            let always = strength_reduction_of_a_slope(rule, cutoff, true);
+            assert!(steps == STEPS.take(), "{rule:?}: the steps");
+            // (every trial, its iterations and the whole state with them)
+            assert_eq!(
+                format!("{after_full_steps:?}"),
+                format!("{always:?}"),
+                "{rule:?}"
+            );
+            // both choices were made: full steps, and shorter ones between them
+            let full = |s: &&(u64, u64)| f64::from_bits(s.0) == 1.0;
+            let n = steps.iter().filter(full).count();
+            assert!(n > 0 && n < steps.len(), "{rule:?}: {n} of {}", steps.len());
+        }
+    }
+
+    #[test]
+    fn a_point_is_elastic_when_it_is_within_every_plane() {
+        // The stress return tests for an elastic point before it sets up the
+        // planes: against the planes written out with all three stresses, as
+        // `principal_return` has them.
+        let mut seed = 1;
+        let (young, nu) = (1e5, 0.3);
+        let mut count = [0usize; 3];
+        for k in 0..60_000 {
+            let mut u = |a: f64, b: f64| a + (b - a) * random(&mut seed);
+            let phi = if k % 5 == 0 { 0.0 } else { u(0.0, 0.8) };
+            let (sp, cp) = (js::math::sin(phi), js::math::cos(phi));
+            let sin_psi = if k % 2 == 0 { sp } else { sp * u(0.0, 1.0) };
+            let c = if k % 3 == 0 { 0.0 } else { u(0.0, 50.0) };
+            let cu = if k % 7 == 0 {
+                u(1.0, 50.0)
+            } else {
+                f64::INFINITY
+            };
+            let cutoff = k % 4 == 0;
+            let mut t = [
+                u(-200.0, 50.0),
+                u(-200.0, 50.0),
+                u(-60.0, 60.0),
+                u(-200.0, 50.0),
+            ];
+            // a third on the yield surface (a stress returned to it), a tenth
+            // beyond the apex
+            if k % 3 == 1 {
+                let from = t;
+                return_map_into(
+                    from[0], from[1], from[2], from[3], young, nu, c, sp, cp, cutoff, cu, &mut t,
+                    None, sin_psi,
+                )
+                .unwrap();
+            } else if k % 10 == 0 {
+                let p = u(50.0, 400.0);
+                t = [p, p + u(-1.0, 1.0), u(-1.0, 1.0), p + u(-1.0, 1.0)];
+            }
+            let [sx, sy, txy, sz] = t;
+            let (mut out, mut d) = ([0.0; 4], [0.0; 16]);
+            let plastic = return_map_into(
+                sx,
+                sy,
+                txy,
+                sz,
+                young,
+                nu,
+                c,
+                sp,
+                cp,
+                cutoff,
+                cu,
+                &mut out,
+                Some(&mut d),
+                sin_psi,
+            )
+            .unwrap();
+            let pm = (sx + sy) / 2.0;
+            let hd = (sx - sy) / 2.0;
+            let rad = (hd * hd + txy * txy).sqrt();
+            let mut s = [pm + rad, pm - rad, sz];
+            s.sort_by(|a, b| b.total_cmp(a));
+            let plane = |a: [f64; 3], b: f64| a[0] * s[0] + a[1] * s[1] + a[2] * s[2] - b;
+            let tresca = cu.is_finite();
+            let tol = 1e-10 * (s[0].abs() + s[2].abs() + c + (if tresca { cu } else { 0.0 }) + 1.0);
+            let elastic = plane([(1.0 + sp) / 2.0, 0.0, -(1.0 - sp) / 2.0], c * cp) <= tol
+                && (!cutoff || plane([1.0, 0.0, 0.0], 0.0) <= tol)
+                && (!tresca || plane([0.5, 0.0, -0.5], cu) <= tol);
+            assert_eq!(plastic, !elastic, "{k}: {t:?}");
+            if elastic {
+                let mut de = [0.0; 16];
+                let lam = (young * nu) / ((1.0 + nu) * (1.0 - 2.0 * nu));
+                elastic_tangent(lam, young / (2.0 * (1.0 + nu)), &mut de);
+                assert_eq!(bits(&out), bits(&t), "{k}");
+                assert_eq!(bits(&d), bits(&de), "{k}");
+            }
+            let on_it = plane([(1.0 + sp) / 2.0, 0.0, -(1.0 - sp) / 2.0], c * cp).abs() <= tol;
+            count[if plastic { 2 } else { usize::from(on_it) }] += 1;
+        }
+        // elastic within the surface, elastic on it, plastic
+        assert!(count.iter().all(|&n| n > 5_000), "{count:?}");
+    }
 }

@@ -285,6 +285,7 @@ export function ResultsPlotDialogApp() {
         selectedSurface.cy,
         canonical.radius,
         canonical.points,
+        selectedSurface.fos,
       );
 
       // Slices are computed in canonical (left-to-right) space; plot x in

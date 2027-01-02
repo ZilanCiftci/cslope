@@ -125,14 +125,18 @@ A reader validates every member by name as the app does for a JSON project (`par
 | `materials`, `materialBoundaries`, `regionMaterials` | the materials (each with a `model` of the engine's `MaterialModel`), the boundaries between layers, the material of each region |
 | `piezometricLine`, `waternet` | water: the piezometric lines (with `freeWater`, `mainLineId`, `rapidDrawdown`), head and reference lines |
 | `udls`, `lineLoads` | distributed and line loads |
-| `reinforcements`, `piles` | reinforcement and piles |
+| `reinforcements`, `piles` | reinforcement and piles. A reinforcement row with `pullout` `"interface"` has `scaleFactor` (α on the interface friction, above 0 and at most 1) and `minEmbedment` (m, ≥ 0); a file without them (written before 2026-12-28) is read with 0.8 and 1, and its saved result is then out of date |
 | `customSearchPlanes`, `customPlanesOnly`, `blockSearchObjects`, `analysisLimits` | the search: custom surfaces, block search objects, entry and exit ranges |
-| `options` | the engine's `AnalysisOptions` (method, slices, tolerances, partial factors, seismic loads, the unit weight of water, finite element settings, 3D effects) |
+| `options` | the engine's `AnalysisOptions` (method, slices, tolerances, partial factors, seismic loads, the unit weight of water, finite element settings, 3D effects). `sgi3d.capF3D` limits F3D to 1.25 × F2D; without the member it is limited |
 | `earlierStage`, `importNotes` | an earlier construction stage; what an import from another program's file noted |
 | `editViewOffset`, `editViewScale`, `resultViewOffset`, `resultViewScale`, `viewOffset`, `viewScale`, `mode` | the views |
 | `resultViewSettings` | the result sheet: annotations, paper frame, extents, what is drawn |
 
 `options.waterUnitWeight` (optional, since 2026-11-11) is the model's unit weight of water γw in kN/m³; a reader keeps it when it is a number greater than 0 and drops any other value without an error. Absent (every file saved before it, and a model left at the default) is 9.807 kN/m³, so older files open and run unchanged. The app does not write it when the model uses the default.
+
+`options.tensionCrackStrength` (optional, since 2026-12-28) is the strength in the automatic depth of the tension crack (`options.tensionCrackAuto`): `"developed"` takes c/F and tan φ/F with the factor of safety of each surface. It is written only as `"developed"`; a reader keeps that value and drops any other without an error. Absent (every file saved before it, and a model left at the default) is full strength, so older files open and run unchanged. Without `tensionCrackAuto` it has no effect. In a saved result, `criticalSurface.crack.strength` (`"full"` or `"developed"`, optional) is the strength the depth of that crack was computed with; it is absent in older results, for an entered depth and for a crack at a base angle. Both are compatible additions like the ones below, with one difference: an older app that ignores the option runs the model with full strength.
+
+`options.maxEntryAngle` and `options.maxExitAngle` (optional, since 2026-12-29) are the largest inclinations in degrees of a slip surface at its entry (the crest) and at its exit (the toe); steeper surfaces are not analyzed. Each is written only when it is set; a reader keeps a number greater than 0 and less than 90 and drops any other value without an error. Absent (every file saved before it, and a model left at the default) is no limit, so older files open and run unchanged. An older app that ignores the options runs the model without the limits.
 
 `resultViewSettings.annotations[].hidden` (optional, since 2026-11-22) marks a material table or a color bar turned off in Layers: it keeps its place in the annotations and the layer order and all its settings, and is not drawn, hit or exported. It is written only as `true`, and only on an annotation of type `"material-table"` or `"color-bar"`; a reader keeps it only there and only as `true`, and drops it elsewhere without an error. Absent: shown, as in every file saved before it. A sheet has one color bar at most: a reader keeps the first annotation of type `"color-bar"` in the list and drops the others (files saved before could hold several).
 
@@ -172,7 +176,7 @@ The outcome of the model's last analysis. Absent when the model has no outcome (
 | Member | Type | Meaning |
 | --- | --- | --- |
 | `runState` | `"done"` or `"error"` | What the analysis ended in. A reader ignores a `result.json` with any other value. |
-| `result` | the engine's `AnalysisResult`, or `null` | The result when `runState` is `"done"`: `minFOS`, `maxFOS`, `method`, `criticalSurface`, `allSurfaces`, `criticalSlices`, `elapsedMs`, warnings, and the optional `fem`, `sgi3d` and reliability parts. A reader drops a result of another shape (the model opens without one). |
+| `result` | the engine's `AnalysisResult`, or `null` | The result when `runState` is `"done"`: `minFOS`, `maxFOS`, `method`, `criticalSurface`, `allSurfaces`, `criticalSlices`, `elapsedMs`, warnings, and the optional `fem`, `sgi3d` and reliability parts. An `sgi3d` part without `capped`, `f3dUncapped` and `options.capF3D` is from a version that did not limit F3D; such a part calls the annex's eq. 2-1 `"2-3"` in `equation`. A reader drops a result of another shape (the model opens without one). |
 | `errorMessage` | string, or `null` | The message when `runState` is `"error"`. |
 | `inputHash` | string, 64 lowercase hex digits | The hash of the model's analysis input the result was computed for (section 5). |
 | `engine` | object | The engine that computed it: `version` (the engine package's version) and `sourceHash` (the SHA-256 of the engine's sources, `packages/engine/src/wasm/BUILD-INFO.json`); empty strings when unknown. |

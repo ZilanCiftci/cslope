@@ -10,6 +10,14 @@ export const REINFORCEMENT_TYPE_LABELS: Record<ReinforcementType, string> = {
 };
 
 /**
+ * The scale effect correction factor α and the minimum embedment (m) of the
+ * interface friction, as the engine takes them when a definition gives none
+ * (FHWA-NHI-10-024, 2009, p. 3-16: geogrids; FHWA-NHI-10-025, p. 9-14).
+ */
+export const DEFAULT_SCALE_FACTOR = 0.8;
+export const DEFAULT_MIN_EMBEDMENT = 1;
+
+/**
  * Defaults per type, following common conventions: rigid supports act
  * along their axis, geosynthetics along the slip surface; tiebacks and
  * anchors are pre-tensioned (active), nails and geosynthetics mobilise
@@ -25,6 +33,8 @@ export function reinforcementPreset(
     bondedLength: 0,
     adhesion: 0,
     interfaceFriction: 0,
+    scaleFactor: DEFAULT_SCALE_FACTOR,
+    minEmbedment: DEFAULT_MIN_EMBEDMENT,
     end1Capacity: 0,
     end2Capacity: 0,
     direction: "axial" as const,
@@ -102,7 +112,13 @@ export function toEngineReinforcement(row: ReinforcementRow): Reinforcement {
           ...(row.bondedLength > 0 ? { bondedLength: row.bondedLength } : {}),
         }
       : row.pullout === "interface"
-        ? { kind: "interface", adhesion: row.adhesion, frictionAngle: row.interfaceFriction }
+        ? {
+            kind: "interface",
+            adhesion: row.adhesion,
+            frictionAngle: row.interfaceFriction,
+            scaleFactor: row.scaleFactor ?? DEFAULT_SCALE_FACTOR,
+            minEmbedment: row.minEmbedment ?? DEFAULT_MIN_EMBEDMENT,
+          }
         : row.pullout === "development"
           ? { kind: "development", length1: row.developmentLength1 ?? 0, length2: row.developmentLength2 ?? 0 }
           : undefined;
@@ -158,6 +174,12 @@ export function sanitizeReinforcement(raw: unknown, id: string): ReinforcementRo
     interfaceFriction: finite(r.interfaceFriction) && (r.interfaceFriction as number) >= 0 && (r.interfaceFriction as number) < 90
       ? (r.interfaceFriction as number)
       : preset.interfaceFriction,
+    // Written out also for a file from before the fields: its input hash then
+    // differs from the saved result's, which is out of date.
+    scaleFactor: finite(r.scaleFactor) && (r.scaleFactor as number) > 0 && (r.scaleFactor as number) <= 1
+      ? (r.scaleFactor as number)
+      : DEFAULT_SCALE_FACTOR,
+    minEmbedment: num(r.minEmbedment, DEFAULT_MIN_EMBEDMENT),
     end1Capacity: num(r.end1Capacity, preset.end1Capacity),
     end2Capacity: num(r.end2Capacity, preset.end2Capacity),
     direction: pick(r.direction, ["axial", "tangent", "bisector"] as const, preset.direction),

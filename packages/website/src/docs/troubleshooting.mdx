@@ -17,6 +17,7 @@ No trial surface gave a factor of safety. Every surface was skipped for one of t
 - **A slope that faces the other way.** Without search limits the message says *The ground is higher at the left end of the model than at the right end, but the sliding direction is right to left: if the slope faces the other way, change the sliding direction.* Change the direction in the options.
 - **Ranges that miss the slope.** Ranges on level ground, or so narrow that no circle between them passes through the soil, find nothing. Widen them, or untick **Restrict entry/exit ranges** to let surfaces enter and exit anywhere on the ground.
 - **Minimum size.** A **Min. slip depth** or **Min. slip area** larger than the slope leaves no surface. Set them to 0. (A **Min. entry–exit distance** is never taken longer than 0.9 × the length of the ground, so it alone does not.)
+- **Entry and exit angles.** With a **Max. entry angle** or **Max. exit angle** the message says how many of the surfaces were steeper than allowed. Raise the angle, or set it to 0 for no limit ([Entry and exit angles](/docs/search#entry-and-exit-angles)).
 - **Bedrock or high strength** under the whole sliding mass: surfaces that would enter it are not analyzed. Turn on **Composite surfaces along bedrock** (on by default) so that circles follow its top.
 - **Custom surfaces only.** With **Only analyze these surfaces**, the message adds why each custom surface has no factor, for example *Custom surface 1: …*.
 
@@ -78,8 +79,12 @@ The face's factor may be the answer sought. When the stability of the slope as a
 | --- | --- |
 | *… slices of the critical surface have negative effective normal force (N′ < 0) at the base.* | The base would need tension, which soil cannot take, usually near the crest. Add a tension crack ([Tension crack](/docs/analysis#tension-crack)). |
 | *… slices of the critical surface have m_α below 0.2 (steep base); the factor of safety may be unreliable.* | $m_\alpha = \cos\alpha + \sin\alpha \tan\varphi/F$ is small where the base is steep, and the normal force on it becomes large and uncertain. A tension crack at a base angle, or more slices, helps. |
+| *… slices of the critical surface take the undrained strength of a combined material because the drained strength is negative (tension at the base). …* | The pore pressure is higher than the normal stress on the base, or a steep base near the crest is in tension. Check the pore pressure there, and consider a tension crack near the crest ([S = f(depth)](/docs/materials#s--fdepth)). |
+| *Rapid drawdown: the critical surface runs through SHANSEP soil …* | Its undrained strength is not compared with a drained one, so the factor may be too high ([Which materials drain](/docs/water#which-materials-drain)). |
+| *Rapid drawdown: the critical surface runs through Mohr-Coulomb soil with cohesion and no drawdown envelope …* | The material is taken as free-draining. Give it a drawdown envelope if it does not drain ([Which materials drain](/docs/water#which-materials-drain)). |
 | *The surface enters the slope at …° and … slices on its steep part rely on tension at the base (N′ < 0 or a low m_α), which soil cannot take; …* | As for the steep entry above, with any method. Set **Crack at base angle**. |
-| *Bishop's simplified method is defined for circular surfaces (Bishop 1955); on a non-circular surface … its factor of safety depends on the moment axis. Use Spencer or Morgenstern-Price for them.* | The critical surface is not a circle (a custom polyline, a non-circular optimization or a composite circle). Change the method to Morgenstern-Price. |
+| *Bishop's simplified method is defined for circular surfaces (Bishop 1955); on a non-circular surface … its factor of safety depends on the moment axis. Use Spencer or Morgenstern-Price for them.* | The critical surface is not a circle (a custom polyline, a block surface or a composite circle). Change the method to Morgenstern-Price. |
+| *Bishop's simplified method is defined for circular surfaces (Bishop 1955), and this critical surface comes from the non-circular optimization. … the factor of safety depends on the moment axis and is not reliable, and the optimization can make it too low. …* | Change the method to Morgenstern-Price, or untick **Non-circular optimization**, and compare the two factors ([Too low a factor after the optimization](/docs/search#too-low-a-factor-after-the-optimization)). |
 | *Material boundary … ends inside a region and does not split it; check its end points.* | An end of an interior boundary does not reach the outline or another boundary, so the layer it was meant to bound is not in the model. Drag the end point onto the other line; it snaps there. |
 
 The result summary can also say *No complete equilibrium: force equilibrium met within … (closest λ)*: Morgenstern-Price found no λ at which the moment and force factors meet, and the factor given satisfies moment equilibrium, force equilibrium only within that gap.
@@ -87,6 +92,15 @@ The result summary can also say *No complete equilibrium: force equilibrium met 
 ## Surfaces discarded or skipped
 
 The notes under the summary count the trial surfaces left out: *… surfaces were discarded because they did not reach equilibrium* and *… surfaces smaller than the minimum slip area or depth were skipped*. A few discarded surfaces are normal; many can point to a search range that reaches unrealistic surfaces. When one of them may be more critical than the surface reported, a warning says so ([below](#lower-factor-on-a-surface-without-equilibrium)). See [Notes](/docs/results#notes).
+
+## Crack depth that does not settle
+
+> … trial surfaces have no factor of safety because the depth of the tension crack with developed strength did not settle; the minimum may be too high. …
+
+With **Developed strength** the crack depth and the factor of safety are computed in turn until they agree ([Crack depth from the soil](/docs/analysis#crack-depth-from-the-soil)). On these surfaces they never do, and one of them may be more critical than the surface reported. It happens mostly where a stiff upper layer lies on weaker soil: the strength of the upper layer gives a deep crack that goes through it. To check the result:
+
+- Run with **Full strength** and compare the factors.
+- Or clear the automatic depth and enter a depth no larger than the thickness of the upper layer. The crack should not go into a weak foundation (EM 1110-2-1902, p. C-36).
 
 ## Lower factor on a surface without equilibrium
 

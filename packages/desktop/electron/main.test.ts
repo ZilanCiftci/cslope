@@ -957,6 +957,29 @@ describe("dialog state routing", () => {
     );
   });
 
+  it("results plot: the main window is told when it closes, and that it is open when the page is reloaded", async () => {
+    await loadMain();
+    const win = mainWin();
+    const channels = () => win.webContents.send.mock.calls.map((c: unknown[]) => c[0]);
+    // The app starts: no plot window to answer.
+    send("app:ready", win.webContents);
+    expect(channels()).not.toContain("resultsPlot:requestState");
+
+    const dlg = openDialog("window:openResultsPlotDialog");
+    // The main window is reloaded while the plot window stays open.
+    win.webContents.send.mockClear();
+    send("app:ready", win.webContents);
+    expect(channels()).toEqual(["resultsPlot:requestState"]);
+    send("resultsPlot:stateResponse", win.webContents, "fresh");
+    expect(dlg.webContents.send).toHaveBeenLastCalledWith("resultsPlot:stateResponse", "fresh");
+
+    dlg.close();
+    expect(channels()).toContain("resultsPlot:closed");
+    win.webContents.send.mockClear();
+    send("app:ready", win.webContents);
+    expect(channels()).not.toContain("resultsPlot:requestState");
+  });
+
   it.each(["sensitivity", "reliability"])(
     "%s: the window asks for state and sends commands; the main window answers and is told when it closes",
     async (tool) => {

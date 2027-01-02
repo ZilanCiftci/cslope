@@ -636,6 +636,8 @@ pub struct PlaneDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crack: Option<Pt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crack_from_soil: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub composite: Option<Vec<Pt>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tangent_to: Option<f64>,
@@ -671,6 +673,7 @@ impl PlaneDto {
             optimised: p.optimised,
             points: p.points.clone(),
             crack: p.crack,
+            crack_from_soil: p.crack_from_soil,
             composite: p.composite.clone(),
             tangent_to: p.tangent_to.map(|v| v as f64),
             below_min_size: p.below_min_size,
@@ -699,6 +702,7 @@ impl From<PlaneDto> for SearchPlane {
             optimised: p.optimised,
             points: p.points,
             crack: p.crack,
+            crack_from_soil: p.crack_from_soil,
             composite: p.composite,
             tangent_to: p.tangent_to.map(|v| v as usize),
             below_min_size: p.below_min_size,
@@ -1016,6 +1020,8 @@ pub fn slope_get(handle: u32, name: &str) -> JsResult<JsValue> {
             "tensionCrackDepth" => Ok(s.tension_crack_depth().into()),
             "tensionCrackWater" => Ok(s.tension_crack_water().into()),
             "tensionCrackAngle" => Ok(s.tension_crack_angle().into()),
+            "maxEntryAngle" => Ok(s.max_entry_angle().unwrap_or(0.0).into()),
+            "maxExitAngle" => Ok(s.max_exit_angle().unwrap_or(0.0).into()),
             "compositeSurfaces" => Ok(s.composite_surfaces().into()),
             "hasEarlierStage" => Ok(s.earlier_stage().is_some().into()),
             "hasDrawdownBefore" => Ok(s.drawdown_before().is_some().into()),
@@ -1026,6 +1032,7 @@ pub fn slope_get(handle: u32, name: &str) -> JsResult<JsValue> {
             "compositeBase" => Ok(s.composite_base().into()),
             "compositeFloor" => to_js(&s.composite_floor().map(FloorDto::from)),
             "tensionCrackAuto" => Ok(s.tension_crack_auto().into()),
+            "tensionCrackStrength" => to_js(&s.tension_crack_strength()),
             "partialFactors" => to_js(&s.partial_factors()),
             "nonCircularOptimization" => Ok(s.non_circular_optimization().into()),
             "searchMethod" => to_js(&s.search_method()),

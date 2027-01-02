@@ -607,9 +607,107 @@ fn interface_friction_between_the_crossings_is_that_of_the_soil_in_the_mass() {
     let tan = 10f64.to_radians().tan();
     let (a, b) = (crossing(-1.0), crossing(1.0));
     let force = 2.0 * tan * 18.0 * (0.5 * (b - a) + b * b / 4.0);
-    let r = json!({ "kind": "interface", "adhesion": 0, "frictionAngle": 10 });
+    let r = json!({ "kind": "interface", "adhesion": 0, "frictionAngle": 10, "scaleFactor": 1 });
     let bar = sheet(json!({ "pullout": r, "tensileCapacity": 500 }));
     carries(clay_slope(json!([bar]), json!({})), force, "friction");
+}
+
+/// A sheet at y = −0.5 with its head in the sliding mass (x = 2) and its far
+/// end `behind` metres past the slip surface, on the crest side.
+fn sheet_behind(behind: f64, pullout: Value) -> Value {
+    sheet(json!({ "x1": 2, "x2": crossing(1.0) + behind, "pullout": pullout }))
+}
+
+fn interface(extra: Value) -> Value {
+    with(
+        &json!({ "kind": "interface", "adhesion": 0, "frictionAngle": 10 }),
+        extra,
+    )
+}
+
+/// The minimum embedment (FHWA-NHI-10-025, p. 9-14): an element that reaches
+/// less than it behind the surface carries nothing there.
+#[test]
+fn a_short_embedment_behind_the_surface_carries_nothing() {
+    let forces = |bar: Value| {
+        let (f, forces) = f_and_forces(clay_slope(json!([bar]), json!({})), "Bishop");
+        (f, forces.iter().map(|v| v[2]).collect::<Vec<f64>>())
+    };
+    let without = m_clay() / M_WEIGHT;
+    let (f, none) = forces(sheet_behind(0.5, interface(json!({}))));
+    assert!(none.is_empty(), "{none:?}");
+    assert!((f / without - 1.0).abs() < 1e-4, "{f}");
+    // 1.5 m counts, and so does 0.5 m without a minimum:
+    // 2·α·tan δ·∫σ′v with α = 0.8 and σ′v = 18·(0.5 + x/2) under the face
+    let pullout = |le: f64| {
+        let c = crossing(1.0);
+        2.0 * 0.8 * 10f64.to_radians().tan() * 18.0 * le * (0.5 + (c + le / 2.0) / 2.0)
+    };
+    let (f, one) = forces(sheet_behind(1.5, interface(json!({}))));
+    assert_eq!(one.len(), 1);
+    assert!((one[0] / pullout(1.5) - 1.0).abs() < 1e-3, "{one:?}");
+    assert!(f > without);
+    let (_, one) = forces(sheet_behind(0.5, interface(json!({ "minEmbedment": 0 }))));
+    assert_eq!(one.len(), 1);
+    assert!((one[0] / pullout(0.5) - 1.0).abs() < 1e-3, "{one:?}");
+    // exactly the minimum counts; the other way round and an active element are the same
+    assert_eq!(forces(sheet_behind(1.0, interface(json!({})))).1.len(), 1);
+    for change in [
+        json!({ "x1": crossing(1.0) + 0.5, "x2": 2 }),
+        json!({ "application": "active" }),
+    ] {
+        let bar = with(&sheet_behind(0.5, interface(json!({}))), change);
+        assert!(forces(bar).1.is_empty());
+    }
+    // the capacity of the short end does not count either
+    let held = with(
+        &sheet_behind(0.5, interface(json!({}))),
+        json!({ "end2Capacity": 40 }),
+    );
+    assert!(forces(held).1.is_empty());
+    // the other kinds of pullout have no minimum
+    let bond = json!({ "kind": "bond", "strength": 5 });
+    assert_eq!(forces(sheet_behind(0.5, bond)).1.len(), 1);
+}
+
+/// The length behind the surface counts no further than to where the element
+/// enters the sliding mass again.
+#[test]
+fn an_embedment_is_measured_in_the_stable_ground() {
+    let carried = |surface: Value, min: f64| {
+        let r = json!({ "kind": "interface", "adhesion": 2.5, "frictionAngle": 0, "minEmbedment": min });
+        let (_, f) = f_and_forces(
+            clay_slope(
+                json!([sheet(json!({ "y1": -1, "y2": -1, "pullout": r }))]),
+                surface,
+            ),
+            "Janbu",
+        );
+        f.len()
+    };
+    // The surface of an_element_crossed_four_times_is_limited_on_each_side:
+    // the crossing at 2.25 has 3.5 m of stable ground behind it, up to the
+    // crossing at 5.75, the one at 8 + 6/7 has the rest of the element.
+    let four = || {
+        json!({
+            "customSearchPlanes": [],
+            "customSurfaces": [{ "points": [[-3, 0], [-1, -2], [1, -2], [3, -0.4], [5, -0.4], [7, -2], [8, -2], [14, 5]] }],
+        })
+    };
+    assert_eq!(carried(four(), 0.0), 2);
+    assert_eq!(carried(four(), 3.4), 2);
+    assert_eq!(carried(four(), 3.6), 1);
+    // Nor does a part in the air: at 45° from the mass through the circle at
+    // y = 3, x = 2 + √80, the sheet leaves the ground (y = 5) after 2.83 m.
+    let out = |min: f64| {
+        let r = json!({ "kind": "interface", "adhesion": 2.5, "frictionAngle": 0, "minEmbedment": min });
+        let x = 2.0 + 80f64.sqrt();
+        let bar = sheet(json!({ "x1": x - 2.0, "y1": 1, "x2": x + 10.0, "y2": 13, "pullout": r }));
+        f_and_forces(clay_slope(json!([bar]), json!({})), "Bishop")
+            .1
+            .len()
+    };
+    assert_eq!((out(0.0), out(2.7), out(2.95)), (1, 1, 0));
 }
 
 #[test]

@@ -13,7 +13,7 @@ use crate::model::canonical::SlopeOrientation;
 use crate::model::slope::AnalysisOptionsPatch;
 use crate::types::analysis::{
     safety_class_gamma_d, AnalysisMethod, AnalysisResult, CustomPlaneKind, IntersliceFunctionType,
-    PartialFactors, SlipSurfaceResult, SwedishFactorBasis,
+    PartialFactors, SlipSurfaceResult, SwedishFactorBasis, TensionCrackStrength,
 };
 use crate::types::json::OrOther;
 use serde::Serialize;
@@ -77,6 +77,9 @@ pub struct CriticalSurfaceSummary {
     pub text: String,
     /// Entry and exit in words.
     pub entry_exit_text: String,
+    /// The tension crack on it, "3.92 m (developed strength)": its depth
+    /// and, for a depth from the soil, the strength it was computed with.
+    pub crack_text: Option<String>,
 }
 
 /// Both directions were analysed: the lower F is the result's.
@@ -272,6 +275,14 @@ fn surface_summary(cs: &SlipSurfaceResult) -> CriticalSurfaceSummary {
             fmt_m(cs.exit_point[0]),
             fmt_m(cs.exit_point[1])
         ),
+        crack_text: cs.crack.as_ref().map(|c| {
+            let depth = fixed2(c.top - c.bottom);
+            match c.strength {
+                Some(TensionCrackStrength::Full) => format!("{depth} m (full strength)"),
+                Some(TensionCrackStrength::Developed) => format!("{depth} m (developed strength)"),
+                None => format!("{depth} m"),
+            }
+        }),
     }
 }
 

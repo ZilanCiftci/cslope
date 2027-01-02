@@ -118,6 +118,8 @@ def format_summary(summary: Dict[str, Any]) -> str:
         lines.append("Critical surface: {}".format(cs.get("text")))
         if cs.get("entryExitText"):
             lines.append("Entry / exit: {}".format(cs["entryExitText"]))
+        if cs.get("crackText"):
+            lines.append("Tension crack: {}".format(cs["crackText"]))
     both = summary.get("bothDirections")
     if isinstance(both, dict) and both.get("text"):
         lines.append("Both directions: {}".format(both["text"]))

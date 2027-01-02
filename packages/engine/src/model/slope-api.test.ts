@@ -221,6 +221,9 @@ describe("Slope: reinforcement and pile validation", () => {
     ["adhesion < 0", { pullout: { kind: "interface", adhesion: -1, frictionAngle: 20 } }, /adhesion/],
     ["interface φ = 90", { pullout: { kind: "interface", adhesion: 0, frictionAngle: 90 } }, /adhesion/],
     ["coverage 0", { pullout: { kind: "interface", adhesion: 0, frictionAngle: 20, coverage: 0 } }, /adhesion/],
+    ["scale factor 0", { pullout: { kind: "interface", adhesion: 0, frictionAngle: 20, scaleFactor: 0 } }, /scale factor/],
+    ["scale factor > 1", { pullout: { kind: "interface", adhesion: 0, frictionAngle: 20, scaleFactor: 1.01 } }, /scale factor/],
+    ["minimum embedment < 0", { pullout: { kind: "interface", adhesion: 0, frictionAngle: 20, minEmbedment: -1 } }, /minimum embedment/],
   ];
   it.each(bad)("reinforcement: rejects %s", (_l, change, msg) => {
     expect(() => model().setReinforcements([{ ...nail, ...change }])).toThrow(msg);
@@ -233,9 +236,10 @@ describe("Slope: reinforcement and pile validation", () => {
       { ...nail, pullout: { kind: "bond", strength: 0, bondedLength: 0 } },
       { ...nail, pullout: { kind: "development", length1: 0, length2: 0 } },
       { ...nail, pullout: { kind: "interface", adhesion: 0, frictionAngle: 0, coverage: 1e-6 } },
+      { ...nail, pullout: { kind: "interface", adhesion: 0, frictionAngle: 20, scaleFactor: 1, minEmbedment: 0 } },
     ]);
-    expect(s.reinforcements).toHaveLength(4);
-    expect(s.reinforcementEnvelopes).toHaveLength(4);
+    expect(s.reinforcements).toHaveLength(5);
+    expect(s.reinforcementEnvelopes).toHaveLength(5);
   });
 
   const pile: Pile = { x1: 20, y1: 4, x2: 20, y2: -8, force: 50 };

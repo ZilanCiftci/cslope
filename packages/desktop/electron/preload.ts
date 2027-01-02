@@ -223,6 +223,8 @@ contextBridge.exposeInMainWorld("cslope", {
     subscribe("resultsPlot:stateResponse", listener),
   onResultsPlotChanged: (listener: (event: unknown, state: unknown) => void) =>
     subscribe("resultsPlot:changed", listener),
+  onResultsPlotClosed: (listener: (event: unknown) => void) =>
+    subscribe("resultsPlot:closed", listener),
   // The slice hovered in the Results plot window (its outline, or null).
   sendResultsPlotHover: (outline: unknown) => ipcRenderer.send("resultsPlot:hover", outline),
   onResultsPlotHover: (listener: (event: unknown, outline: unknown) => void) =>

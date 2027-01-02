@@ -22,15 +22,16 @@
 //!   Broms' 3 Kp would leave 3 σ′v d of support at φ = 0 and as F grows); a
 //!   continuous wall (`wall`, or spacing ≤ width) lets no soil through and
 //!   its lateral springs do not yield;
+//!   σ′v is the effective overburden pressure (Poulos 1995, Can. Geotech. J.
+//!   32(5), 808–818, eq. 11): the weight of the soil column above the node,
+//!   summed through the layers, with ponded water, less the pore pressure;
 //! - axial: skin friction t = π d (c + K0 σ′v tan φ), K0 = 1 − sin φ (two
 //!   faces per metre of a wall).
 //!
 //! Implementation choices (not from the literature): the springs' stiffness
 //! is 10 times the soil's Young's modulus per metre of tributary length
-//! (stiff against the soil, soft enough for the conditioning); σ′v is the
-//! unit weight of the soil at the node times its depth below the ground less
-//! the pore pressure; the strength is that of the first element at the node
-//! (rigid material: no yield); EI and EA of a solid circular section of
+//! (stiff against the soil, soft enough for the conditioning); the strength
+//! is that of the first element at the node (rigid material: no yield); EI and EA of a solid circular section of
 //! concrete (E = 30 GPa) unless given (for a wall a plate of thickness d per
 //! metre); the piles stay elastic, their largest
 //! moment and shear compared with the capacities afterwards; piles without a
@@ -40,12 +41,10 @@
 #![allow(clippy::needless_range_loop)]
 
 use crate::error::Result;
-use crate::fem::model::{gauss_unit_weight, polyline_y};
 use crate::fem::sparse::SparseCholesky;
 use crate::js;
-use crate::model::geometry_ops::Polyline;
+use crate::model::reinforcement::vertical_stress;
 use crate::model::slope::Slope;
-use crate::types::Material;
 use serde::Serialize;
 use std::f64::consts::PI;
 
@@ -87,9 +86,7 @@ pub struct PileSprings {
     pub fixed_cap: Vec<f64>,
 }
 
-/// What `build_piles` reads of the model under construction (TypeScript's
-/// `PileInput`; its `unitWeight` and `groundY` closures are
-/// `gauss_unit_weight` with `seepage_flow`, and the ground line or `ymax`).
+/// What `build_piles` reads of the model under construction.
 pub struct PileInput<'a> {
     pub slope: &'a Slope,
     pub x: &'a [f64],
@@ -99,19 +96,11 @@ pub struct PileInput<'a> {
     pub eq: &'a [i64],
     pub neq: usize,
     pub span: f64,
-    pub materials: &'a [Material],
-    pub el_material: &'a [usize],
     pub el_elastic: &'a [bool],
     pub gp_c: &'a [f64],
     pub gp_phi: &'a [f64],
     pub gp_u: &'a [f64],
     pub max_soil_e: f64,
-    pub water_lines: &'a [Option<&'a Polyline>],
-    /// Whether the pore pressures come from a seepage solution with flow.
-    pub seepage_flow: bool,
-    /// The slope's ground line (None: the ground is at `ymax`).
-    pub surface: Option<&'a Polyline>,
-    pub ymax: f64,
 }
 
 /// Result of `build_piles`.
@@ -148,10 +137,6 @@ pub fn build_piles(input: &PileInput) -> BuiltPiles {
         Vec::new(),
     );
     let tol = 1e-6 * span;
-    let ground_y = |px: f64| match input.surface {
-        Some(s) => polyline_y(s, px),
-        None => input.ymax,
-    };
     // Element at each soil node (for its strength and pore pressure).
     let mut node_element: Vec<i64> = vec![-1; input.x.len()];
     for e in 0..ne {
@@ -258,8 +243,6 @@ pub fn build_piles(input: &PileInput) -> BuiltPiles {
                 continue;
             }
             let e = node_element[n] as usize;
-            let mi = input.el_material[e];
-            let m = &input.materials[mi];
             // strength and pore pressure of the element at the node (its Gauss points' mean)
             let (mut cc, mut phi, mut u) = (0.0, 0.0, 0.0);
             for g in 0..3 {
@@ -267,18 +250,12 @@ pub fn build_piles(input: &PileInput) -> BuiltPiles {
                 phi += input.gp_phi[3 * e + g] / 3.0;
                 u += input.gp_u[3 * e + g] / 3.0;
             }
-            let depth = js::math::max(0.0, ground_y(input.x[n]) - input.y[n]);
+            // σ′v: the weight of the soil column (and ponded water) above the
+            // node, summed through the layers, less the pore pressure there
+            // ("the effective overburden pressure", Poulos 1995 eq. 11)
             let sv = js::math::max(
                 0.0,
-                gauss_unit_weight(
-                    m,
-                    input.water_lines[mi],
-                    input.seepage_flow,
-                    u,
-                    input.x[n],
-                    input.y[n],
-                ) * depth
-                    - u,
+                vertical_stress(slope, input.x[n], input.y[n], false) - u,
             );
             let rigid = input.el_elastic[e];
             let k0 = SPRING_FACTOR * input.max_soil_e * trib;

@@ -49,6 +49,15 @@ describe("a result's input hash after a save and reopen", () => {
     await expectCurrent(models, OPTION_VARIANTS.map((v) => v.name));
   });
 
+  it("is the same for either strength in the automatic crack depth", async () => {
+    const base = BENCHMARK_MODELS[0];
+    const strengths = ["full", "developed"];
+    const models = strengths.map(
+      (tensionCrackStrength) => ({ ...base, options: { ...base.options, tensionCrackAuto: true, tensionCrackStrength } }) as ModelEntry,
+    );
+    await expectCurrent(models, strengths);
+  });
+
   it("is the same for every example and every verification problem", async () => {
     const models = [...BENCHMARK_MODELS, ...verificationModels()];
     await expectCurrent(models, models.map((m) => m.name));

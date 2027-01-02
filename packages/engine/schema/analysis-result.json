@@ -66,6 +66,36 @@
           "type": "string"
         },
         {
+          "const": "pile-bending-at-surface",
+          "description": "A pile's bending capacity is checked at the slip surface only.",
+          "type": "string"
+        },
+        {
+          "const": "drawdown-shansep-not-checked",
+          "description": "Rapid drawdown: a SHANSEP strength is not compared with a drained one.",
+          "type": "string"
+        },
+        {
+          "const": "drawdown-no-envelope",
+          "description": "Rapid drawdown: cohesive soil without an envelope is taken as free-draining.",
+          "type": "string"
+        },
+        {
+          "const": "combined-undrained-in-tension",
+          "description": "A combined material takes Su where its drained strength is negative.",
+          "type": "string"
+        },
+        {
+          "const": "reinforcement-short-embedment",
+          "description": "Reinforcement with less than its minimum embedment behind the critical surface.",
+          "type": "string"
+        },
+        {
+          "const": "crack-depth-not-settled",
+          "description": "Trial surfaces without a factor: the depth of their tension crack\nwith developed strength did not settle.",
+          "type": "string"
+        },
+        {
           "const": "option-clamped",
           "description": "Not in TypeScript: an option the engine held to its range.",
           "type": "string"
@@ -84,6 +114,17 @@
         "bottom": {
           "format": "double",
           "type": "number"
+        },
+        "strength": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TensionCrackStrength"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Strength the depth was computed with. Absent when the depth was\nentered or the crack is the one at the limiting base inclination."
         },
         "top": {
           "format": "double",
@@ -2119,9 +2160,9 @@
       "type": "object"
     },
     "Sgi3dEquation": {
-      "description": "Eq. 2-3 (infinitely overstrong adjacent stability) or 2-4 (finite).",
+      "description": "Eq. 2-1 (infinitely overstrong adjacent stability) or 2-4 (finite). Results\nsaved by earlier versions have \"2-3\" for the first.",
       "enum": [
-        "2-3",
+        "2-1",
         "2-4"
       ],
       "type": "string"
@@ -2129,21 +2170,34 @@
     "Sgi3dResult": {
       "additionalProperties": false,
       "properties": {
+        "capped": {
+          "default": false,
+          "description": "Whether the limit took effect: `factor_of_safety` is 1.25 × F_2D,krit,min.",
+          "type": "boolean"
+        },
         "critical": {
           "$ref": "#/$defs/Sgi3dSurface",
-          "description": "The surface of the smallest F_3D."
+          "description": "The surface of the smallest F_3D (before the limit)."
         },
         "equation": {
           "$ref": "#/$defs/Sgi3dEquation",
-          "description": "Eq. 2-3 (infinitely overstrong adjacent stability) or 2-4 (finite)."
+          "description": "Eq. 2-1 (infinitely overstrong adjacent stability) or 2-4 (finite)."
         },
         "f2dCritical": {
           "description": "F_2D,krit,min: the smallest F_2D of the analysis (non-circular surfaces included).",
           "format": "double",
           "type": "number"
         },
+        "f3dUncapped": {
+          "description": "The smallest F_3D before the limit (that of `critical`). Missing in\nresults of versions without the limit.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "factorOfSafety": {
-          "description": "The smallest F_3D over the analysed circular surfaces.",
+          "description": "The smallest F_3D over the analysed circular surfaces, limited to\n1.25 × F_2D,krit,min when the options ask for it.",
           "format": "double",
           "type": "number"
         },
@@ -2171,6 +2225,11 @@
       "additionalProperties": false,
       "description": "The options a 3D result was computed with (`Sgi3dResult.options`).",
       "properties": {
+        "capF3D": {
+          "default": false,
+          "description": "Whether F_3D was to be limited to 1.25 × F_2D,krit,min. Missing in\nresults of versions without the limit: it was not.",
+          "type": "boolean"
+        },
         "excludeMaterials": {
           "items": {
             "type": "string"
@@ -2229,12 +2288,12 @@
           "type": "number"
         },
         "f3d": {
-          "description": "F_3D (eq. 2-3 or 2-4).",
+          "description": "F_3D of the surface (eq. 2-1 or 2-4), before the limit to 1.25 × F_2D,krit,min.",
           "format": "double",
           "type": "number"
         },
         "fp": {
-          "description": "F_P, plane end faces (eq. 2-2).",
+          "description": "F_P, plane end faces (eq. 2-3).",
           "format": "double",
           "type": "number"
         },
@@ -2587,6 +2646,21 @@
         }
       },
       "type": "object"
+    },
+    "TensionCrackStrength": {
+      "description": "Strength in the automatic (Rankine) depth of a tension crack.",
+      "oneOf": [
+        {
+          "const": "full",
+          "description": "c and tan φ as in the analysis: the depth does not depend on F.",
+          "type": "string"
+        },
+        {
+          "const": "developed",
+          "description": "c/F and tan φ/F, F the surface's own factor of safety (USACE\nEM 1110-2-1902, 2003, eqs. 2-4 to 2-6 and C-36).",
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "urn:cslope:schema:analysis-result:0.2.0",

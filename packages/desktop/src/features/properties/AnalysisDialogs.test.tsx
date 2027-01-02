@@ -94,6 +94,28 @@ describe("OptionsDialogApp", () => {
     expect(sent.rapidDrawdown!.waterBefore.map((p) => p[0])).toEqual([0, 40]);
   });
 
+  it.each([
+    ["Maximum entry angle", "maxEntryAngle"],
+    ["Maximum exit angle", "maxExitAngle"],
+  ] as const)("sets and removes the %s", (label, key) => {
+    render(<OptionsDialogApp />);
+    hydrate();
+    const field = screen.getByLabelText(label);
+    expect(field).toHaveValue("0");
+    fireEvent.change(field, { target: { value: "60" } });
+    fireEvent.blur(field);
+    expect(opts()[key]).toBe(60);
+    expect(lastSent().options[key]).toBe(60);
+    // 90° is no angle to limit to
+    fireEvent.change(field, { target: { value: "90" } });
+    fireEvent.blur(field);
+    expect(opts()[key]).not.toBe(90);
+    // 0: no limit, the default, not stored
+    fireEvent.change(field, { target: { value: "0" } });
+    fireEvent.blur(field);
+    expect(opts()[key]).toBeUndefined();
+  });
+
   it("switches the analysis direction", async () => {
     render(<OptionsDialogApp />);
     hydrate();
@@ -202,6 +224,20 @@ describe("OptionsDialogApp", () => {
     expect(water).toBeEnabled();
   });
 
+  it("offers the strength in the crack depth only when the depth is automatic, and stores only developed", async () => {
+    render(<OptionsDialogApp />);
+    hydrate({ options: { tensionCrackAuto: false } });
+    expect(screen.queryByLabelText("Strength in the crack depth")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText("Automatic tension crack depth"));
+    const strength = screen.getByLabelText("Strength in the crack depth");
+    expect(strength).toHaveValue("full");
+    expect(opts().tensionCrackStrength).toBeUndefined();
+    await userEvent.selectOptions(strength, "Developed strength (c/F, tan φ/F)");
+    expect(opts().tensionCrackStrength).toBe("developed");
+    await userEvent.selectOptions(strength, "Full strength (c, tan φ)");
+    expect(opts().tensionCrackStrength).toBeUndefined();
+  });
+
   it("toggles non-circular optimisation and both directions", async () => {
     render(<OptionsDialogApp />);
     hydrate();
@@ -279,6 +315,19 @@ describe("OptionsDialogApp", () => {
     expect(opts().sgi3d?.excludeMaterials).toHaveLength(1);
     await userEvent.click(first);
     expect(opts().sgi3d?.excludeMaterials).toEqual([]);
+  });
+
+  it("limits F3D to 1.25 × F2D by default, also in a model without the setting, and can turn it off", async () => {
+    render(<OptionsDialogApp />);
+    hydrate({ options: { partialFactors: null, sgi3d: { enabled: true, length: 12, overstrongF2D: null, excludeMaterials: [] } } });
+    const limit = screen.getByRole("checkbox", { name: "Limit F3D to 1.25 × F2D" });
+    expect(limit).toBeChecked();
+    await userEvent.click(limit);
+    expect(opts().sgi3d).toEqual({ enabled: true, length: 12, overstrongF2D: null, excludeMaterials: [], capF3D: false });
+    expect(limit).not.toBeChecked();
+    await userEvent.click(limit);
+    expect(opts().sgi3d?.capF3D).toBe(true);
+    expect(limit).toBeChecked();
   });
 
   it("forms the Swedish factors from the safety class and η", async () => {

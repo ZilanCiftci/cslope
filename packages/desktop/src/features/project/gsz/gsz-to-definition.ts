@@ -9,6 +9,7 @@
 import { calculatePolygonArea, getYAtXStrict, WATER_UNIT_WEIGHT, type AnalysisOptions, type MaterialModel, type Pile, type Reinforcement, type SlopeDefinition } from "@cslope/engine";
 import { surfaceYAtX } from "../../view/surface";
 import { regionInteriorPoint } from "../../../utils/regions";
+import { INTERFACE_PULLOUT_NOTE } from "../import-notes";
 import { negativeLineLoad, negativeSurcharge, noteNegativeLoads, type NegativeLoad } from "../negative-loads";
 import type { GszAnalysis, GszBlockGrid, GszFile, GszMaterial, GszSlipResult, GszStability } from "./gsz-read";
 
@@ -94,8 +95,14 @@ function reinforcementOf(
       once(`Reinforcement "${r.name}": the force orientation ${orientation} (0: along the reinforcement, 1: along the slip surface) is imported as ${direction}.`);
     }
     if (sheet) {
+      // (the format's pullout has no scale effect factor and no minimum embedment)
+      // (the surface area factor, 2 for both faces, on the pullout as a lower or higher adhesion and friction: 2·(a + σ′v·tan δ) per unit length; the model takes no coverage of its own)
+      const faces = (r.surfaceAreaFactor ?? 2) / 2;
+      if (r.calculatedPullout && faces !== 1) {
+        once(`Reinforcement "${r.name}": its surface area factor ${r.surfaceAreaFactor} (2: both faces) is imported as an adhesion and a tangent of the interface friction angle times ${faces}, which gives the same pullout resistance.`);
+      }
       const pullout: Reinforcement["pullout"] = r.calculatedPullout
-        ? { kind: "interface", adhesion: (r.adhesion ?? 0) * scale.stress, frictionAngle: r.interfaceAngle ?? 0, coverage: (r.surfaceAreaFactor ?? 2) / 2 }
+        ? { kind: "interface", adhesion: (r.adhesion ?? 0) * scale.stress * faces, frictionAngle: (Math.atan(Math.tan(((r.interfaceAngle ?? 0) * Math.PI) / 180) * faces) * 180) / Math.PI, scaleFactor: 1, minEmbedment: 0 }
         : r.pullout !== undefined ? { kind: "bond", strength: r.pullout * scale.stress } : undefined;
       reinforcements.push({
         x1, y1, x2, y2,
@@ -130,6 +137,7 @@ function reinforcementOf(
       once("Distributed reinforcement forces (spread over the slices the reinforcement crosses) are applied where the slip surface crosses it.");
     }
   }
+  if (reinforcements.some((r) => r.pullout?.kind === "interface")) notes.push(INTERFACE_PULLOUT_NOTE);
   if (reinforcements.length + piles.length > 0) {
     notes.push(`The reinforcement is imported: ${reinforcements.length} element${reinforcements.length === 1 ? "" : "s"}${piles.length > 0 ? ` and ${piles.length} shear force${piles.length === 1 ? "" : "s"} (piles)` : ""}.`);
   }

@@ -324,6 +324,8 @@ fn bishop_depends_on_the_moment_axis_and_is_flagged() {
             .collect();
         assert_eq!(w.len(), 1);
         assert!(w[0].message.contains("depends on the moment axis"));
+        // The stronger text is for a surface from the optimisation.
+        assert!(!w[0].message.contains("optimization"));
     }
 }
 
@@ -1427,5 +1429,204 @@ fn the_warning_is_the_same_on_one_and_four_threads() {
             .iter()
             .find(|w| w.code == AnalysisWarningCode::LowerBishopFactor);
         assert_eq!(w.map(|w| w.message.clone()), expected, "{threads} threads");
+    }
+}
+
+#[test]
+fn a_pile_with_a_moment_capacity_says_what_the_bending_check_leaves_out() {
+    let def = |pile: Value| {
+        json!({
+            "coordinates": [[0, 0], [0, 15], [15, 15], [30, 5], [50, 5], [50, 0]],
+            "materials": [{ "name": "soil", "model": { "kind": "mohr-coulomb", "unitWeight": 19, "cohesion": 8, "frictionAngle": 25 } }],
+            "piles": [pile],
+            "analysisLimits": { "entryLeftX": 2, "entryRightX": 14, "exitLeftX": 30, "exitRightX": 45 },
+        })
+    };
+    let pile = json!({ "x1": 22, "y1": 10.3, "x2": 22, "y2": 0.5, "diameter": 0.6, "spacing": 2, "force": 100 });
+    let mut with = pile.clone();
+    with["momentCapacity"] = json!(500);
+    let run = |d: Value| {
+        let d: SlopeDefinition = serde_json::from_value(d).unwrap();
+        let mut s = build_slope(&to_canonical_slope_definition(&d, None).unwrap()).unwrap();
+        analyse_slope(&mut s, &mut RunCtx::default()).unwrap();
+        codes(&s)
+    };
+    assert!(run(def(with)).contains(&AnalysisWarningCode::PileBendingAtSurface));
+    assert!(!run(def(pile)).contains(&AnalysisWarningCode::PileBendingAtSurface));
+}
+
+#[test]
+fn reinforcement_with_a_short_embedment_is_named() {
+    // a clay slope with one circle; the sheets end `behind` metres past it
+    let sheets = |behind: &[f64], pullout: Value| {
+        let d = json!({
+            "coordinates": [[-20, -15], [-20, 0], [0, 0], [10, 5], [30, 5], [30, -15]],
+            "materials": [{ "name": "Clay", "model": { "kind": "undrained", "unitWeight": 18, "undrainedShearStrength": 25 } }],
+            "customSearchPlanes": [{ "cx": 2, "cy": 8, "radius": 10 }],
+            "customPlanesOnly": true,
+            // at y = 0 the circle is at x = 2 ± 6: 8 on the crest side
+            "reinforcements": behind.iter().map(|b| json!({
+                "x1": 3, "y1": 0, "x2": 8.0 + b, "y2": 0, "tensileCapacity": 100, "application": "passive", "pullout": pullout,
+            })).collect::<Vec<_>>(),
+        });
+        let d: SlopeDefinition = serde_json::from_value(d).unwrap();
+        let mut s = build_slope(&to_canonical_slope_definition(&d, None).unwrap()).unwrap();
+        analyse_slope(&mut s, &mut RunCtx::default()).unwrap();
+        warnings(&s, None)
+            .into_iter()
+            .find(|w| w.code == AnalysisWarningCode::ReinforcementShortEmbedment)
+            .map(|w| w.message)
+    };
+    let interface = json!({ "kind": "interface", "adhesion": 0, "frictionAngle": 20 });
+    assert_eq!(sheets(&[1.5], interface.clone()), None);
+    let one = sheets(&[1.5, 0.5], interface.clone()).unwrap();
+    assert!(
+        one.starts_with("Reinforcement 2 reaches less than the minimum embedment length"),
+        "{one}"
+    );
+    let two = sheets(&[0.5, 1.5, 0.2, 0.9], interface).unwrap();
+    assert!(two.starts_with("Reinforcement 1, 3 and 4 reach "), "{two}");
+    let off = json!({ "kind": "interface", "adhesion": 0, "frictionAngle": 20, "minEmbedment": 0 });
+    assert_eq!(sheets(&[0.5], off), None);
+}
+
+// ── rapid drawdown and combined strengths ─────────────────────────
+
+/// An upstream face, 15 m high at 2:1, with the reservoir drawn down from 13 m to its toe.
+fn upstream_face(model: Value, drawdown: bool) -> Slope {
+    let mut d = json!({
+        "coordinates": [[0, -10], [0, 0], [30, 15], [60, 15], [60, -10]],
+        "materials": [{ "name": "Fill", "model": model }],
+        "waterTable": { "mode": "custom", "value": [[0, 0], [60, 0]], "followBoundary": false },
+        "orientation": "rtl",
+        "customSearchPlanes": [{ "cx": 12, "cy": 32, "radius": 30 }],
+        "customPlanesOnly": true,
+    });
+    if drawdown {
+        d["rapidDrawdown"] = json!({ "waterBefore": [[0, 13], [60, 13]] });
+    }
+    let d: SlopeDefinition = serde_json::from_value(d).unwrap();
+    let mut s = build_slope(&to_canonical_slope_definition(&d, None).unwrap()).unwrap();
+    analyse_slope(&mut s, &mut RunCtx::default()).unwrap();
+    assert!(s.search().iter().any(|p| p.fos.is_some()));
+    s
+}
+
+fn with(mut model: Value, key: &str, value: Value) -> Value {
+    model[key] = value;
+    model
+}
+
+#[test]
+fn a_drawdown_with_shansep_soil_says_that_no_drained_strength_is_compared() {
+    let clay =
+        json!({ "kind": "shansep", "unitWeight": 18, "ratio": 0.25, "exponent": 0.8, "ocr": 2 });
+    let code = AnalysisWarningCode::DrawdownShansepNotChecked;
+    let on = warnings(&upstream_face(clay.clone(), true), None);
+    let found: Vec<_> = on.iter().filter(|w| w.code == code).collect();
+    assert_eq!(found.len(), 1);
+    assert!(found[0].message.contains("SHANSEP soil (Fill)"));
+    assert!(!on
+        .iter()
+        .any(|w| w.code == AnalysisWarningCode::DrawdownNoEnvelope));
+    assert!(!codes(&upstream_face(clay, false)).contains(&code));
+    assert!(!codes(&upstream_face(mc(19.0, 5.0, 28.0), true)).contains(&code));
+}
+
+#[test]
+fn a_drawdown_with_cohesive_soil_without_an_envelope_says_it_is_taken_as_free_draining() {
+    let code = AnalysisWarningCode::DrawdownNoEnvelope;
+    let has = |model: Value, drawdown: bool| codes(&upstream_face(model, drawdown)).contains(&code);
+    let soil = mc(19.0, 5.0, 28.0);
+    let on = warnings(&upstream_face(soil.clone(), true), None);
+    let found: Vec<_> = on.iter().filter(|w| w.code == code).collect();
+    assert_eq!(found.len(), 1);
+    assert!(found[0].message.contains("no drawdown envelope (Fill)"));
+    assert!(!has(soil.clone(), false));
+    let envelope = json!({ "cohesion": 15, "frictionAngle": 12 });
+    assert!(!has(with(soil.clone(), "drawdownStrength", envelope), true));
+    // no cohesion; and soil whose strength is (also) undrained
+    assert!(!has(mc(19.0, 0.0, 34.0), true));
+    assert!(!has(mc(19.0, 40.0, 0.0), true));
+    let combined = with(
+        with(soil, "cohesionUndrained", json!(40)),
+        "cFactor",
+        json!(1),
+    );
+    assert!(!has(combined, true));
+}
+
+#[test]
+fn a_combined_material_says_where_the_undrained_strength_replaces_a_negative_drained_one() {
+    let code = AnalysisWarningCode::CombinedUndrainedInTension;
+    let run = |method: &str, cohesion: f64, su: Option<f64>, high_pressure: bool| {
+        let mut model = mc(18.0, cohesion, 30.0);
+        if let Some(su) = su {
+            model = with(
+                with(model, "cohesionUndrained", json!(su)),
+                "cFactor",
+                json!(1),
+            );
+        }
+        // a clay under a dry fill; with rᵤ on top of the water line its
+        // pore pressure is above the normal stress where the line is high
+        let mut d = json!({
+            "coordinates": [[0, -10], [0, 10], [10, 10], [25, 0], [40, 0], [40, -10]],
+            "materials": [
+                { "name": "Fill", "model": mc(18.0, 5.0, 30.0) },
+                { "name": "Clay", "model": model },
+            ],
+            "materialBoundaries": [{ "coordinates": [[0, 3], [20.5, 3]], "materialName": "" }],
+            "regionAssignments": [
+                { "point": [5, 8], "materialName": "Fill" },
+                { "point": [5, -5], "materialName": "Clay" },
+            ],
+            "customSearchPlanes": [{ "cx": 22, "cy": 12, "radius": 15 }],
+            "customPlanesOnly": true,
+        });
+        if high_pressure {
+            d["materials"][1]["model"]["ru"] = json!(0.6);
+            d["waterTable"] =
+                json!({ "mode": "custom", "value": [[0, 6], [40, 6]], "freeWater": false });
+        }
+        let d: SlopeDefinition = serde_json::from_value(d).unwrap();
+        let mut s = build_slope(&to_canonical_slope_definition(&d, None).unwrap()).unwrap();
+        s.update_analysis_options(
+            &serde_json::from_value(json!({ "method": method, "intersliceFunction": "constant" }))
+                .unwrap(),
+        )
+        .unwrap();
+        analyse_slope(&mut s, &mut RunCtx::default()).unwrap();
+        assert!(s.search()[0].fos.is_some(), "{method}");
+        s
+    };
+    for method in ["Bishop", "Janbu", "Morgenstern-Price"] {
+        let s = run(method, 5.0, Some(8.0), true);
+        let on = warnings(&s, None);
+        let w = on.iter().find(|w| w.code == code).expect(method);
+        let n = w.count.unwrap();
+        assert!(n > 0);
+        assert!(w.message.starts_with(&format!("{n} slice")));
+        // those slices took the undrained strength, and not only for being lower
+        let slices = s.search()[0].slices.as_deref().unwrap();
+        let undrained = slices
+            .iter()
+            .filter(|x| x.undrained_governs == Some(true))
+            .count();
+        assert!(n < undrained, "{method}: {n} of {undrained}");
+        // the same with the base normal forces given by the caller
+        let mut copy = slices.to_vec();
+        let p = &s.search()[0];
+        let normals =
+            solved_effective_normals(&s, &mut copy, p.fos.unwrap(), p.lff_array.as_deref());
+        let given = warnings(&s, normals.as_deref());
+        assert_eq!(
+            given.iter().find(|w| w.code == code).unwrap().count,
+            Some(n)
+        );
+        // the undrained strength only where it is the lower one (also at the
+        // toe, where m_α < 0 at this low F); a material that is not combined
+        assert!(!codes(&run(method, 5.0, Some(8.0), false)).contains(&code));
+        assert!(!codes(&run(method, 5.0, None, false)).contains(&code));
     }
 }

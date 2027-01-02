@@ -1334,17 +1334,11 @@ pub fn build_fe_model(slope: &Slope, options: &FeModelOptions) -> Result<FeModel
             eq: &eq,
             neq,
             span,
-            materials: &materials,
-            el_material: &el_material,
             el_elastic: &el_elastic,
             gp_c: &gp_c,
             gp_phi: &gp_phi,
             gp_u: &gp_u,
             max_soil_e,
-            water_lines: &water_lines,
-            seepage_flow,
-            surface: slope.surface_line_xy(),
-            ymax,
         });
         x = built.x;
         y = built.y;

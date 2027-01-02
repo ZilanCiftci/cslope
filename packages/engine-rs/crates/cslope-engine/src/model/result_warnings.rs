@@ -7,11 +7,14 @@
 use crate::error::Result;
 use crate::js;
 use crate::math::polygon::outline_crossing;
+use crate::model::drawdown::drawdown_notes;
 use crate::model::input_limits::{clamped_options, option_notes};
+use crate::model::reinforcement::short_embedments;
 use crate::model::search::plane_key;
 use crate::model::slope::{AnalysisOptionsPatch, SearchPlane, Slope};
 use crate::model::solvers::{
-    evaluate_plane, janbu_correction_factor, solved_effective_normals, EvalScratch, MpSolver,
+    combined_slices_in_tension, evaluate_plane, janbu_correction_factor, solved_effective_normals,
+    EvalScratch, MpSolver,
 };
 use crate::model::surface_slide::{frictional_surface_slide, surface_slide_message};
 use crate::types::analysis::{
@@ -33,7 +36,14 @@ pub const M_ALPHA_WARNING_LIMIT: f64 = 0.2;
 /// counts as negative (a slice with N′ = 0 within rounding is not).
 const NEGATIVE_NORMAL_TOLERANCE: f64 = 1e-6;
 
+/// Text of "pile-bending-at-surface".
+const PILE_BENDING_MESSAGE: &str = "The bending capacity of a pile limits its force by the moment at the slip surface. The largest moment is in the pile below the slip surface (Duncan, Wright & Brandon 2014; Poulos 1995) and is not checked here: check it separately.";
+
 const BISHOP_NON_CIRCULAR_MESSAGE: &str = "Bishop's simplified method is defined for circular surfaces (Bishop 1955); on a non-circular surface (also the part of a composite circle along a firm base) its factor of safety depends on the moment axis. Use Spencer or Morgenstern-Price for them.";
+
+/// The same, stronger, when the critical surface is from the optimisation,
+/// which seeks the shapes where the method's factor is lowest.
+const BISHOP_OPTIMISED_MESSAGE: &str = "Bishop's simplified method is defined for circular surfaces (Bishop 1955), and this critical surface comes from the non-circular optimization. On a non-circular surface the factor of safety depends on the moment axis and is not reliable, and the optimization can make it too low. Use Spencer or Morgenstern-Price, and compare with the factor of safety without the optimization.";
 
 /// m_α of a slice at the factor of safety F (as the solvers form it).
 fn m_alpha(s: &Slice, fos: f64) -> f64 {
@@ -238,6 +248,60 @@ fn slices_text(n: usize, verb: [&str; 2]) -> String {
         "{n} {} of the critical surface {}",
         if n == 1 { "slice" } else { "slices" },
         if n == 1 { verb[0] } else { verb[1] }
+    )
+}
+
+/// Text of "drawdown-shansep-not-checked".
+fn drawdown_shansep_message(names: &[&str]) -> String {
+    format!(
+        "Rapid drawdown: the critical surface runs through SHANSEP soil ({}), which takes the undrained strength of its effective stress before drawdown. That strength is not compared with a drained strength after drawdown; the three-stage procedure uses the lower of the two (Duncan, Wright & Brandon 2014). The factor of safety may be too high where the effective stress after drawdown is low.",
+        names.join(", ")
+    )
+}
+
+/// Text of "drawdown-no-envelope".
+fn drawdown_no_envelope_message(names: &[&str]) -> String {
+    format!(
+        "Rapid drawdown: the critical surface runs through Mohr-Coulomb soil with cohesion and no drawdown envelope ({}). It is taken as free-draining, with its drained strength and the water after drawdown. Soil with a permeability of 10⁻⁴ cm/s or more can usually be assumed to drain (Duncan, Wright & Brandon 2014; EM 1110-2-1902); give the material a drawdown envelope if it does not drain during the drawdown.",
+        names.join(", ")
+    )
+}
+
+/// Text of "combined-undrained-in-tension".
+fn combined_in_tension_message(n: usize) -> String {
+    format!(
+        "{} the undrained strength of a combined material because the drained strength is negative (tension at the base). The guidance takes the lower of the drained and undrained strength for every part of the slip surface (SGI Vägledning 8; TK Geo 11) and does not treat a negative drained strength. Check the pore pressure at these slices, and consider a tension crack if they are near the crest.",
+        slices_text(n, ["takes", "take"])
+    )
+}
+
+/// Text of "reinforcement-short-embedment", for the elements at these indices.
+fn short_embedment_message(elements: &[usize]) -> String {
+    let numbers: Vec<String> = elements.iter().map(|k| (k + 1).to_string()).collect();
+    let (names, reach, carry, them) = match numbers.as_slice() {
+        [one] => (one.clone(), "reaches", "carries", "it"),
+        [rest @ .., last] => (
+            format!("{} and {last}", rest.join(", ")),
+            "reach",
+            "carry",
+            "them",
+        ),
+        [] => return String::new(),
+    };
+    format!(
+        "Reinforcement {names} {reach} less than the minimum embedment length behind the critical surface and {carry} no force there (FHWA-NHI-10-025, 2009, p. 9-14: only reinforcement that extends 1 m beyond the surface counts). Make {them} longer, or change the minimum embedment."
+    )
+}
+
+/// Text of "crack-depth-not-settled".
+fn crack_not_settled_message(n: usize) -> String {
+    format!(
+        "{} no factor of safety because the depth of the tension crack with developed strength did not settle; the minimum may be too high. This happens where a stiff upper layer lies on weaker soil. Compare with full strength, or with an entered crack depth no larger than the thickness of the upper layer (EM 1110-2-1902, p. C-36).",
+        if n == 1 {
+            "1 trial surface has".to_string()
+        } else {
+            format!("{n} trial surfaces have")
+        }
     )
 }
 
@@ -577,7 +641,7 @@ pub(crate) fn show_point(x: f64, y: f64) -> String {
 ///   moment arms (Fredlund and Krahn 1977); with no interslice shear,
 ///   horizontal force equilibrium is not satisfied, so the factor depends
 ///   on the axis. Spencer (1967) and Morgenstern and Price (1965) satisfy
-///   both and do not.
+///   both and do not. A surface from the optimisation gets a stronger text.
 /// - "frictional-surface-slide": a face of the ground surface in soil with
 ///   c′ = 0, dipping in the analysed direction within the search limits,
 ///   whose infinite-slope factor tan φ′/tan β is below the critical
@@ -614,6 +678,37 @@ pub(crate) fn show_point(x: f64, y: f64) -> String {
 /// - "model-edge": the critical surface enters or exits at an end of the
 ///   ground surface, the model's edge (model_edge_message): a wider model
 ///   may have a lower factor.
+/// - "pile-bending-at-surface": a pile has a bending capacity, which limits
+///   its force by the moment at the slip surface (M / arm); the largest
+///   moment is in the part of the pile below the slip surface (Duncan,
+///   Wright & Brandon 2014, pp. 267–269; Poulos 1995, p. 811) and is not
+///   checked.
+///
+/// - "drawdown-shansep-not-checked": rapid drawdown with a base in SHANSEP
+///   soil, whose undrained strength (of the effective stress before
+///   drawdown) is not compared with a drained one. "For the third stage, the
+///   drained or undrained strength is used, whichever is lower, to be
+///   conservative" (Duncan, Wright & Brandon 2014, p. 171).
+/// - "drawdown-no-envelope": rapid drawdown with a base in Mohr-Coulomb soil
+///   with cohesion and no drawdown envelope, which is taken as
+///   free-draining. "Most soils with coefficients of permeability of
+///   10⁻⁴ cm/s or more can be assumed to drain under normal rates of
+///   drawdown", others where the time factor T = cv·t/D² is 3 or more
+///   (Duncan, Wright & Brandon 2014, p. 169, eq. 9.1; the same permeability
+///   in USACE EM 1110-2-1902 (2003), p. 2-11). Not with φ = 0 or the
+///   undrained strength of a combined analysis: these are not drained.
+/// - "combined-undrained-in-tension": slices in a combined material that take
+///   the undrained strength because the drained one is negative
+///   (combined_slices_in_tension). The guidance takes the lower of the two
+///   for every part of the slip surface (SGI Vägledning 8, p. 49; TK Geo 11,
+///   section 2.2.2) and does not say what a negative drained strength is.
+/// - "reinforcement-short-embedment": elements with interface pullout that
+///   carry nothing on the critical surface because they reach less than
+///   their minimum embedment length behind it (reinforcement.rs,
+///   short_embedments; FHWA-NHI-10-025, 2009, p. 9-14).
+/// - "crack-depth-not-settled": trial surfaces that lost their factor to a
+///   crack depth that did not settle (solvers.rs,
+///   evaluate_developed_crack), with their number.
 ///
 /// Only the critical surface is checked (all surfaces when none solved, and
 /// those left out for "lower-bishop-factor").
@@ -662,13 +757,35 @@ pub fn analysis_warnings(
     }
 
     let crit = slope.search().iter().find(|p| p.fos.is_some());
+    if crit.is_some() && slope.piles().iter().any(|p| p.moment_capacity.is_some()) {
+        warnings.push(warn(
+            AnalysisWarningCode::PileBendingAtSurface,
+            PILE_BENDING_MESSAGE.to_string(),
+        ));
+    }
+    let not_settled = slope
+        .search()
+        .iter()
+        .filter(|p| p.rejection == Some(SurfaceRejection::CrackDepthNotSettled))
+        .count();
+    if not_settled > 0 && crit.is_some() {
+        warnings.push(warn(
+            AnalysisWarningCode::CrackDepthNotSettled,
+            crack_not_settled_message(not_settled),
+        ));
+    }
     if let Some(crit) = crit {
         if slope.method() == AnalysisMethod::Bishop
             && (crit.points.is_some() || crit.composite.is_some())
         {
             warnings.push(warn(
                 AnalysisWarningCode::BishopNonCircular,
-                BISHOP_NON_CIRCULAR_MESSAGE.to_string(),
+                if crit.optimised == Some(true) {
+                    BISHOP_OPTIMISED_MESSAGE
+                } else {
+                    BISHOP_NON_CIRCULAR_MESSAGE
+                }
+                .to_string(),
             ));
         }
     }
@@ -751,6 +868,37 @@ pub fn analysis_warnings(
         return Ok(warnings);
     };
     let fos = crit.fos.expect("the critical plane has a factor");
+
+    let drawdown = drawdown_notes(slope, crit_slices)?;
+    if !drawdown.shansep.is_empty() {
+        warnings.push(warn(
+            AnalysisWarningCode::DrawdownShansepNotChecked,
+            drawdown_shansep_message(&drawdown.shansep),
+        ));
+    }
+    if !drawdown.no_envelope.is_empty() {
+        warnings.push(warn(
+            AnalysisWarningCode::DrawdownNoEnvelope,
+            drawdown_no_envelope_message(&drawdown.no_envelope),
+        ));
+    }
+    let in_tension = combined_slices_in_tension(slope, crit_slices, fos, crit.lff_array.as_deref());
+    if in_tension > 0 {
+        warnings.push(AnalysisWarning {
+            count: Some(in_tension),
+            ..warn(
+                AnalysisWarningCode::CombinedUndrainedInTension,
+                combined_in_tension_message(in_tension),
+            )
+        });
+    }
+    let short = short_embedments(slope, crit_slices);
+    if !short.is_empty() {
+        warnings.push(warn(
+            AnalysisWarningCode::ReinforcementShortEmbedment,
+            short_embedment_message(&short),
+        ));
+    }
 
     // (solved on a copy: see the documentation above)
     let mut solved_copy: Option<Vec<Slice>> = None;

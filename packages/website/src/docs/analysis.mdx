@@ -24,7 +24,7 @@ Open **Model › Analysis › Options**. The settings apply to the active model.
 The [theory](/docs/theory) page gives the equations. The **Tolerance** is the convergence limit on the factor of safety.
 
 <Callout type="warning" title="Bishop on non-circular surfaces">
-  Bishop's simplified method is defined for circular surfaces (Bishop 1955). On a non-circular surface (a polyline you draw, or one from non-circular optimization) cSlope takes the moments about an axis point, and because the method does not satisfy horizontal force equilibrium the factor of safety depends on where that point is. On a composite surface along a weak seam it ranges from 1.36 to 1.41 for different axis points, while Spencer's method gives 1.379 for all of them. cSlope still computes it, and the results then show a warning. Use Spencer or Morgenstern-Price for non-circular surfaces.
+  Bishop's simplified method is defined for circular surfaces (Bishop 1955). On a non-circular surface (a polyline you draw, or one from non-circular optimization) cSlope takes the moments about an axis point, and because the method does not satisfy horizontal force equilibrium the factor of safety depends on where that point is. On a composite surface along a weak seam it ranges from 1.36 to 1.41 for different axis points, while Spencer's method gives 1.379 for all of them. cSlope still computes it, and the results then show a warning. The non-circular optimization can make the factor too low, because it seeks the surfaces where the method gives the least ([Too low a factor after the optimization](/docs/search#too-low-a-factor-after-the-optimization)). Use Spencer or Morgenstern-Price for non-circular surfaces.
 </Callout>
 
 <Callout type="tip">
@@ -38,9 +38,40 @@ The [theory](/docs/theory) page gives the equations. The **Tolerance** is the co
 ## Tension crack
 
 - **Tension crack depth (m)**: a vertical crack at the upper end of the slip surface, in which the soil carries no shear. 0 means no crack.
-- **Tension crack depth from the soil (Rankine)**: compute the depth from the strength at the crest, $z_c = 2c/(\gamma\sqrt{K_a}) - q/\gamma$, instead of entering it. The depth field then shows *Auto*.
+- **Tension crack depth from the soil (Rankine)**: compute the depth from the strength at the crest, instead of entering it. The depth field then shows *Auto*, and **Strength in the crack depth** chooses between full strength (the default) and developed strength ([below](#crack-depth-from-the-soil)).
 - **Crack at base angle (°)**: a crack where the slip surface flattens to this inclination. From the entry, the part of the surface steeper than the angle is cut off and the surface ends at a vertical crack there, as deep as the surface is below the ground at that point. Often 45° + φ/2 (the active wedge) or about 60°. 0 means none. With a crack depth as well, the crack further from the entry governs; the water in the crack fills its share of the depth there. When a surface enters steeper than 70° and the slices on that part hold only by tension at the base (any method), or Spencer or Morgenstern-Price finds no complete equilibrium there, the result (or the message that no surface was found) says so and points here: cohesion along a nearly vertical base can only hold the slice with tension at its base, and cutting that part off usually gives a solution.
 - **Water in crack (%)**: how full the crack is with water, from 0 to 100 %. The water pushes on the sliding mass.
+
+### Crack depth from the soil
+
+The automatic depth is the depth to which the active earth pressure of Rankine's theory is tension in the soil at the crest: $\sigma_a = (\gamma z + q)K_a - 2c\sqrt{K_a} = 0$. cSlope computes it for every trial surface, where the crack meets the ground. **Strength in the crack depth** sets which strength goes into it:
+
+| Choice | Depth | Earth pressure coefficient |
+| --- | --- | --- |
+| **Full strength (c, tan φ)**, the default | $z_c = \dfrac{2c}{\gamma\sqrt{K_a}} - \dfrac{q}{\gamma}$ | $\tan^2(45^\circ - \varphi/2)$ |
+| **Developed strength (c/F, tan φ/F)** | $z_c = \dfrac{2c_D}{\gamma\sqrt{K_{a,D}}} - \dfrac{q}{\gamma}$, with $c_D = \dfrac{c}{F}$ and $\tan\varphi_D = \dfrac{\tan\varphi}{F}$ | $\tan^2(45^\circ - \varphi_D/2)$ |
+
+- $c$ and $\varphi$: the strength of the soil just below the ground, also in layered soil. For undrained clay $c = c_u$ and $\varphi = 0$, so that $z_c = 2c_u/\gamma - q/\gamma$. A combined material uses its drained strength. With [partial factors](#partial-factors) they are design values, and F is then the over-design factor.
+- $\gamma$: the unit weight of that soil.
+- $q$: distributed loads and free water on the ground there. A load makes the crack shallower.
+- $F$: the factor of safety of the same trial surface.
+
+The developed strength is the part of the strength the slope needs to stand. The formula is that of the US Army Corps of Engineers' EM 1110-2-1902 (2003): eq. 2-4 on p. 2-6, with eqs. 2-5 and 2-6 on p. 2-8, and eq. C-36 on p. C-36. Duncan, Wright and Brandon (2014, p. 236, eq. 14.4) give the same. These sources have no surcharge; the term $q/\gamma$ follows from the same earth pressure. With $F = 1$ the two choices are the same. With $F > 1$ the developed strength gives a shallower crack, with $F < 1$ a deeper one.
+
+**When to use developed strength.** The manual gives its formula for total stresses, level ground behind the crest and homogeneous soil (pp. 2-6 and C-36). For effective stresses it says that Rankine's theory can be used too, with c′, φ′ and the appropriate pore pressures (p. 2-9); cSlope's depth takes no account of the pore pressure in the soil, with either choice. The purpose of the crack is to remove tension, not compression: the right depth is the one that gives the lowest factor of safety (p. 2-6). A deeper crack also removes soil in compression, and the factor of safety becomes too high (Duncan, Wright and Brandon 2014, pp. 236–237). Full strength gives such a deep crack when F is well above 1. In a check on cSlope's verification problems, a quarter of those with F between 1.9 and 3 came out more than 5 % higher with full strength than with developed strength, at most 13 %; near F = 1 the two agree. If the slope has a high factor of safety, compare the two, or enter some depths by hand and take the one with the lowest factor (not with water in the crack: the factor then keeps falling with the depth, p. 237 of the same book).
+
+**How F and the depth are matched.** The depth needs F, and F depends on the depth. The manual lets you estimate F beforehand (p. 2-9), and the book to repeat the calculation with the new depth (p. 236). cSlope does the repetition for every trial surface: it starts with the depth for F = 1, solves F, computes the depth with that F, and goes on until F changes by less than **Tolerance**. If that fails it starts again from no crack. The start, the tolerance and the limit of 15 rounds per start (the solver's own limit on iterations) are cSlope's own way of carrying out the repetition, not part of the manual.
+
+- **What it costs.** Most surfaces need two or three rounds, and a search takes about three times as long as with full strength (between 2 and 9 times in our checks).
+- **When it does not settle.** On a few surfaces the depth swings between two values, mostly where F is below 1, or where a stiff upper layer lies on weaker soil and the computed crack goes through it. Such a surface gets no factor of safety and is left out, and the result says how many there were ([Troubleshooting](/docs/troubleshooting#crack-depth-that-does-not-settle)).
+
+**What the result shows.** The row **Tension crack** in the summary gives the depth on the critical surface and the strength it was computed with, for example *3.92 m (developed strength)*. The summary pages of the PDF have the same row and the choice among the options. The strength is left out for a depth you entered, and where **Crack at base angle** set the crack.
+
+**Limits.** The formula does not know the layers under the crest. For an embankment on weak soil, a computed depth larger than the height of the embankment should be replaced by that height: the crack should not go into the weak foundation (EM 1110-2-1902, p. C-36). cSlope does not do this by itself; clear the automatic depth and enter the height.
+
+### Dry crust as a cracked layer
+
+The Swedish guidance has another way for clay slopes, where the dry crust (*torrskorpa*) is a considerable part of the slope's height. SGI Vägledning 8 (section 4.1.6, p. 51) takes the crack through the whole dry crust and filled with water: the crust has its saturated unit weight and no strength in the cracked zone, and the water in the crack pushes horizontally on the sliding mass. To model it by hand, leave the automatic depth off, enter the thickness of the dry crust as **Tension crack depth (m)** and set **Water in crack (%)** to 100. The soil in the crack then carries no shear.
 
 ## Partial factors
 
@@ -74,17 +105,98 @@ Which factor applies depends on the material. Undrained models, and Mohr-Coulomb
 
 ## 3D effects (temporary slopes)
 
-Tick **3D effects (SGI Vägledning 8)** under **Design** to add the factor of safety of a temporary excavation opened in stages, after SGI's guidance (Vägledning 8, *Temporära slänter*, 2024, section 2.1). The stage of length $L$ is bounded by two plane end faces, whose undrained shear strength adds resisting moment to each circular surface of the 2D analysis:
+A temporary excavation that is opened in short stages is more stable than a long one: a slide has to shear through the soil at both ends of the stage too. Tick **3D effects (SGI Vägledning 8)** under **Design** in the options to add this to the 2D analysis. The method is that of SGI's guidance: Sabattini, Hall, Ekstrand & Thorén (2024), *Temporära slänter*, annex to SGI Vägledning 8, section 2.1, called the annex below. It gives a factor $F_{3D}$ beside the 2D factor of safety, which does not change.
 
-$$F_P = F_{2D} + \frac{2 \int c_u\, r\, dA}{L\, M_E}, \qquad F_{3D} = F_{2D} + k \cdot 0.75\,(F_P - F_{2D})$$
+### The equations
 
-with $M_E$ the surface's driving moment, the integral over the end face's cohesive soil ($r$ the distance to the circle's center) and $k = 1$ for infinitely overstrong adjacent stability (eq. 2-3) or $k = 1 - F_{2D,\text{krit},\min} / F_{2D,\text{överstark},\min}$ for finite (eq. 2-4).
+The slide is the circular surface of the 2D analysis, as long as the stage and cut off by a plane end face at each end. $F_P$ is its factor of safety with the two plane end faces, and $F_{3D}$ the factor for the curved ends of a real slide, which gain less. The numbers are the annex's own:
+
+$$F_{3D} = F_{2D} + 0.75\,(F_P - F_{2D}) \qquad \text{(2-1), infinitely overstrong adjacent stability}$$
+
+$$F_{2D} = \frac{M_R}{M_E} \qquad \text{(2-2)}$$
+
+$$F_P = \frac{M_R\, L + 2\, A\, C\, c_u}{M_E\, L} \qquad \text{(2-3)}$$
+
+$$F_{3D} = F_{2D} + \left(1 - \frac{F_{2D,\text{krit},\min}}{F_{2D,\text{överstark},\min}}\right) 0.75\,(F_P - F_{2D}) \qquad \text{(2-4), finite}$$
+
+| Term | Meaning |
+| --- | --- |
+| $F_{2D}$ | The 2D factor of the surface |
+| $M_R$, $M_E$ | The resisting and the driving moment of the surface about its center, per meter. cSlope takes $M_E$ from the weight of the soil and the loads |
+| $L$ | The length of the critical stretch (the stage) |
+| $A$ | The area of cohesive soil in one end face |
+| $C$ | The lever arm of that area to the center of the circle |
+| $c_u$ | The undrained shear strength in the end face |
+| $F_{2D,\text{krit},\min}$ | The critical F2D: the smallest 2D factor of the analysis |
+| $F_{2D,\text{överstark},\min}$ | The smallest 2D factor of the stronger stretches beside the stage |
+
+cSlope does not use one mean value of $c_u$ and one lever arm. It adds up $c_u\, r\, dA$ over the end face ($r$ is the distance to the center), so layers and a strength that varies with depth are counted where they are. The strength is the undrained one without anisotropy (its direct value), for a combined clay its Su, and the design value when partial factors are on.
+
+$F_{3D}$ is computed for the circular surfaces of the search, and the smallest is reported. It is generally on a shallower surface than the critical 2D one, which is why the annex asks for several surfaces to be checked (p. 13). Use a search with enough circles, shallow ones included.
+
+### The settings
 
 - **Stage length L (m)**: the length of the excavation open at a time.
-- **Adjacent F (2D, empty = no limit)**: $F_{2D,\text{överstark},\min}$ of the stretches beside the stage; leave it empty for infinitely overstrong adjacent stability.
+- **Adjacent F (2D, empty = no limit)**: the smallest 2D factor of the stretches beside the stage; see [Adjacent F](#adjacent-f) below.
+- **Limit F3D to 1.25 × F2D**: on by default; see [The limit](#the-limit-to-125--f2d) below.
 - **Materials excluded from the end faces**: materials left out of the end faces, for example a fissured dry crust. Friction soil never counts.
 
-The result is the smallest $F_{3D}$ over the circular surfaces of the search, which is generally on a shallower surface than the critical 2D one. The end faces take the undrained strength without anisotropy (its direct value), for a combined clay its Su, as design values when partial factors are on. The guidance applies to total stress analysis of normally to lightly overconsolidated clay; a 3D factor more than 25 % above the critical 2D factor is to be judged with care, and the result shows a warning then.
+### The limit to 1.25 × F2D
+
+With **Limit F3D to 1.25 × F2D** ticked, the reported $F_{3D}$ is never more than 1.25 times the critical F2D. It is ticked unless you turn it off, also in models saved before the setting existed.
+
+**Where 25 % comes from.** The annex (p. 13) says that a computed 3D factor is to be judged with care, among other cases when it is more than about 25 % above the critical 2D factor. It asks for judgment and does not set a limit. Making it a limit that is on by default is a choice made for cSlope.
+
+**When the limit takes effect**, the result shows the limited $F_{3D}$, the value the equations gave as *F3D without the limit*, and a note with both. The PDF summary has the same rows. The surface shown is still the one with the smallest $F_{3D}$ by the equations: the limit changes the reported value, not the choice of surface.
+
+**When the limit is off**, the result shows what the equations give. If that is more than 25 % above the critical F2D, a warning says that it is to be judged with care. The judgment is then yours.
+
+A result saved by an earlier version keeps its $F_{3D}$ until you run the analysis again. Where a new run would limit it (the saved $F_{3D}$ is more than 25 % above the critical $F_{2D}$), the result is marked out of date when the project is opened.
+
+### Adjacent F
+
+Leave the field empty only when the stretches beside the stage cannot take part in a slide, for example where the ground beside the excavation is flat. The annex calls this infinitely overstrong adjacent stability, and eq. 2-1 applies. It also says that this is not very common in reality (p. 18). In other cases, analyze the section beside the stage in 2D and enter its smallest factor of safety. If the two sides differ, enter the lower one.
+
+With a value, eq. 2-4 applies: the weaker the adjacent stretches, the less of the 3D effect counts. If their factor is the same as the critical F2D, nothing of it is left.
+
+**cSlope does not check this value, and does not limit F3D to it.** The annex says that the 3D factor can never be higher than the 2D factor of the overstrong sides (p. 12). Compare them yourself: if the reported $F_{3D}$ is higher than the 2D factor of an adjacent stretch, do not use the higher value.
+
+### When the method applies
+
+The annex sets these conditions (pp. 12–15). Apart from which soil counts in the end faces, cSlope does not check them:
+
+- The clay is normally to lightly overconsolidated.
+- The analysis is a total stress analysis: both the 2D factor and the end faces rest on the undrained shear strength.
+- The stretch is open or loaded for so short a time that a failure would be undrained.
+- Only cohesive soil counts in the end faces. cSlope leaves friction soil out.
+- The slide reaches at least the length $L$ in plan. Shallow surfaces that are smaller than that have a strongly limited 3D effect or none, and the equations can then give results **on the unsafe side**, above all with infinitely or nearly infinitely overstrong adjacent stability. Compare the size of the reported surface with $L$. The PDF summary gives its center and radius.
+- The geometry can be described with one critical stretch and its overstrong sides. If it cannot, the annex asks for caution, with sensitivity analyses or a three-dimensional finite element analysis as a complement.
+
+The driving moment leaves out reinforcement, piles, water in a tension crack and free water above the ground. The result warns when the model has them.
+
+### Example
+
+The annex works through four surfaces in the same section (Tables 2-2 and 2-3, pp. 17–18), with $c_u$ = 8 kPa and $L$ = 7 m. For surface 1:
+
+$$F_{2D} = \frac{780}{815} = 0.957, \qquad F_P = \frac{780 \cdot 7 + 2 \cdot 26 \cdot 6.0 \cdot 8}{815 \cdot 7} = 1.395$$
+
+$$F_{3D} = 0.957 + 0.75\,(1.395 - 0.957) = 1.29 \quad \text{(2-1)}$$
+
+With an adjacent 2D factor of 1.50 and the critical 2D factor 0.88, the 3D effect is multiplied by 1 − 0.88/1.50 = 0.41, and $F_{3D}$ = 1.09 (2-4). The annex's table for all four, with two decimals:
+
+| Surface | $M_R$ (kNm/m) | $M_E$ (kNm/m) | $A$ (m²) | $C$ (m) | 2D factor $F_{2D}$ | Plane ends $F_P$ | $F_{3D}$, infinitely overstrong | $F_{3D}$, adjacent F = 1.50 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 780 | 815 | 26 | 6.0 | 0.96 | 1.39 | 1.29 | 1.09 |
+| 2 | 1175 | 1300 | 43 | 6.4 | 0.90 | 1.39 | **1.27** | **1.05** |
+| 3 | 1675 | 1905 | 74 | 7.7 | **0.88** | 1.56 | 1.39 | 1.09 |
+| 4 | 2080 | 2320 | 98 | 8.0 | 0.90 | 1.67 | 1.48 | 1.14 |
+
+Surface 3 is critical in 2D, but surface 2 has the smallest $F_{3D}$. With these four surfaces cSlope would report:
+
+| Adjacent F | Limit on (1.25 × 0.88 = 1.10) | Limit off |
+| --- | --- | --- |
+| Empty | **1.10**, with 1.27 as *F3D without the limit* and a note | **1.27**, with the warning (44 % above 0.88) |
+| 1.50 | **1.05**; the limit is not reached | **1.05** |
 
 ## Finite elements (experimental)
 
@@ -156,7 +268,7 @@ The result summary lists, under *Finite elements*:
 
 ## Search
 
-Iterations, direction, minimum depth and area, and non-circular optimization are described in [Slip surface search](/docs/search).
+Iterations, direction, minimum depth and area, the largest entry and exit angles, and non-circular optimization are described in [Slip surface search](/docs/search).
 
 ## Running the analysis
 

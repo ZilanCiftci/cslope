@@ -77,6 +77,7 @@ export const PROBLEMS: RawCase[] = [
     publicNote: "Arai & Tagyo's Bishop value 1.138 is about 2 % above the other programs (1.112–1.118 with Bishop).",
     notes: [
       "Arai & Tagyo 1.138; commercial program B 1.190.",
+      "Arai & Tagyo's Fig. 13 (p. 49) labels the point where the water table leaves the slope 14 m below the crest but draws it 12 m below, to the scale of its other dimensions; the model follows the drawing.",
     ],
     fem: {"flowRule": "non-associated", "references": [{"value": 1.09, "source": "Commercial program I", "method": "finite-element strength reduction (verification manual, problem 12)", "kind": "numerical", "precision": 0.01}], "note": "The program's finite element manual gives no elastic parameters, dilation or mesh; it is run with ψ = 0 and cSlope's defaults (E = 100 MPa, ν = 0.3)."},
   },
@@ -301,7 +302,7 @@ export const PROBLEMS: RawCase[] = [
     units: "SI",
     inputFromFigure: true,
     description: "5 m embankment (φ′ = 35°) on four soft clays with Su increasing with depth (Borges & Cardoso Table 6, p. 408: clay 3 from 16 to 18.4 kPa, clay 4 from 18.4 to 55.1 kPa), a 200 kN/m geosynthetic at y = 1 m (axial, active, not anchored, interface friction 33.7° on both faces); a commercial program's critical circle.",
-    definition: {"materials":[{"name":"Embankment","model":{"kind":"mohr-coulomb","unitWeight":20,"cohesion":0,"frictionAngle":35}},{"name":"Clay 1","model":{"kind":"undrained","unitWeight":17,"undrainedShearStrength":33,"suRefDepth":0,"suRateOfChange":0}},{"name":"Clay 2","model":{"kind":"undrained","unitWeight":17,"undrainedShearStrength":16,"suRefDepth":-1,"suRateOfChange":0}},{"name":"Clay 3","model":{"kind":"undrained","unitWeight":17,"undrainedShearStrength":16,"suRefDepth":-4.5,"suRateOfChange":0.95}},{"name":"Clay 4","model":{"kind":"undrained","unitWeight":17,"undrainedShearStrength":18.375,"suRefDepth":-7,"suRateOfChange":2.625}}],"coordinates":[[-30,-21],[-30,0],[0,0],[6.15,5],[36.41,5],[42.56,0],[45,0],[45,-21]],"materialBoundaries":[{"coordinates":[[-30,0],[45,0]],"materialName":""},{"coordinates":[[-30,-1],[45,-1]],"materialName":""},{"coordinates":[[-30,-4.5],[45,-4.5]],"materialName":""},{"coordinates":[[-30,-7],[45,-7]],"materialName":""}],"regionAssignments":[{"point":[21.28,4.5],"materialName":"Embankment"},{"point":[7.5,-0.5],"materialName":"Clay 1"},{"point":[7.5,-1.5],"materialName":"Clay 2"},{"point":[7.5,-5],"materialName":"Clay 3"},{"point":[7.5,-7.5],"materialName":"Clay 4"}],"reinforcements":[{"x1":1.23,"y1":1,"x2":41.33,"y2":1,"tensileCapacity":200,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"active","pullout":{"kind":"interface","adhesion":0,"frictionAngle":33.7}}],"orientation":"rtl","customSearchPlanes":[{"cx":3.46552,"cy":5.66415,"radius":13.27611}],"customPlanesOnly":true},
+    definition: {"materials":[{"name":"Embankment","model":{"kind":"mohr-coulomb","unitWeight":20,"cohesion":0,"frictionAngle":35}},{"name":"Clay 1","model":{"kind":"undrained","unitWeight":17,"undrainedShearStrength":33,"suRefDepth":0,"suRateOfChange":0}},{"name":"Clay 2","model":{"kind":"undrained","unitWeight":17,"undrainedShearStrength":16,"suRefDepth":-1,"suRateOfChange":0}},{"name":"Clay 3","model":{"kind":"undrained","unitWeight":17,"undrainedShearStrength":16,"suRefDepth":-4.5,"suRateOfChange":0.95}},{"name":"Clay 4","model":{"kind":"undrained","unitWeight":17,"undrainedShearStrength":18.375,"suRefDepth":-7,"suRateOfChange":2.625}}],"coordinates":[[-30,-21],[-30,0],[0,0],[6.15,5],[36.41,5],[42.56,0],[45,0],[45,-21]],"materialBoundaries":[{"coordinates":[[-30,0],[45,0]],"materialName":""},{"coordinates":[[-30,-1],[45,-1]],"materialName":""},{"coordinates":[[-30,-4.5],[45,-4.5]],"materialName":""},{"coordinates":[[-30,-7],[45,-7]],"materialName":""}],"regionAssignments":[{"point":[21.28,4.5],"materialName":"Embankment"},{"point":[7.5,-0.5],"materialName":"Clay 1"},{"point":[7.5,-1.5],"materialName":"Clay 2"},{"point":[7.5,-5],"materialName":"Clay 3"},{"point":[7.5,-7.5],"materialName":"Clay 4"}],"reinforcements":[{"x1":1.23,"y1":1,"x2":41.33,"y2":1,"tensileCapacity":200,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"active","pullout":{"kind":"interface","adhesion":0,"frictionAngle":33.7,"scaleFactor":1,"minEmbedment":0}}],"orientation":"rtl","customSearchPlanes":[{"cx":3.46552,"cy":5.66415,"radius":13.27611}],"customPlanesOnly":true},
     checks: [
       {"method":"Morgenstern-Price","label":"Morgenstern-Price (half-sine)","published":1.171,"publishedBy":"Commercial program B","options":{"porePressureHead":"vertical","slices":60}},
       {"method":"Bishop","label":"Bishop simplified","published":1.17,"publishedBy":"Commercial program B","options":{"porePressureHead":"vertical","slices":60}},
@@ -309,6 +310,7 @@ export const PROBLEMS: RawCase[] = [
     notes: [
       "Clay 3: 16 → 18.375 kPa, clay 4: 18.375 → 55.125 kPa (2.625 kPa/m), the unrounded values of Table 55. The commercial program B circle is digitised.",
       "The manual gives the geosynthetic's strength and interface friction but not whether commercial program B divides its force by F; as a passive force cSlope gives 1.143 (M-P) / 1.143 (Bishop), 2.4 % below commercial program B, so the active force is kept.",
+      "The geosynthetic's pullout has scale factor α = 1 and no minimum embedment: the manual gives the interface friction and names neither.",
       "Borges & Cardoso's 1.15 belongs to their circle B with the geosynthetic at 0.9 m and its force in the resisting moment; it is checked in V010b on that input. This problem is commercial program B's version. program D 1.153 with the earlier input (clay 4 at 1.314 kPa/m).",
     ],
   },
@@ -320,13 +322,14 @@ export const PROBLEMS: RawCase[] = [
     units: "SI",
     inputFromFigure: true,
     description: "The V010 embankment as Borges & Cardoso analyze it: the 200 kN/m geosynthetic at 0.9 m height (p. 407) with its full horizontal force in the resisting moment (passive), on their circle B (3.0, 8.0, R = 15.04).",
-    definition: {"materials":[{"name":"Embankment","model":{"kind":"mohr-coulomb","unitWeight":20,"cohesion":0,"frictionAngle":35}},{"name":"Clay 1","model":{"kind":"undrained","unitWeight":17,"undrainedShearStrength":33,"suRefDepth":0,"suRateOfChange":0}},{"name":"Clay 2","model":{"kind":"undrained","unitWeight":17,"undrainedShearStrength":16,"suRefDepth":-1,"suRateOfChange":0}},{"name":"Clay 3","model":{"kind":"undrained","unitWeight":17,"undrainedShearStrength":16,"suRefDepth":-4.5,"suRateOfChange":0.95}},{"name":"Clay 4","model":{"kind":"undrained","unitWeight":17,"undrainedShearStrength":18.375,"suRefDepth":-7,"suRateOfChange":2.625}}],"coordinates":[[-30,-21],[-30,0],[0,0],[6.15,5],[36.41,5],[42.56,0],[45,0],[45,-21]],"materialBoundaries":[{"coordinates":[[-30,0],[45,0]],"materialName":""},{"coordinates":[[-30,-1],[45,-1]],"materialName":""},{"coordinates":[[-30,-4.5],[45,-4.5]],"materialName":""},{"coordinates":[[-30,-7],[45,-7]],"materialName":""}],"regionAssignments":[{"point":[21.28,4.5],"materialName":"Embankment"},{"point":[7.5,-0.5],"materialName":"Clay 1"},{"point":[7.5,-1.5],"materialName":"Clay 2"},{"point":[7.5,-5],"materialName":"Clay 3"},{"point":[7.5,-7.5],"materialName":"Clay 4"}],"reinforcements":[{"x1":1.107,"y1":0.9,"x2":41.453,"y2":0.9,"tensileCapacity":200,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"interface","adhesion":0,"frictionAngle":33.7}}],"orientation":"rtl","customSearchPlanes":[{"cx":3.0,"cy":8.0,"radius":15.04}],"customPlanesOnly":true},
+    definition: {"materials":[{"name":"Embankment","model":{"kind":"mohr-coulomb","unitWeight":20,"cohesion":0,"frictionAngle":35}},{"name":"Clay 1","model":{"kind":"undrained","unitWeight":17,"undrainedShearStrength":33,"suRefDepth":0,"suRateOfChange":0}},{"name":"Clay 2","model":{"kind":"undrained","unitWeight":17,"undrainedShearStrength":16,"suRefDepth":-1,"suRateOfChange":0}},{"name":"Clay 3","model":{"kind":"undrained","unitWeight":17,"undrainedShearStrength":16,"suRefDepth":-4.5,"suRateOfChange":0.95}},{"name":"Clay 4","model":{"kind":"undrained","unitWeight":17,"undrainedShearStrength":18.375,"suRefDepth":-7,"suRateOfChange":2.625}}],"coordinates":[[-30,-21],[-30,0],[0,0],[6.15,5],[36.41,5],[42.56,0],[45,0],[45,-21]],"materialBoundaries":[{"coordinates":[[-30,0],[45,0]],"materialName":""},{"coordinates":[[-30,-1],[45,-1]],"materialName":""},{"coordinates":[[-30,-4.5],[45,-4.5]],"materialName":""},{"coordinates":[[-30,-7],[45,-7]],"materialName":""}],"regionAssignments":[{"point":[21.28,4.5],"materialName":"Embankment"},{"point":[7.5,-0.5],"materialName":"Clay 1"},{"point":[7.5,-1.5],"materialName":"Clay 2"},{"point":[7.5,-5],"materialName":"Clay 3"},{"point":[7.5,-7.5],"materialName":"Clay 4"}],"reinforcements":[{"x1":1.107,"y1":0.9,"x2":41.453,"y2":0.9,"tensileCapacity":200,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"interface","adhesion":0,"frictionAngle":33.7,"scaleFactor":1,"minEmbedment":0}}],"orientation":"rtl","customSearchPlanes":[{"cx":3.0,"cy":8.0,"radius":15.04}],"customPlanesOnly":true},
     checks: [
       {"method":"Bishop","label":"Bishop simplified","published":1.15,"publishedBy":"Borges & Cardoso","options":{"porePressureHead":"vertical","slices":60}},
     ],
     paper: [{"value": 1.19, "method": "authors' moment method, circle A", "source": "Borges & Cardoso (2002)"}, {"value": 1.22, "method": "finite elements, circle A", "source": "Borges & Cardoso (2002)"}],
     publicNote: "Borges & Cardoso use their own moment-equilibrium method of slices on circles (Kaniraj & Abdullah 1993 with their improvements); simplified Bishop is the nearest of cSlope's methods. Circle B's coordinates and the geosynthetic level are printed in the paper (Table 11, p. 407).",
     notes: [
+      "The geosynthetic's pullout has scale factor α = 1 and no minimum embedment: the paper integrates the full adhesive and frictional stresses along the interfaces up to the cut point (eqs. 6a and 6b).",
       "Table 11 confirms the level: the reinforcement's resisting moments 820 and 1420 kNm/m are 200 × (Y0 − 0.9) for the two circles. cSlope on circle B: Bishop 1.1585, Morgenstern-Price 1.1582. Circle A gives 1.19 (limit equilibrium) and 1.22 (finite elements) in the paper; cSlope 1.161 on it (docs/kallor/borges-cardoso-2002.md).",
     ],
   },
@@ -342,7 +345,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":1.23,"publishedBy":"Commercial program A","options":{"porePressureHead":"vertical","slices":60}},
     ],
     paper: [{"value": 1.25, "source": "Borges & Cardoso (2002)"}],
-    publicNote: "Borges & Cardoso print two decimals and do not name the method; the other programs differ from them by up to 2.5 %.",
+    publicNote: "Borges & Cardoso print two decimals, from their own limit equilibrium method for circles (moment equilibrium, F = resisting / overturning moment); the other programs differ from them by up to 2.5 %.",
     notes: [
       "Borges & Cardoso 1.25; program D 1.218 on the same input. commercial program A reports Bishop only (the authors' moment method).",
       "Borges & Cardoso's limit-equilibrium values come from their own moment method (section 3, appendix A). Their 1.25 is the limit-equilibrium value on the finite-element critical circle A; the finite-element analysis itself gives 1.15 (Table 12). They model pull-out by interface friction 30.96° without adhesion (p. 408); with that instead of the 1.3 m development length cSlope gives the same FOS on all three circles.",
@@ -360,7 +363,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":1.22,"publishedBy":"Commercial program A","options":{"porePressureHead":"vertical","slices":60}},
     ],
     paper: [{"value": 1.19, "source": "Borges & Cardoso (2002)"}],
-    publicNote: "Borges & Cardoso print two decimals and do not name the method; the other programs differ from them by up to 2.5 %.",
+    publicNote: "Borges & Cardoso print two decimals, from their own limit equilibrium method for circles (moment equilibrium, F = resisting / overturning moment); the other programs differ from them by up to 2.5 %.",
     notes: [
       "Borges & Cardoso 1.19; program D 1.216.",
     ],
@@ -377,7 +380,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":0.98,"publishedBy":"Commercial program A","options":{"porePressureHead":"vertical","slices":60}},
     ],
     paper: [{"value": 0.99, "source": "Borges & Cardoso (2002)"}],
-    publicNote: "Borges & Cardoso print two decimals and do not name the method.",
+    publicNote: "Borges & Cardoso print two decimals, from their own limit equilibrium method for circles (moment equilibrium, F = resisting / overturning moment).",
     notes: [
       "Borges & Cardoso 0.99; program D 0.981.",
     ],
@@ -520,9 +523,9 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":1.791,"publishedBy":"Commercial program A","options":{"intersliceFunction":"constant","porePressureHead":"vertical","slices":60}},
       {"method":"Bishop","label":"Bishop simplified","published":1.79,"publishedBy":"Program D","options":{"porePressureHead":"vertical","slices":60}},
     ],
-    publicNote: "The paper gives its results in figures only; the comparison is with the other programs.",
+    publicNote: "The cited papers analyze other walls: Cao et al. a 6 m wall (V017a) and Grodecki a 4 m wall in other soil, with their factors of safety in tables. The comparison is with the other programs.",
     notes: [
-      "Cao et al. (2016) contain no 4 m wall and none of these soils; Grodecki (2017) supports only the equivalent-cohesion method. The geometry and materials are a commercial program's verification problem.",
+      "Cao et al. (2016) contain no 4 m wall and none of these soils; Grodecki (2017) analyzes a 4 m model wall by finite elements (p. 86; soil c 35 kPa, φ 5°, Table 1; stability factors 1.53–1.65, Table 2, p. 88) and supports the equivalent cohesion of the mesh (p. 87) and of the joints (from the joint strength per meter of wall and the gabion width, p. 85, with 20.4 kN/m, p. 87). The geometry and materials are a commercial program's verification problem.",
     ],
   },
   {
@@ -538,10 +541,10 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":1.839,"publishedBy":"Commercial program A","options":{"intersliceFunction":"constant","porePressureHead":"vertical","slices":60}},
       {"method":"Bishop","label":"Bishop simplified","published":1.83,"publishedBy":"Program D","options":{"porePressureHead":"vertical","slices":60}},
     ],
-    publicNote: "The paper gives its results in figures only; the comparison is with the other programs.",
+    publicNote: "The cited papers analyze other walls: Cao et al. a 6 m wall (V017a) and Grodecki a 4 m wall in other soil, with their factors of safety in tables. The comparison is with the other programs.",
     notes: [
       "Commercial program A's Fig. 108.2 draws a geosynthetic support on every gabion edge (base, course interfaces, step tops, the vertical joints and the faces); only the three internal course interfaces are modeled here. The reference circle passes wholly beneath the wall, so it crosses none of them (cSlope gives 1.830 with and without the supports): the missing lines matter only for a search.",
-      "Cao et al. (2016) contain no 4 m wall and none of these soils; Grodecki (2017) supports only the equivalent-cohesion method. The geometry and materials are a commercial program's verification problem.",
+      "Cao et al. (2016) contain no 4 m wall and none of these soils; Grodecki (2017) analyzes a 4 m model wall by finite elements (p. 86; soil c 35 kPa, φ 5°, Table 1; stability factors 1.53–1.65, Table 2, p. 88) and supports the equivalent cohesion of the mesh (p. 87) and of the joints (from the joint strength per meter of wall and the gabion width, p. 85, with 20.4 kN/m, p. 87). The geometry and materials are a commercial program's verification problem.",
     ],
   },
   {
@@ -555,11 +558,11 @@ export const PROBLEMS: RawCase[] = [
     checks: [
       {"method":"Bishop","label":"Bishop simplified","published":1.79,"publishedBy":"Program D","options":{"porePressureHead":"vertical","slices":60}},
     ],
-    publicNote: "The paper gives its results in figures only; the comparison is with the other programs.",
+    publicNote: "The cited papers analyze other walls: Cao et al. a 6 m wall (V017a) and Grodecki a 4 m wall in other soil, with their factors of safety in tables. The comparison is with the other programs.",
     notes: [
       "commercial program A's block search along the joints gives 1.516 at the wall face.",
       "The circle (V016a's: center (15.956, 10.016), R 5.722) passes below the wall and crosses no weak layer: with the joints set to c = 0, φ = 5° cSlope still gives 1.7905, the V016a value. commercial program A's 1.799 and 1.803 are block-search (non-circular) minima along the weak layers (its Table 109.2), not values on this circle; the description said the circle ran through the joints until 2026-10-24. Commercial program A's block search places the surface along polylines on the weak layers with projection angles of ±45° and 135-225° (manual §109.3), a search type cSlope does not have; a free search in cSlope between the same limits goes lower (circular Bishop 1.764, non-circular Spencer 1.711), so commercial program A's 1.799 (Bishop), 1.803 (Spencer), 1.804 (GLE) and 1.610 (Janbu) are not checks (until 2026-10-25 they were checked against the circle, which agreed within 0.5 % by coincidence). The check is program D's Bishop on the circle.",
-      "Cao et al. (2016) contain no 4 m wall and none of these soils; Grodecki (2017) supports only the equivalent-cohesion method. The geometry and materials are a commercial program's verification problem.",
+      "Cao et al. (2016) contain no 4 m wall and none of these soils; Grodecki (2017) analyzes a 4 m model wall by finite elements (p. 86; soil c 35 kPa, φ 5°, Table 1; stability factors 1.53–1.65, Table 2, p. 88) and supports the equivalent cohesion of the mesh (p. 87) and of the joints (from the joint strength per meter of wall and the gabion width, p. 85, with 20.4 kN/m, p. 87). The geometry and materials are a commercial program's verification problem.",
     ],
   },
   {
@@ -574,7 +577,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":1.373,"publishedBy":"Commercial program A","options":{"porePressureHead":"vertical","slices":60}},
       {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":1.386,"publishedBy":"Commercial program A","options":{"intersliceFunction":"constant","porePressureHead":"vertical","slices":60}},
     ],
-    publicNote: "The paper gives its results in figures only; the comparison is with the other programs.",
+    publicNote: "Cao et al. give 1.34–1.48 for the overall stability of their four cases (Table 2), and 1.376 and 1.289 on the circles of their Fig. 3, without naming the method. The comparison is with the other programs, on a program's version of the wall.",
     notes: [
       "commercial program A's unfiltered minima along the wall face: 1.032–1.034.",
       "Wall corrected from the source drawing (Cao et al., as reproduced in commercial program A's Figs. 107.1, 107.3 and 107.4): the six courses are 4, 3, 2.5, 2, 1.5 and 1 m wide; the model had 4, 3, 3, 2, 2 and 1 m. The circle passes below the wall, so only the weight changes: Bishop 1.3821 → 1.3823, Spencer 1.3981 → 1.3983. Program D's 1.382 was computed on the earlier wall and is no longer a check.",
@@ -592,7 +595,7 @@ export const PROBLEMS: RawCase[] = [
     checks: [
       {"method":"Bishop","label":"Bishop simplified","published":1.378,"publishedBy":"Commercial program A","options":{"porePressureHead":"vertical","slices":60}},
     ],
-    publicNote: "The paper gives its results in figures only; the comparison is with the other programs.",
+    publicNote: "Cao et al. give 1.34–1.48 for the overall stability of their four cases (Table 2), and 1.376 and 1.289 on the circles of their Fig. 3, without naming the method. The comparison is with the other programs, on a program's version of the wall.",
     notes: [
       "Wall corrected as in V017a (courses 4, 3, 2.5, 2, 1.5 and 1 m wide); the mesh layers at the course interfaces span the course above, so the second and fourth are now 2.5 m and 1.5 m long. The circle passes below the wall and misses the mesh: Bishop 1.3821 → 1.3823. Program D's 1.382 was computed on the earlier wall and is no longer a check.",
       "Cao, Peaker & Ahmad (2016, GeoVancouver 2016; the wall is in Ontario) give the face batter as 1H:9.5V (6°, text p. 2 and Fig. 2), not 9.5°, and the backfill as 1V:2H; this model is commercial program A's, whose checks it reproduces. With a 6° batter cSlope gives about 1.3 % more. Cao gives FS 1.376 and 1.289 on his own circles (Fig. 3, method not stated) and overall-stability minima 1.34–1.48 (Table 2); the 9.82 kN/m barrier load is omitted, as in his Fig. 3, and he gives no mesh strength (docs/kallor/cao-2016.md).",
@@ -1862,7 +1865,7 @@ export const PROBLEMS: RawCase[] = [
     checks: [
       {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":1.215,"publishedBy":"Commercial program A (optimized)","options":{"intersliceFunction":"constant","nonCircularOptimization":true}},
     ],
-    publicNote: "The paper gives its results in figures only; the comparison is with the other programs.",
+    publicNote: "Guo & Griffiths' factors of safety are finite element results. In the text they give about 1.35 at and above the strength ratio of about 1.5, where the mechanism changes from deep to shallow; the value for this ratio is read from their Fig. 2. The comparison with slices is with the other programs.",
     fem: {"flowRule": "non-associated", "materialParameters": {"*": {"youngsModulus": 100000.0, "poissonsRatio": 0.3, "dilationAngle": 0}}, "references": [{"value": 1.28, "source": "Guo & Griffiths (2020)", "method": "finite elements (read from fig. 2)", "kind": "numerical"}]},
   },
   {
@@ -1871,12 +1874,12 @@ export const PROBLEMS: RawCase[] = [
     reference: "Guo & Griffiths (2020), Can. Geotech. J. 57.",
     surface: "search",
     units: "SI",
-    description: "18 m embankment at 1V:2H (Su = 60 kPa) on an 18 m undrained foundation (Su = 90 kPa), γ = 20, firm base; optimized non-circular search. The deep mechanism governs.",
+    description: "18 m embankment at 1V:2H (Su = 60 kPa) on an 18 m undrained foundation (Su = 90 kPa), γ = 20, firm base; optimized non-circular search. The paper's transition point: the deep and the shallow mechanism have the same factor of safety there.",
     definition: {"coordinates":[[0,0],[0,36],[36,36],[72,18],[90,18],[90,0]],"materials":[{"name":"Embankment","model":{"kind":"undrained","unitWeight":20,"undrainedShearStrength":60,"suRefDepth":0,"suRateOfChange":0}},{"name":"Foundation","model":{"kind":"undrained","unitWeight":20,"undrainedShearStrength":90,"suRefDepth":0,"suRateOfChange":0}}],"materialBoundaries":[{"coordinates":[[-1,18],[91,18]],"materialName":""}],"regionAssignments":[{"point":[0.9,18.05],"materialName":"Embankment"},{"point":[0.9,9],"materialName":"Foundation"}]},
     checks: [
       {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":1.29,"publishedBy":"Commercial program A (optimized)","options":{"intersliceFunction":"constant","nonCircularOptimization":true}},
     ],
-    publicNote: "The paper gives its results in figures only; the comparison is with the other programs.",
+    publicNote: "Guo & Griffiths' factors of safety are finite element results: about 1.35 at this strength ratio, where the deep and the shallow mechanism have the same factor. The comparison with slices is with the other programs.",
     fem: {"flowRule": "non-associated", "materialParameters": {"*": {"youngsModulus": 100000.0, "poissonsRatio": 0.3, "dilationAngle": 0}}, "references": [{"value": 1.35, "source": "Guo & Griffiths (2020)", "method": "finite elements", "kind": "numerical"}]},
   },
   {
@@ -1890,7 +1893,7 @@ export const PROBLEMS: RawCase[] = [
     checks: [
       {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":1.315,"publishedBy":"Commercial program A (optimized)","options":{"intersliceFunction":"constant","nonCircularOptimization":true}},
     ],
-    publicNote: "The paper gives its results in figures only; the comparison is with the other programs.",
+    publicNote: "Guo & Griffiths' factors of safety are finite element results: about 1.35 above the strength ratio of about 1.5, where the mechanism is shallow; the value for this ratio is read from their Fig. 2. The comparison with slices is with the other programs.",
     fem: {"flowRule": "non-associated", "materialParameters": {"*": {"youngsModulus": 100000.0, "poissonsRatio": 0.3, "dilationAngle": 0}}, "references": [{"value": 1.36, "source": "Guo & Griffiths (2020)", "method": "finite elements (read from fig. 2)", "kind": "numerical"}]},
   },
   {
@@ -1904,7 +1907,7 @@ export const PROBLEMS: RawCase[] = [
     checks: [
       {"method":"Bishop","label":"Bishop simplified","published":2.529,"publishedBy":"Program D","options":{"porePressureHead":"vertical","slices":50}},
     ],
-    publicNote: "Hassan & Wolff give 2.753 on a fixed circle (V062a), not a search result.",
+    publicNote: "Hassan & Wolff's 2.753 is the minimum of their own search at the mean strengths (their surface A). On that circle the programs give 2.55–2.56 (V062a).",
     notes: [
       "2.551 is commercial program A's Bishop value on Hassan & Wolff's surface 7A (Table 35.2), the lowest of the published circles, not a search result; cSlope's search finds 2.530 (V062a checks the circle itself). Hassan & Wolff 2.753 on 7A (their own LEM).",
       "Commercial program A's 2.551 was a check here until the 2026-10-24 input audit; it was removed because it belongs to a fixed circle (Table 35.2, Fig. 7 surface A) on commercial program A's own model, not to a search on this one. It stays as a check on the circle in V062a.",
@@ -1957,7 +1960,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":2.551,"publishedBy":"Commercial program A"},
     ],
     paper: [{"value": 2.753, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    publicNote: "Hassan & Wolff's own factors of safety at the mean strengths (V062a and V062f–V062i) differ from the programs' by 8–74 %, while the programs agree with each other within 0.5 % on this circle.",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
     ],
@@ -1974,10 +1977,11 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":2.806,"publishedBy":"Commercial program B"},
       {"method":"Bishop","label":"Bishop simplified","published":2.82,"publishedBy":"Commercial program A"},
     ],
-    paper: [{"value": 2.352, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    paper: [{"value": 2.352, "method": "one strength parameter one standard deviation below its mean", "source": "Hassan & Wolff (1999)"}],
+    publicNote: "Hassan & Wolff's 2.352 is the minimum of a search with one strength parameter one standard deviation below its mean, not the factor of safety at the mean strengths, which the programs and cSlope compute; the two are not comparable. The programs agree with each other within 0.5 %.",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
+      "Hassan & Wolff (1999), step 1 of their algorithm (p. 302): each surface of Fig. 7 is the critical one with one parameter at its mean less m standard deviations and the others at their means (m = 1, p. 304); surface A is the one with every parameter at its mean (its β 10.356 is β_FS of Table 4). Their own figures show the difference: surface B has FS 2.352 in Fig. 7 and 2.995 in Fig. 8, with the same β of 3.987.",
     ],
   },
   {
@@ -1992,10 +1996,11 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":2.771,"publishedBy":"Commercial program B"},
       {"method":"Bishop","label":"Bishop simplified","published":2.777,"publishedBy":"Commercial program A"},
     ],
-    paper: [{"value": 2.523, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    paper: [{"value": 2.523, "method": "one strength parameter one standard deviation below its mean", "source": "Hassan & Wolff (1999)"}],
+    publicNote: "Hassan & Wolff's 2.523 is the minimum of a search with one strength parameter one standard deviation below its mean, not the factor of safety at the mean strengths, which the programs and cSlope compute; the two are not comparable. The programs agree with each other within 0.5 %.",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
+      "Hassan & Wolff (1999), step 1 of their algorithm (p. 302): each surface of Fig. 7 is the critical one with one parameter at its mean less m standard deviations and the others at their means (m = 1, p. 304); surface A is the one with every parameter at its mean (its β 10.356 is β_FS of Table 4). Their own figures show the difference: surface B has FS 2.352 in Fig. 7 and 2.995 in Fig. 8, with the same β of 3.987.",
     ],
   },
   {
@@ -2010,10 +2015,11 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":2.589,"publishedBy":"Commercial program B"},
       {"method":"Bishop","label":"Bishop simplified","published":2.583,"publishedBy":"Commercial program A"},
     ],
-    paper: [{"value": 2.457, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    paper: [{"value": 2.457, "method": "one strength parameter one standard deviation below its mean", "source": "Hassan & Wolff (1999)"}],
+    publicNote: "Hassan & Wolff's 2.457 is the minimum of a search with one strength parameter one standard deviation below its mean, not the factor of safety at the mean strengths, which the programs and cSlope compute; the two are not comparable. The programs agree with each other within 0.5 %.",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
+      "Hassan & Wolff (1999), step 1 of their algorithm (p. 302): each surface of Fig. 7 is the critical one with one parameter at its mean less m standard deviations and the others at their means (m = 1, p. 304); surface A is the one with every parameter at its mean (its β 10.356 is β_FS of Table 4). Their own figures show the difference: surface B has FS 2.352 in Fig. 7 and 2.995 in Fig. 8, with the same β of 3.987.",
     ],
   },
   {
@@ -2028,10 +2034,11 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":2.703,"publishedBy":"Commercial program B"},
       {"method":"Bishop","label":"Bishop simplified","published":2.692,"publishedBy":"Commercial program A"},
     ],
-    paper: [{"value": 2.602, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    paper: [{"value": 2.602, "method": "one strength parameter one standard deviation below its mean", "source": "Hassan & Wolff (1999)"}],
+    publicNote: "Hassan & Wolff's 2.602 is the minimum of a search with one strength parameter one standard deviation below its mean, not the factor of safety at the mean strengths, which the programs and cSlope compute; the two are not comparable. The programs agree with each other within 0.5 %.",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
+      "Hassan & Wolff (1999), step 1 of their algorithm (p. 302): each surface of Fig. 7 is the critical one with one parameter at its mean less m standard deviations and the others at their means (m = 1, p. 304); surface A is the one with every parameter at its mean (its β 10.356 is β_FS of Table 4). Their own figures show the difference: surface B has FS 2.352 in Fig. 7 and 2.995 in Fig. 8, with the same β of 3.987.",
     ],
   },
   {
@@ -2047,7 +2054,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":2.672,"publishedBy":"Commercial program A"},
     ],
     paper: [{"value": 2.995, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    publicNote: "Hassan & Wolff's own factors of safety at the mean strengths (V062a and V062f–V062i) differ from the programs' by 8–74 %, while the programs agree with each other within 0.5 % on this circle.",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
     ],
@@ -2065,7 +2072,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":3.598,"publishedBy":"Commercial program A"},
     ],
     paper: [{"value": 3.916, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    publicNote: "Hassan & Wolff's own factors of safety at the mean strengths (V062a and V062f–V062i) differ from the programs' by 8–74 %, while the programs agree with each other within 0.5 % on this circle.",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
     ],
@@ -2083,7 +2090,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":6.074,"publishedBy":"Commercial program A"},
     ],
     paper: [{"value": 10.576, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    publicNote: "Hassan & Wolff's own factors of safety at the mean strengths (V062a and V062f–V062i) differ from the programs' by 8–74 %, while the programs agree with each other within 0.5 % on this circle.",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
     ],
@@ -2100,7 +2107,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Bishop","label":"Bishop simplified","published":11.583,"publishedBy":"Commercial program B"},
     ],
     paper: [{"value": 6.293, "source": "Hassan & Wolff (1999)"}],
-    publicNote: "Hassan & Wolff's own factors of safety differ from all programs by 3–75 %, while the programs agree with each other within 0.5 %.",
+    publicNote: "Hassan & Wolff's own factors of safety at the mean strengths (V062a and V062f–V062i) differ from the programs' by 8–74 %. The programs agree with each other within 0.5 % on the other circles but differ by 3 % on this one (11.230 and 11.583).",
     notes: [
       "Both programs use Bishop's method here (commercial program B §2.22, commercial program A Table 35.2). commercial program B's values come from its own model of the dam, with the circles placed by its own digitisation, and differ from commercial program A's by up to 0.5 % on the same nominal circle. commercial program B's manual prints commercial program A's values under the heading \"Hassan and Wolff\"; Hassan & Wolff's own factors of safety differ (e.g. 2.753 on 7A).",
       "commercial program A's Bishop value for 8H (11.23) disagrees with commercial program B (11.583) and two other codes and is not used.",
@@ -2246,16 +2253,19 @@ export const PROBLEMS: RawCase[] = [
     reference: "Leshchinsky & Han (2004), J. Geotech. Geoenviron. Eng. 130(12).",
     surface: "fixed",
     units: "SI",
-    description: "As V066a with the water table 3 m above the toe: pore pressure in the foundation only (drained fill); Ta = 9.25 kN/m. The pond in front of the wall is left out of this comparison: another program's water loads apply no pressure to the vertical facing, whereas cSlope does.",
-    definition: {"materials":[{"name":"Reinforced and retained fill","model":{"kind":"mohr-coulomb","unitWeight":18,"cohesion":0,"frictionAngle":34},"waterTableId":"dry"},{"name":"Foundation soil","model":{"kind":"mohr-coulomb","unitWeight":18,"cohesion":10,"frictionAngle":34}},{"name":"Blocks","model":{"kind":"mohr-coulomb","unitWeight":18,"cohesion":2.5,"frictionAngle":34},"waterTableId":"dry"}],"coordinates":[[0,0],[24,0],[24,6],[24,15],[8.7,15],[8.4,15],[8.4,12],[7.5,12],[7.2,12],[7.2,9],[6.3,9],[6,9],[6,6],[0,6]],"materialBoundaries":[{"coordinates":[[6.3,6],[24,6]],"materialName":""},{"coordinates":[[6.3,6],[6.3,9]],"materialName":""},{"coordinates":[[6.3,6],[6,6]],"materialName":""},{"coordinates":[[8.7,15],[8.7,12],[8.4,12]],"materialName":""},{"coordinates":[[7.5,12],[7.5,9],[7.2,9]],"materialName":""}],"regionAssignments":[{"point":[15.15,7.5],"materialName":"Reinforced and retained fill"},{"point":[12,3],"materialName":"Foundation soil"},{"point":[6.15,7.5],"materialName":"Blocks"},{"point":[7.35,10.5],"materialName":"Blocks"},{"point":[8.55,13.5],"materialName":"Blocks"}],"waterTables":[{"id":"dry","coordinates":[[0,-100],[24,-100]],"followBoundary":false}],"waterTable":{"mode":"custom","value":[[0,6],[6,6],[6,9],[24,9]],"followBoundary":false},"reinforcements":[{"x1":6.05,"y1":6.3,"x2":12.6,"y2":6.3,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.17636,"length2":0.05473}},{"x1":6.05,"y1":6.9,"x2":12.6,"y2":6.9,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.22675,"length2":0.05879}},{"x1":6.05,"y1":7.5,"x2":12.6,"y2":7.5,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.31745,"length2":0.06349}},{"x1":6.05,"y1":8.1,"x2":12.6,"y2":8.1,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.52908,"length2":0.06901}},{"x1":6.05,"y1":8.7,"x2":12.6,"y2":8.7,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":1.58723,"length2":0.07558}},{"x1":7.25,"y1":9.3,"x2":13.8,"y2":9.3,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.17636,"length2":0.08354}},{"x1":7.25,"y1":9.9,"x2":13.8,"y2":9.9,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.22675,"length2":0.09337}},{"x1":7.25,"y1":10.5,"x2":13.8,"y2":10.5,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.31745,"length2":0.10582}},{"x1":7.25,"y1":11.1,"x2":13.8,"y2":11.1,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.52908,"length2":0.12209}},{"x1":7.25,"y1":11.7,"x2":13.8,"y2":11.7,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":1.58723,"length2":0.14429}},{"x1":8.45,"y1":12.3,"x2":15.0,"y2":12.3,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.17636,"length2":0.17636}},{"x1":8.45,"y1":12.9,"x2":15.0,"y2":12.9,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.22675,"length2":0.22675}},{"x1":8.45,"y1":13.5,"x2":15.0,"y2":13.5,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.31745,"length2":0.31745}},{"x1":8.45,"y1":14.1,"x2":15.0,"y2":14.1,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.52908,"length2":0.52908}},{"x1":8.45,"y1":14.7,"x2":15.0,"y2":14.7,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":1.58723,"length2":1.58723}}],"customSearchPlanes":[{"cx":-4.903,"cy":20.532,"radius":18.112}],"customPlanesOnly":true},
+    description: "As V066a with water 3 m above the toe on both sides of the wall: a level water table at el. 9 through the fill, the blocks and the foundation, free water against the lower tier, and the pull-out of the geotextiles from the effective overburden; Ta = 9.25 kN/m.",
+    definition: {"materials":[{"name":"Reinforced and retained fill","model":{"kind":"mohr-coulomb","unitWeight":18,"cohesion":0,"frictionAngle":34}},{"name":"Foundation soil","model":{"kind":"mohr-coulomb","unitWeight":18,"cohesion":10,"frictionAngle":34}},{"name":"Blocks","model":{"kind":"mohr-coulomb","unitWeight":18,"cohesion":2.5,"frictionAngle":34}}],"coordinates":[[0,0],[24,0],[24,6],[24,15],[8.7,15],[8.4,15],[8.4,12],[7.5,12],[7.2,12],[7.2,9],[6.3,9],[6,9],[6,6],[0,6]],"materialBoundaries":[{"coordinates":[[6.3,6],[24,6]],"materialName":""},{"coordinates":[[6.3,6],[6.3,9]],"materialName":""},{"coordinates":[[6.3,6],[6,6]],"materialName":""},{"coordinates":[[8.7,15],[8.7,12],[8.4,12]],"materialName":""},{"coordinates":[[7.5,12],[7.5,9],[7.2,9]],"materialName":""}],"regionAssignments":[{"point":[15.15,7.5],"materialName":"Reinforced and retained fill"},{"point":[12,3],"materialName":"Foundation soil"},{"point":[6.15,7.5],"materialName":"Blocks"},{"point":[7.35,10.5],"materialName":"Blocks"},{"point":[8.55,13.5],"materialName":"Blocks"}],"waterTable":{"mode":"custom","value":[[0,9],[24,9]],"followBoundary":false},"reinforcements":[{"x1":6.05,"y1":6.3,"x2":12.6,"y2":6.3,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.38746,"length2":0.06587}},{"x1":6.05,"y1":6.9,"x2":12.6,"y2":6.9,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.49816,"length2":0.06846}},{"x1":6.05,"y1":7.5,"x2":12.6,"y2":7.5,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.69743,"length2":0.07125}},{"x1":6.05,"y1":8.1,"x2":12.6,"y2":8.1,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":1.16238,"length2":0.07429}},{"x1":6.05,"y1":8.7,"x2":12.6,"y2":8.7,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":3.48715,"length2":0.0776}},{"x1":7.25,"y1":9.3,"x2":13.8,"y2":9.3,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.17636,"length2":0.08354}},{"x1":7.25,"y1":9.9,"x2":13.8,"y2":9.9,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.22675,"length2":0.09337}},{"x1":7.25,"y1":10.5,"x2":13.8,"y2":10.5,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.31745,"length2":0.10582}},{"x1":7.25,"y1":11.1,"x2":13.8,"y2":11.1,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.52908,"length2":0.12209}},{"x1":7.25,"y1":11.7,"x2":13.8,"y2":11.7,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":1.58723,"length2":0.14429}},{"x1":8.45,"y1":12.3,"x2":15,"y2":12.3,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.17636,"length2":0.17636}},{"x1":8.45,"y1":12.9,"x2":15,"y2":12.9,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.22675,"length2":0.22675}},{"x1":8.45,"y1":13.5,"x2":15,"y2":13.5,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.31745,"length2":0.31745}},{"x1":8.45,"y1":14.1,"x2":15,"y2":14.1,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.52908,"length2":0.52908}},{"x1":8.45,"y1":14.7,"x2":15,"y2":14.7,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":1.58723,"length2":1.58723}}],"customSearchPlanes":[{"cx":-4.903,"cy":20.532,"radius":18.112}],"customPlanesOnly":true},
     checks: [
-      {"method":"Bishop","label":"Bishop simplified","published":1.01,"publishedBy":"Program D","options":{"porePressureHead":"vertical","slices":50}},
+      {"method":"Bishop","label":"Bishop simplified","published":1.0,"publishedBy":"Leshchinsky & Han (2004)","options":{"porePressureHead":"vertical","slices":50}},
     ],
-    paper: [{"value": 1.0, "method": "Bishop simplified, circular", "source": "Leshchinsky & Han (2004)"}, {"value": 1.01, "method": "finite differences", "source": "Leshchinsky & Han (2004)"}],
-    publicNote: "Leshchinsky & Han give 1.00 with Bishop's method for every variant of the wall (the reinforcement was designed for that value), and a finite-difference value.",
+    paper: [{"value": 1.01, "method": "finite differences", "source": "Leshchinsky & Han (2004)"}],
+    publicNote: "Leshchinsky & Han give 1.00 with Bishop's method for every variant of the wall (the reinforcement was designed for that value), and a finite-difference value. They print no circle for this case; the circle here is the critical one of another program's version of it. A search with cSlope finds a lower Bishop value, 0.974 (2.6 % below the paper), on a circle that ends vertically at the crest.",
     notes: [
-      "commercial program A reports 1.037 (Bishop, Table 92.3) on this circle (Fig. 92.2: center (-4.903, 20.532), R 18.112) and lists Ta = 9.25 kN/m (Table 92.2). cSlope reproduces 1.037 only with the baseline Ta = 10 kN/m (1.039; 1.010 with 9.25), so commercial program A's model evidently kept Ta = 10, as in its surcharge case (V066e). It is therefore not used as a check on this input (Ta = 9.25, L&H's design value). L&H 1.01 (finite difference).",
-      "With the pond against the lower tier (water at el. 9 in front of the wall) the hydrostatic thrust on the facing resists the sliding and cSlope gives 1.18.",
+      "Leshchinsky & Han (2004), p. 1232: \"the water table is 3 m high above the toe in either side of the wall. The effective stress analysis results are presented in Table 2\"; Table 2 (p. 1229): hw = 3 m, the height of the water table above the foundation soil, 9.25 kN/m, 1.01 by finite differences and 1.00 by Bishop; p. 1235, conclusion 8: \"the horizontal phreatic surface on both sides of the wall\".",
+      "The development lengths are Ta / (2·0.8·tan 34°·σ′v) at each end of a geotextile, as on the other tiered walls, here with σ′v = 18·(depth) less 9.807·(depth below el. 9). With the total overburden instead, F is 1.035.",
+      "cSlope on this circle: Bishop 1.015, Spencer 1.017. Searched: Bishop 0.974, Spencer 1.004 (the baseline V066a, searched: 0.990 and 1.021). The same wall without any water but with the buoyant unit weight (18 − 9.807) below el. 9 gives the same Bishop values, 1.015 and 0.974, so the thrust of the free water on the vertical face and the pore pressure in the fill are in balance.",
+      "Until 2026-12-28 the problem had pore pressure in the foundation only, a drained fill and no free water, which is not the paper's case; that input, with program D's 1.01, is now V066f (cSlope 1.010 on this circle). The 1.18 its note gave for the case with water in front was with the fill still drained (1.176): the free water pushed on the face with no water pressure behind it.",
+      "commercial program A reports 1.037 (Bishop, Table 92.3) on this circle (Fig. 92.2: center (-4.903, 20.532), R 18.112) and lists Ta = 9.25 kN/m (Table 92.2). cSlope comes to it only with the baseline Ta = 10 kN/m (1.041 here; 1.039 with the input before 2026-12-28), so commercial program A's model evidently kept Ta = 10, as in its surcharge case (V066e). It is therefore not used as a check on this input (Ta = 9.25, L&H's design value).",
     ],
   },
   {
@@ -2274,6 +2284,23 @@ export const PROBLEMS: RawCase[] = [
     notes: [
       "Not compared with Leshchinsky & Han's finite-difference strength reduction: on refined meshes cSlope's finite element analysis finds a local failure of the 0.3 m facing blocks into the foundation (V065: 0.86, 0.77 and about 0.27 on three meshes; V066b and V066c give the same factor, so the reinforcement does not take part), which their grid does not resolve; the comparison tests the facing model, not the reinforcement.",
       "commercial program A's Table 93.2 lists Ta = 11.6 kN/m (L&H's design value for this case), but its 0.958 (Bishop; 0.957 Spencer on the printed circle, Fig. 93.2: center (-8.825, 23.102), R 22.603) is reproduced with the baseline Ta = 10 kN/m (cSlope 0.961); with 11.6 cSlope gives 1.017 on that circle. Its model evidently kept Ta = 10, and so does this problem (same in V066d: Table 92.2 lists 9.25, its 1.037 needs 10).",
+    ],
+  },
+  {
+    id: "V066f",
+    title: "Leshchinsky & Han MSE wall, another program's version of the water case",
+    reference: "A slope stability program's version of the water case of Leshchinsky & Han (2004), J. Geotech. Geoenviron. Eng. 130(12); not the paper's case (V066d).",
+    surface: "fixed",
+    units: "SI",
+    description: "Not the paper's case, which is V066d, but another program's version of it: the water table is 3 m above the toe behind the wall, with pore pressure in the foundation only (the fill and the blocks have a dry water table of their own), and there is no water in front of the wall; Ta = 9.25 kN/m.",
+    definition: {"materials":[{"name":"Reinforced and retained fill","model":{"kind":"mohr-coulomb","unitWeight":18,"cohesion":0,"frictionAngle":34},"waterTableId":"dry"},{"name":"Foundation soil","model":{"kind":"mohr-coulomb","unitWeight":18,"cohesion":10,"frictionAngle":34}},{"name":"Blocks","model":{"kind":"mohr-coulomb","unitWeight":18,"cohesion":2.5,"frictionAngle":34},"waterTableId":"dry"}],"coordinates":[[0,0],[24,0],[24,6],[24,15],[8.7,15],[8.4,15],[8.4,12],[7.5,12],[7.2,12],[7.2,9],[6.3,9],[6,9],[6,6],[0,6]],"materialBoundaries":[{"coordinates":[[6.3,6],[24,6]],"materialName":""},{"coordinates":[[6.3,6],[6.3,9]],"materialName":""},{"coordinates":[[6.3,6],[6,6]],"materialName":""},{"coordinates":[[8.7,15],[8.7,12],[8.4,12]],"materialName":""},{"coordinates":[[7.5,12],[7.5,9],[7.2,9]],"materialName":""}],"regionAssignments":[{"point":[15.15,7.5],"materialName":"Reinforced and retained fill"},{"point":[12,3],"materialName":"Foundation soil"},{"point":[6.15,7.5],"materialName":"Blocks"},{"point":[7.35,10.5],"materialName":"Blocks"},{"point":[8.55,13.5],"materialName":"Blocks"}],"waterTables":[{"id":"dry","coordinates":[[0,-100],[24,-100]],"followBoundary":false}],"waterTable":{"mode":"custom","value":[[0,6],[6,6],[6,9],[24,9]],"followBoundary":false},"reinforcements":[{"x1":6.05,"y1":6.3,"x2":12.6,"y2":6.3,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.17636,"length2":0.05473}},{"x1":6.05,"y1":6.9,"x2":12.6,"y2":6.9,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.22675,"length2":0.05879}},{"x1":6.05,"y1":7.5,"x2":12.6,"y2":7.5,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.31745,"length2":0.06349}},{"x1":6.05,"y1":8.1,"x2":12.6,"y2":8.1,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.52908,"length2":0.06901}},{"x1":6.05,"y1":8.7,"x2":12.6,"y2":8.7,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":1.58723,"length2":0.07558}},{"x1":7.25,"y1":9.3,"x2":13.8,"y2":9.3,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.17636,"length2":0.08354}},{"x1":7.25,"y1":9.9,"x2":13.8,"y2":9.9,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.22675,"length2":0.09337}},{"x1":7.25,"y1":10.5,"x2":13.8,"y2":10.5,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.31745,"length2":0.10582}},{"x1":7.25,"y1":11.1,"x2":13.8,"y2":11.1,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.52908,"length2":0.12209}},{"x1":7.25,"y1":11.7,"x2":13.8,"y2":11.7,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":1.58723,"length2":0.14429}},{"x1":8.45,"y1":12.3,"x2":15.0,"y2":12.3,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.17636,"length2":0.17636}},{"x1":8.45,"y1":12.9,"x2":15.0,"y2":12.9,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.22675,"length2":0.22675}},{"x1":8.45,"y1":13.5,"x2":15.0,"y2":13.5,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.31745,"length2":0.31745}},{"x1":8.45,"y1":14.1,"x2":15.0,"y2":14.1,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0.52908,"length2":0.52908}},{"x1":8.45,"y1":14.7,"x2":15.0,"y2":14.7,"tensileCapacity":9.25,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":1.58723,"length2":1.58723}}],"customSearchPlanes":[{"cx":-4.903,"cy":20.532,"radius":18.112}],"customPlanesOnly":true},
+    checks: [
+      {"method":"Bishop","label":"Bishop simplified","published":1.01,"publishedBy":"Program D","options":{"porePressureHead":"vertical","slices":50}},
+    ],
+    publicNote: "Leshchinsky & Han's factors of safety are not shown here: their wall has water on both sides and an effective stress analysis (V066d), and this version has neither the water in front of the wall nor the pore pressure in the fill. The problem compares cSlope with another program on the same input, and covers a material with its own water table.",
+    notes: [
+      "The input and the check of V066d until 2026-12-28, unchanged. The paper's 1.00 (Bishop) and 1.01 (finite differences) are left out on purpose; that program D's value is also 1.01 is a coincidence of two different models.",
+      "commercial program A's 1.037 (Bishop, Table 92.3, on this circle) is reproduced only with the baseline Ta = 10 kN/m (1.039; 1.010 with 9.25), see V066d, and is not a check.",
     ],
   },
   {
@@ -2371,7 +2398,8 @@ export const PROBLEMS: RawCase[] = [
     publicNote: "The comparison program's 1.19 is not reproduced on the circle it prints with that value: cSlope gives 1.16 there with 50 slices, against Low's Bishop value 1.14, which is the check. The circle's center lies at crest level, so its upper end is a vertical scarp, and the factor depends on how that steep part is divided into slices; the tolerance is 1 % wider for it. Low himself calls that Bishop value misleading, an artifact of negative effective normal stresses in the stiff bank with φ = 15°: with φ = 0 in the bank both Ordinary and Bishop give 1.31, and his own hand method 1.38. Kim et al. (2002) give 1.17 with Spencer's method on a non-circular surface and limit-analysis bounds of 1.13–1.27.",
     notes: [
       "Input audit 2026-10-24: the circle was (19, 18.5, R 18), on which cSlope gives 1.197; commercial program A's Fig. 23.3 prints center (18.001, 16.000), R 15.556 (end points (4.659, 8) and (33.557, 16)) with its Bishop 1.192. On that circle cSlope gives 1.134 (1.128 / 1.138 / 1.140 with 25 / 100 / 200 slices), and an independent spreadsheet Bishop calculation 1.13-1.15 (it depends on the slicing of the vertical scarp, since the center lies at crest level). The input agrees with commercial program A otherwise: its Ordinary value 1.370 on its Ordinary circle (Fig. 23.2: (17.201, 21.770), R 21.493) is reproduced by the same spreadsheet (1.374). So commercial program A's 1.192 is not reproduced on its own circle; cSlope's 1.134 is close to Low's Bishop 1.14, which is the check; commercial program A's 1.192 is not (as on V087, a program value that its own printed input does not reproduce). The circle's center lies at crest level, so its upper end is a vertical scarp: the factor depends on the slicing there.",
-      "2026-11-11: the steep ends of a circle are no longer cut into narrower slices (the maintainer's decision, DECISIONS.md), as in other programs. On this circle cSlope then gives about 1.161 (1.142 with the end cuts); Low's Bishop is 1.14 and commercial program A prints 1.192 on the circle. The difference comes from how the vertical scarp at the upper end is sliced, where Low calls the Bishop value misleading, so the problem is marked slicingSensitive (tolerance + 1 %, tolerance.ts) rather than keeping a finer slicing of the ends for this one surface.",
+      "2026-11-11: the steep ends of a circle are no longer cut into narrower slices (the maintainer's decision, DECISIONS.md), as in other programs. On this circle cSlope then gives about 1.161 (1.142 with the end cuts); Low's Bishop is 1.14 and commercial program A prints 1.192 on the circle. The difference comes from how the vertical scarp at the upper end is sliced, so the problem is marked slicingSensitive (tolerance + 1 %, tolerance.ts) rather than keeping a finer slicing of the ends for this one surface.",
+      "Low (1989) prints no circle for the example; the circle is the program's. He calls the Bishop value 1.14 misleading because the normal force on steep slice bases with high cohesion becomes negative (pp. 221–222), not because of the division into slices.",
     ],
     fem: {"flowRule": "associated", "references": [{"value": 1.13, "upper": 1.27, "source": "Kim et al. (2002)", "method": "limit analysis, lower and upper bound", "kind": "bounds"}], "note": "Kim et al.'s finite element limit analysis uses associated flow, so the strength reduction is run with it."},
   },
@@ -2950,6 +2978,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Morgenstern-Price","label":"Morgenstern-Price (half-sine)","published":0.975,"publishedBy":"Commercial program A","options":{"tensionCrackDepth":2,"tensionCrackWater":1}},
     ],
     paper: [{"value": 0.981, "method": "Spencer", "source": "Tandjiria, Low & Teh (2002)"}],
+    publicNote: "Tandjiria, Low & Teh's 0.981 is by the generalized method of slices; the paper does not name Spencer's method, which is cSlope's nearest. It is for the paper's own geometry, checked in V086d.",
     notes: [
       "program D gives 0.968 on the reference circle, as cSlope does; Tandjiria 0.981.",
       "This is commercial program A's version (face 1V:1.67H, 2 m crack). Tandjiria et al. give a 30° face (1V:1.732H, p. 431, Fig. 4) and a water-filled crack 2c/γ = 2.06 m deep (Table 2 note); their 0.981 is checked on that input in V086d. Their soft-clay unit weight is not printed; 19.4 here and 20 in V086c are assumptions (docs/kallor/tandjiria-low-teh-2002.md).",
@@ -2968,6 +2997,7 @@ export const PROBLEMS: RawCase[] = [
       {"method":"Morgenstern-Price","label":"Morgenstern-Price (half-sine)","published":1.218,"publishedBy":"Commercial program A","options":{"tensionCrackDepth":2}},
     ],
     paper: [{"value": 1.219, "method": "Spencer", "source": "Tandjiria, Low & Teh (2002)"}],
+    publicNote: "Tandjiria, Low & Teh's 1.219 is by the generalized method of slices; the paper does not name Spencer's method, which is cSlope's nearest. It is for the paper's own geometry, checked in V086e.",
     notes: [
       "program D gives 1.200 on the reference circle; Tandjiria 1.219.",
       "Commercial program A's version. Tandjiria et al. give the sand fill no tension crack (it is mentioned only for the clay fill, p. 431, and their Fig. 6a circle reaches the crest) and a 30° face; their 1.219 is checked on that input in V086e.",
@@ -2989,7 +3019,7 @@ export const PROBLEMS: RawCase[] = [
   {
     id: "V086e",
     title: "Tandjiria embankment, sand fill, the paper's geometry",
-    reference: "Tandjiria, V., Low, B.K. & Teh, C.I. (2002). Effect of reinforcement force distribution on stability of embankments. Geotextiles and Geomembranes 20, 423–443; problem 2.",
+    reference: "Tandjiria, V., Low, B.K. & Teh, C.I. (2002). Effect of reinforcement force distribution on stability of embankments. Geotextiles and Geomembranes 20, 423–443; problem 1, sand fill.",
     surface: "search",
     units: "SI",
     description: "The V086c sand-fill embankment as the paper gives it: a 30° face and no tension crack (the paper mentions one only for the clay fill), unreinforced; circular search.",
@@ -3058,6 +3088,81 @@ export const PROBLEMS: RawCase[] = [
       "Outline from commercial program A's printed slip-surface endpoints (Fig. 65.2): 45 ft high, crest ±15 ft, toes ±200 ft; the pool line ends on the upstream face at x = 117.778 ft. From there the line follows that face down to its toe, so no water ponds on that side (a line that ends is otherwise continued level to the edge); the circle is on the other face, and its FOS is the same either way. commercial program A GLE 2.744, USACE 2.71 (Bishop).",
       "Table 65.1 prints φ = 35° for the embankment, which gives 3.10–3.14; φ = 25° (USACE fig. 4-2) reproduces commercial program A's results and is used.",
       "program D 2.725 / 2.748 on the earlier 50 ft outline (crest ±17 ft, toes ±217 ft), where cSlope gave 2.724 / 2.747.",
+    ],
+  },
+  {
+    id: "V107a",
+    title: "USACE rapid drawdown example, before drawdown (EM 1110-2-1902 app. G)",
+    reference: "USACE EM 1110-2-1902 (2003), Appendix G, sections G-4 to G-8.",
+    surface: "fixed",
+    units: "SI",
+    description: "The slope of the manual's worked rapid drawdown example with the reservoir full, the first stage of the three-stage procedure: homogeneous, 110 ft high, 3:1 up to el. 74 and 2.5:1 above, γ = 135 pcf, c′ = 0, φ′ = 30°, a level piezometric line at the maximum pool, el. 103 ft. The manual's circle, centre 169.5 ft from the toe and 210 ft above it, R = 210 ft; it is not the critical one. Converted to SI.",
+    definition: {"coordinates":[[-15.24,-6.096],[-15.24,0.0],[0.0,0.0],[67.6656,22.5552],[95.0976,33.528],[137.16,33.528],[137.16,-6.096]],"materials":[{"name":"Embankment","model":{"kind":"mohr-coulomb","unitWeight":21.20681,"cohesion":0,"frictionAngle":30}}],"materialBoundaries":[],"regionAssignments":[{"point":[67.6656,11.2776],"materialName":"Embankment"}],"orientation":"rtl","waterTable":{"mode":"custom","value":[[-15.24,31.3944],[137.16,31.3944]],"followBoundary":false},"customSearchPlanes":[{"cx":51.6636,"cy":64.008,"radius":64.008}],"customPlanesOnly":true},
+    checks: [
+      {"method":"Bishop","label":"Bishop simplified","published":2.2,"publishedBy":"USACE EM 1110-2-1902"},
+      {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":2.23,"publishedBy":"USACE EM 1110-2-1902","options":{"intersliceFunction":"constant"}},
+    ],
+    publicNote: "The manual computes the example by hand with 12 slices; its Spencer value is given for the interslice force inclination of Spencer's method (6.0°).",
+    notes: [
+      "Geometry, unit weight, strengths and pool levels from fig. G-5 (p. G-10); the circle from fig. G-6 (p. G-11); F from fig. G-10 (Bishop 2.20) and fig. G-12 (Spencer 2.23).",
+      "The manual shows no soil below el. 0, which the circle touches; the model continues 20 ft below it (no effect on F). cSlope 2.198 and 2.203 with 50 slices, 2.218 and 2.223 with 12.",
+    ],
+  },
+  {
+    id: "V107b",
+    title: "USACE rapid drawdown example, after drawdown (EM 1110-2-1902 app. G)",
+    reference: "USACE EM 1110-2-1902 (2003), Appendix G, sections G-4 to G-8.",
+    surface: "fixed",
+    units: "SI",
+    description: "The slope and the circle of V107a after a rapid drawdown from el. 103 to el. 24 ft, by the three-stage procedure of Duncan, Wright & Wong (1990): R envelope cR = 1200 psf, φR = 16°, drained strength c′ = 0, φ′ = 30°, a level piezometric line at the pool before and after. The factor of safety is that of the third stage. Converted to SI.",
+    definition: {"coordinates":[[-15.24,-6.096],[-15.24,0.0],[0.0,0.0],[67.6656,22.5552],[95.0976,33.528],[137.16,33.528],[137.16,-6.096]],"materials":[{"name":"Embankment","model":{"kind":"mohr-coulomb","unitWeight":21.20681,"cohesion":0,"frictionAngle":30,"drawdownStrength":{"cohesion":57.45631,"frictionAngle":16}}}],"materialBoundaries":[],"regionAssignments":[{"point":[67.6656,11.2776],"materialName":"Embankment"}],"orientation":"rtl","waterTable":{"mode":"custom","value":[[-15.24,7.3152],[137.16,7.3152]],"followBoundary":false},"rapidDrawdown":{"waterBefore":[[-15.24,31.3944],[137.16,31.3944]]},"customSearchPlanes":[{"cx":51.6636,"cy":64.008,"radius":64.008}],"customPlanesOnly":true},
+    checks: [
+      {"method":"Bishop","label":"Bishop simplified","published":1.44,"publishedBy":"USACE EM 1110-2-1902"},
+      {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":1.44,"publishedBy":"USACE EM 1110-2-1902","options":{"intersliceFunction":"constant"}},
+    ],
+    publicNote: "The manual computes the example by hand with 12 slices. Its second stage, with the undrained strength on every slice, has F = 1.52 with both methods; in the third stage the drained strength is lower on slices at both ends of the surface, which gives 1.44. cSlope reports the factor of the third stage.",
+    notes: [
+      "R envelope from fig. G-5 (p. G-10), with its Kc = 1 envelope d = 1379 psf, ψ = 18.2° (tangent form, as cSlope's); F from fig. G-11 (Bishop: stage 2 1.52, stage 3 1.44) and fig. G-13 (Spencer: 1.52, 1.44), and the summary in section G-8.",
+      "Fig. G-13b labels slice 2 undrained and slice 11 drained, against its own strengths and against fig. G-13c, which uses the drained strength on slices 1, 2 and 12, as fig. G-11 does: a misprint without effect on F.",
+      "cSlope 1.435 and 1.437 with 50 slices, 1.445 with both methods with 12. Without the procedure (drained strength with the water after drawdown) 2.02.",
+    ],
+  },
+  {
+    id: "V108a",
+    title: "Duncan, Wright & Brandon fig. 8.4, reinforced slope on rock, force not divided by F (method A)",
+    reference: "Duncan, Wright & Brandon (2014), Soil Strength and Slope Stability, 2nd ed., §8.7, fig. 8.4, pp. 164–165.",
+    surface: "fixed",
+    inputFromFigure: true,
+    units: "SI",
+    description: "A free-draining fill slope (c′ = 0, φ′ = 37°, γ = 130 pcf), 24 ft high at 1.25 horizontal on 1 vertical, on rock, with six horizontal layers of reinforcement 4 ft apart from the bottom of the slope. Each is 20 ft long and carries 800 lb/ft, decreasing linearly to zero over the last 4 ft; here as active forces (allowable forces, not divided by F). The book's critical circle for method A, read from the figure. Converted to SI.",
+    definition: {"materials":[{"name":"Fill","model":{"kind":"mohr-coulomb","unitWeight":20.42137,"cohesion":0,"frictionAngle":37}},{"name":"Rock","model":{"kind":"undrained","unitWeight":20.42137,"undrainedShearStrength":2394.013}}],"coordinates":[[-9.144,-3.048],[-9.144,0.0],[0.0,0.0],[9.144,7.3152],[27.432,7.3152],[27.432,-3.048]],"materialBoundaries":[{"coordinates":[[-9.144,0],[27.432,0]],"materialName":""}],"regionAssignments":[{"point":[15.24,3.6576],"materialName":"Fill"},{"point":[9.144,-1.524],"materialName":"Rock"}],"reinforcements":[{"x1":0.0,"y1":0.0,"x2":6.096,"y2":0.0,"tensileCapacity":11.67512,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"active","pullout":{"kind":"development","length1":0,"length2":1.2192}},{"x1":1.524,"y1":1.2192,"x2":7.62,"y2":1.2192,"tensileCapacity":11.67512,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"active","pullout":{"kind":"development","length1":0,"length2":1.2192}},{"x1":3.048,"y1":2.4384,"x2":9.144,"y2":2.4384,"tensileCapacity":11.67512,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"active","pullout":{"kind":"development","length1":0,"length2":1.2192}},{"x1":4.572,"y1":3.6576,"x2":10.668,"y2":3.6576,"tensileCapacity":11.67512,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"active","pullout":{"kind":"development","length1":0,"length2":1.2192}},{"x1":6.096,"y1":4.8768,"x2":12.192,"y2":4.8768,"tensileCapacity":11.67512,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"active","pullout":{"kind":"development","length1":0,"length2":1.2192}},{"x1":7.62,"y1":6.096,"x2":13.716,"y2":6.096,"tensileCapacity":11.67512,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"active","pullout":{"kind":"development","length1":0,"length2":1.2192}}],"customSearchPlanes":[{"cx":-0.697,"cy":12.086,"radius":12.036}],"customPlanesOnly":true},
+    checks: [
+      {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":1.62,"publishedBy":"Duncan, Wright & Brandon","options":{"intersliceFunction":"constant"}},
+    ],
+    publicNote: "The book gives 1.62 for forces that are not divided by the factor of safety (method A) and 1.46 for forces that are (method B, V108b), each on its own critical circle, from the crest to just above the toe.",
+    notes: [
+      "The book, p. 164: \"circular slip surfaces and Spencer's procedure\"; \"The minimum factor of safety calculated was 1.62 for method A and 1.46 for method B.\" Geometry, soil and layers from fig. 8.4b, the force along a layer from fig. 8.4a: the full 800 lb from the face to 16 ft.",
+      "Conversions: 1 ft = 0.3048 m, 130 pcf = 20.42137 kN/m³, 800 lb/ft = 11.67512 kN/m.",
+      "The book prints no coordinates for the circles. Sixteen points on each curve of fig. 8.4b (600 dpi, scaled by the toe and the 24 ft height) fit a circle within 0.02 ft (standard deviation): for method A centre (−2.29, 39.65) ft from the toe, R = 39.49 ft, leaving the face 0.25 ft above the toe.",
+      "The rock is a material of 50 000 psf with the fill's unit weight, which the book does not give; the circle does not reach it, so neither affects F. The book does not state the direction of the forces for this example; along the layers is its own recommendation (§8.6, p. 164). With forces tangent to the slip surface F is 1.607.",
+      "cSlope 1.620 (Bishop 1.627). A search over circles from the crest to the face 0.1–2 ft from the toe gives 1.611, centre (−2.9, 40.3) ft. A search without limits finds the infinite slope instead, tan φ′ / tan β = 0.942, between the layers in the face (c′ = 0); the book does not say how it left those surfaces out. Circles through the toe itself dip under the bottom layer, which lies on the rock, and cSlope then counts its active force as pushing the mass out (1.49).",
+    ],
+  },
+  {
+    id: "V108b",
+    title: "Duncan, Wright & Brandon fig. 8.4, reinforced slope on rock, force divided by F (method B)",
+    reference: "Duncan, Wright & Brandon (2014), Soil Strength and Slope Stability, 2nd ed., §8.7, fig. 8.4, pp. 164–165.",
+    surface: "fixed",
+    inputFromFigure: true,
+    units: "SI",
+    description: "As V108a with passive forces (ultimate forces, divided by F), on the book's critical circle for method B, read from the figure.",
+    definition: {"materials":[{"name":"Fill","model":{"kind":"mohr-coulomb","unitWeight":20.42137,"cohesion":0,"frictionAngle":37}},{"name":"Rock","model":{"kind":"undrained","unitWeight":20.42137,"undrainedShearStrength":2394.013}}],"coordinates":[[-9.144,-3.048],[-9.144,0.0],[0.0,0.0],[9.144,7.3152],[27.432,7.3152],[27.432,-3.048]],"materialBoundaries":[{"coordinates":[[-9.144,0],[27.432,0]],"materialName":""}],"regionAssignments":[{"point":[15.24,3.6576],"materialName":"Fill"},{"point":[9.144,-1.524],"materialName":"Rock"}],"reinforcements":[{"x1":0.0,"y1":0.0,"x2":6.096,"y2":0.0,"tensileCapacity":11.67512,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0,"length2":1.2192}},{"x1":1.524,"y1":1.2192,"x2":7.62,"y2":1.2192,"tensileCapacity":11.67512,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0,"length2":1.2192}},{"x1":3.048,"y1":2.4384,"x2":9.144,"y2":2.4384,"tensileCapacity":11.67512,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0,"length2":1.2192}},{"x1":4.572,"y1":3.6576,"x2":10.668,"y2":3.6576,"tensileCapacity":11.67512,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0,"length2":1.2192}},{"x1":6.096,"y1":4.8768,"x2":12.192,"y2":4.8768,"tensileCapacity":11.67512,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0,"length2":1.2192}},{"x1":7.62,"y1":6.096,"x2":13.716,"y2":6.096,"tensileCapacity":11.67512,"spacing":1,"end1Capacity":0,"end2Capacity":0,"direction":"axial","application":"passive","pullout":{"kind":"development","length1":0,"length2":1.2192}}],"customSearchPlanes":[{"cx":-2.141,"cy":13.729,"radius":13.813}],"customPlanesOnly":true},
+    checks: [
+      {"method":"Morgenstern-Price","label":"Spencer (M-P, constant f(x))","published":1.46,"publishedBy":"Duncan, Wright & Brandon","options":{"intersliceFunction":"constant"}},
+    ],
+    notes: [
+      "Sources, conversions and assumptions as V108a. The circle read from fig. 8.4b: centre (−7.03, 45.04) ft from the toe, R = 45.32 ft, leaving the face 0.34 ft above the toe.",
+      "cSlope 1.459 (Bishop 1.463); with forces tangent to the slip surface 1.437. The search with the limits of V108a gives 1.451, centre (−6.9, 44.8) ft, and 1.449 through the toe itself.",
     ],
   },
   {
@@ -3271,7 +3376,7 @@ export const PROBLEMS: RawCase[] = [
     notes: [
       "Circle from docs/kallor/zhu-lee-2002.md (fig. 3 at 600 dpi, isotropic scale 34.7 px/m): points (−11.2, 0), (32.5, 2.4), (37.5, 9.6), (38.6, 15); the program's circle (10.911, 23.208, R 32.106) enters the crest at 41.95 m, beyond the reading error.",
       "cSlope on this circle: Bishop 1.8227, Spencer 1.8236, M-P 1.8080, Janbu corrected 1.7667 (50 slices). Sensitivity, Spencer: cx ±0.3 m → 1.8227/1.8251, cy ±0.3 m → 1.8394/1.8107, R ±0.3 m → 1.8097/1.8403.",
-      "The paper mentions no tension crack; fig. 3 draws vertical end segments for surface 4 and one shallow surface, not for surface 3. The paper's Morgenstern-Price interslice function is the half-sine (Table II note).",
+      "The paper gives this surface no tension crack (it suggests one near the upper end of its surface 1 only, p. 1586); fig. 3 draws vertical end segments for surface 4 and one shallow surface, not for surface 3. The paper's Morgenstern-Price interslice function is the half-sine (Table II note).",
     ],
   },
   {

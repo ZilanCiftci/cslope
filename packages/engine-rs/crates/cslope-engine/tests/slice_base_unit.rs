@@ -2,8 +2,9 @@
 //! the straight chord between the slice's two base points, with the base
 //! shear's moment arm the perpendicular distance from the centre to the
 //! chord, R·cos(Δθ/2), and the normal force's arm 0 (Fredlund & Krahn
-//! 1977). Checked on Low (1989)'s published circle (V068), whose entry is
-//! nearly vertical.
+//! 1977). Checked on the circle of V068, whose entry is nearly vertical: a
+//! commercial program's circle for Low's (1989) example, in which Low
+//! prints none.
 #![allow(clippy::disallowed_methods)]
 
 mod common;

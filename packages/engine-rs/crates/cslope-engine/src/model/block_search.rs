@@ -9,7 +9,15 @@
 //! default these are the Coulomb wedge angles 45° + φ/2 and 45° − φ/2 of
 //! the soil the segment cuts (Wright 1988, fig. 6; the block surfaces of
 //! Edris & Wright 1987), otherwise drawn from the user's ranges, as
-//! commercial block searches do. An object of one point is a fixed point,
+//! commercial block searches do. USACE EM 1110-2-1902 (2003, app. C, pp.
+//! C-8 and C-10; read in the original) calls 45° ± φ'D/2 "a simple and
+//! common assumption", with the developed angle tan φ'D = tan φ'/F, "only
+//! appropriate where the top surfaces of the active and passive wedges are
+//! horizontal" but reasonable for gently inclined slopes, and otherwise
+//! varies the inclination. The default here takes φ (divided by the partial
+//! factor, if any), not φ'D: the angle is not iterated on F. It is the φ of
+//! the soil at one point (`phi_above`), in layered soil too. See
+//! DECISIONS.md, 2026-12-28. An object of one point is a fixed point,
 //! of two a line (points uniform along it), of three or more a window
 //! (points uniform within the polygon).
 //!
@@ -102,7 +110,7 @@ pub struct BlockSearch {
     /// The evaluated surfaces and their genes.
     all: Vec<SearchPlane>,
     genes: Vec<Gene>,
-    keys: HashSet<String>,
+    keys: HashSet<Vec<(bool, i64)>>,
     /// The batch out and its genes.
     batch: Vec<SearchPlane>,
     batch_genes: Vec<Gene>,
@@ -226,7 +234,7 @@ impl BlockSearch {
         let Some(m) = slope
             .material_geometries()
             .iter()
-            .find(|geom| is_point_in_polygon(x, ym, &geom.px, &geom.py))
+            .find(|geom| geom.contains(x, ym))
         else {
             return Ok(0.0);
         };
@@ -342,13 +350,23 @@ impl BlockSearch {
         js::array::sort_by_number(&mut sorted, |p| p[0]);
         let first = sorted[0];
         let last = sorted[sorted.len() - 1];
+        // An angle from the soil steeper than the largest entry or exit angle
+        // is drawn at that angle: every surface would be rejected otherwise.
+        let capped = |angle: f64, max: Option<f64>| max.map_or(angle, |m| js::math::min(angle, m));
         let active = match slope.block_active_angle() {
             Some(r) => self.draw_angle(r, near.map(|g| g.active), scale),
-            None => 45.0 + Self::phi_above(slope, first[0], first[1])? / 2.0,
+            // φ, not EM 1110-2-1902's developed φ'D (see the top of the file).
+            None => capped(
+                45.0 + Self::phi_above(slope, first[0], first[1])? / 2.0,
+                slope.max_entry_angle(),
+            ),
         };
         let passive = match slope.block_passive_angle() {
             Some(r) => self.draw_angle(r, near.map(|g| g.passive), scale),
-            None => 45.0 - Self::phi_above(slope, last[0], last[1])? / 2.0,
+            None => capped(
+                45.0 - Self::phi_above(slope, last[0], last[1])? / 2.0,
+                slope.max_exit_angle(),
+            ),
         };
         Ok(Gene {
             points,
@@ -357,24 +375,13 @@ impl BlockSearch {
         })
     }
 
-    fn key(g: &Gene) -> String {
-        let pts: Vec<String> = g
-            .points
-            .iter()
-            .map(|p| {
-                format!(
-                    "{},{}",
-                    js::num::to_fixed(p[0], 6),
-                    js::num::to_fixed(p[1], 6)
-                )
-            })
-            .collect();
-        format!(
-            "{}|{}|{}",
-            pts.join(";"),
-            js::num::to_fixed(g.active, 4),
-            js::num::to_fixed(g.passive, 4)
-        )
+    /// What tells two genes apart: their points to 1e-6 and their angles to
+    /// 1e-4, rounded as `toFixed` rounds (`fixed`).
+    fn key(g: &Gene) -> Vec<(bool, i64)> {
+        let points = g.points.iter().flatten().map(|&v| fixed(v, 6));
+        points
+            .chain([fixed(g.active, 4), fixed(g.passive, 4)])
+            .collect()
     }
 
     /// A drawn gene: a point of every object (None when a window gives up),
@@ -475,6 +482,30 @@ impl PlaneSteps for BlockSearch {
     }
 }
 
+/// `js::num::to_fixed(x, digits)` as a number, and its sign ("-0.00" is not
+/// "0.00"): equal exactly when the strings are. `digits` up to 6.
+fn fixed(x: f64, digits: i32) -> (bool, i64) {
+    let negative = x < 0.0;
+    let x = x.abs();
+    if !(x < 1e12) {
+        // Here doubles lie more than 1e-4 apart: each has digits of its own.
+        // (Their bits are above every number of digits below; NaN and
+        // infinity too.)
+        return (negative, x.to_bits() as i64);
+    }
+    const POWERS: [f64; 7] = [1.0, 10.0, 100.0, 1e3, 1e4, 1e5, 1e6];
+    let scaled = x * POWERS[digits as usize];
+    let whole = scaled.floor();
+    let rest = scaled - whole;
+    // The product is off by half a unit in the last place at most, below
+    // 0.001 under 1e13: only next to a tie could it round otherwise.
+    if scaled < 1e13 && (rest - 0.5).abs() > 0.01 {
+        return (negative, whole as i64 + i64::from(rest > 0.5));
+    }
+    let text = js::num::to_fixed(x, digits as usize).replace('.', "");
+    (negative, text.parse().expect("at most 19 digits"))
+}
+
 /// The indices of `bestDistinct`'s choice.
 fn best_distinct_indices(planes: &[SearchPlane], count: usize, span: f64) -> Vec<usize> {
     let mut solved: Vec<usize> = (0..planes.len())
@@ -504,4 +535,107 @@ pub fn best_distinct(planes: &[SearchPlane], count: usize, span: f64) -> Vec<Sea
         .into_iter()
         .map(|i| planes[i].clone())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::property_helpers::rng;
+
+    /// The key as the strings it stands for.
+    fn text_key(g: &Gene) -> String {
+        let pts: Vec<String> = g
+            .points
+            .iter()
+            .map(|p| {
+                let [x, y] = p.map(|v| js::num::to_fixed(v, 6));
+                format!("{x},{y}")
+            })
+            .collect();
+        let [a, p] = [g.active, g.passive].map(|v| js::num::to_fixed(v, 4));
+        format!("{}|{a}|{p}", pts.join(";"))
+    }
+
+    fn neighbours(x: f64) -> [f64; 3] {
+        let step = |up: bool| {
+            let b = x.to_bits();
+            f64::from_bits(if up { b + 1 } else { b - 1 })
+        };
+        [x, step(true), step(false)]
+    }
+
+    #[test]
+    fn a_number_is_told_apart_as_by_its_fixed_digits() {
+        let mut r = rng(5.0);
+        for digits in [4, 6] {
+            let unit = [1e4, 1e6][usize::from(digits == 6)];
+            let mut values = vec![
+                0.0,
+                -0.0,
+                1e-300,
+                -1e-300,
+                1e12,
+                1e13,
+                1e15,
+                1e21,
+                1e22,
+                -1e22,
+                f64::MAX,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NAN,
+            ];
+            values.extend(neighbours(1e12));
+            values.extend(neighbours(1e13 / unit));
+            // around every tie and every whole unit, at small and large sizes
+            for base in [0.0, 1.0, 12345.0, 6_581_000.25, 9.9e8] {
+                for k in 0..4000 {
+                    let at = base + f64::from(k) * 0.25 / unit;
+                    for v in neighbours(at + 1e-300) {
+                        values.extend([v, -v]);
+                    }
+                }
+            }
+            for _ in 0..40_000 {
+                let size = js::math::pow(10.0, 20.0 * r.next() - 8.0);
+                let v = (r.next() - 0.5) * size;
+                values.extend([v, ((v * unit).floor() + 0.5) / unit]);
+            }
+            // equal strings have equal keys, and equal keys equal strings
+            let mut of_text = std::collections::HashMap::new();
+            let mut of_key = std::collections::HashMap::new();
+            for v in values {
+                let text = js::num::to_fixed(v, digits as usize);
+                let key = fixed(v, digits);
+                assert_eq!(*of_text.entry(text.clone()).or_insert(key), key, "{v:?}");
+                assert_eq!(*of_key.entry(key).or_insert(text.clone()), text, "{v:?}");
+            }
+            assert!(of_key.len() > 10_000);
+        }
+    }
+
+    #[test]
+    fn genes_are_duplicates_as_by_their_text() {
+        let mut r = rng(11.0);
+        let mut of_text = std::collections::HashMap::new();
+        let mut of_key = std::collections::HashMap::new();
+        for _ in 0..20_000 {
+            // few different values, some less than a rounding apart
+            let mut v = |unit: f64| {
+                let k = (r.next() * 3.0).floor() - 1.0;
+                (k + 0.4 * (r.next() - 0.5) + 0.5 * (r.next() * 2.0).floor()) / unit
+            };
+            let points = (0..2).map(|_| [v(1e6), v(1e6)]).collect();
+            let (active, passive) = (v(1e4), v(1e4));
+            let g = Gene {
+                points,
+                active,
+                passive,
+            };
+            let (text, key) = (text_key(&g), BlockSearch::key(&g));
+            assert_eq!(of_text.entry(text.clone()).or_insert(key.clone()), &key);
+            assert_eq!(of_key.entry(key).or_insert(text.clone()), &text);
+        }
+        assert!(of_key.len() < 20_000, "no duplicates drawn");
+    }
 }

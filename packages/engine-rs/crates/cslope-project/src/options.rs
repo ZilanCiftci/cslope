@@ -43,6 +43,9 @@ pub struct AnalysisOptions {
     pub composite_base: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tension_crack_auto: Option<bool>,
+    /// "developed"; absent: full strength.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tension_crack_strength: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seismic_horizontal: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -52,6 +55,11 @@ pub struct AnalysisOptions {
     pub water_unit_weight: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tension_crack_angle: Option<f64>,
+    /// Absent: no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_entry_angle: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_exit_angle: Option<f64>,
     /// "block"; absent: circular.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search_method: Option<String>,
@@ -90,10 +98,13 @@ impl AnalysisOptions {
             both_directions: None,
             composite_base: None,
             tension_crack_auto: None,
+            tension_crack_strength: None,
             seismic_horizontal: None,
             seismic_vertical: None,
             water_unit_weight: None,
             tension_crack_angle: None,
+            max_entry_angle: None,
+            max_exit_angle: None,
             search_method: None,
             block_active_angle: None,
             block_passive_angle: None,

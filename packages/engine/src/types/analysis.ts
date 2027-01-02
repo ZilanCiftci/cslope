@@ -76,6 +76,14 @@ export interface AnalysisOptions {
    */
   tensionCrackAuto?: boolean;
   /**
+   * Strength in the automatic depth (`tensionCrackAuto`; without it this
+   * has no effect): `"full"` (default) or `"developed"`, c/F and tan φ/F
+   * with the surface's own factor of safety F (USACE EM 1110-2-1902, 2003,
+   * eqs. 2-4 to 2-6 and C-36). The developed depth is shallower for F > 1,
+   * and is found by repeating the analysis of each surface.
+   */
+  tensionCrackStrength?: TensionCrackStrength;
+  /**
    * Tension crack at a limiting base inclination (°, 0 < angle < 90; not
    * set or 0: none): from the entry, the part of a slip surface whose base
    * is steeper than this angle is cut off, and the surface ends at a
@@ -86,6 +94,22 @@ export interface AnalysisOptions {
    * is the part of its depth there.
    */
   tensionCrackAngle?: number;
+  /**
+   * Largest inclination (°, 0 < angle < 90; not set or 0: no limit) of a slip
+   * surface where it goes down into the soil at the crest, for every kind of
+   * surface. A steeper surface is not analysed (rejection "entry-too-steep").
+   * Measured below a tension crack when there is one: `tensionCrackAngle`
+   * cuts the steep part off first, and this limit rejects what is still too
+   * steep. SGI Vägledning 8, pp. 57–58.
+   */
+  maxEntryAngle?: number;
+  /**
+   * Largest inclination (°, 0 < angle < 90; not set or 0: no limit) of a slip
+   * surface where it rises to the ground at the toe, for every kind of
+   * surface. A steeper surface is not analysed (rejection "exit-too-steep").
+   * SGI Vägledning 8, pp. 57–58; USACE EM 1110-2-1902 (2003), p. C-34.
+   */
+  maxExitAngle?: number;
   /**
    * Composite circles (default true): a circle that reaches impenetrable
    * material (bedrock on the base of the model) follows its top there
@@ -226,6 +250,9 @@ export const EC7_DA3_FACTORS: PartialFactors = {
 
 export type PorePressureHead = "phreatic-correction" | "vertical";
 
+/** Strength in the automatic (Rankine) depth of a tension crack. */
+export type TensionCrackStrength = "full" | "developed";
+
 export type SearchMethod = "circular" | "block";
 
 /** Default analysis options. */
@@ -321,9 +348,10 @@ export interface SlipSurfaceResult {
    * The tension crack the analysis cut the surface off at (critical
    * surface only): its x, the ground level there (`top`) and the crack
    * bottom on the surface (`bottom`, = entryPoint's y). Absent without a
-   * crack.
+   * crack. `strength`: the strength its automatic depth was computed with;
+   * absent for an entered depth and for the crack at a base angle.
    */
-  crack?: { x: number; top: number; bottom: number };
+  crack?: { x: number; top: number; bottom: number; strength?: TensionCrackStrength };
   /**
    * The custom search plane of the definition this surface was analysed
    * for (`customSearchPlanes` or `customSurfaces`, by index). Absent for a
@@ -352,6 +380,9 @@ export type SurfaceRejection =
   | "impenetrable-material"
   | "no-driving-moment"
   | "drawdown"
+  | "crack-depth-not-settled"
+  | "entry-too-steep"
+  | "exit-too-steep"
   | "not-converged";
 
 /**
@@ -419,6 +450,12 @@ export type AnalysisWarningCode =
   | "local-surface"
   | "outline-crosses-itself"
   | "lower-bishop-factor"
+  | "pile-bending-at-surface"
+  | "drawdown-shansep-not-checked"
+  | "drawdown-no-envelope"
+  | "combined-undrained-in-tension"
+  | "reinforcement-short-embedment"
+  | "crack-depth-not-settled"
   | "option-clamped"
   | "unusual-input";
 

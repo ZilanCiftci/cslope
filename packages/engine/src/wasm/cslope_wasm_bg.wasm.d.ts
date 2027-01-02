@@ -69,7 +69,7 @@ export const get_interslice_function_value: (a: any, b: number, c: number, d: nu
 export const get_line_between_points: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
 export const get_morgenstern_price_solver: () => [number, number];
 export const get_precision: (a: number) => number;
-export const get_slices: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => [number, number, number];
+export const get_slices: (a: number, b: number, c: number, d: number, e: number, f: number, g: any, h: number, i: number) => [number, number, number];
 export const get_surface_line: (a: number, b: number, c: number, d: number) => [number, number, number];
 export const get_y_at_x: (a: number, b: number, c: number, d: number, e: number) => number;
 export const get_y_at_x_many: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -119,7 +119,7 @@ export const polyline_crossings_x: (a: any, b: number, c: number, d: number, e: 
 export const polyline_y_at: (a: any, b: number) => [number, number, number];
 export const public_default_options: () => [number, number, number];
 export const pullout_beyond: (a: any, b: number) => [number, number, number];
-export const rankine_crack_depth: (a: number, b: number) => [number, number, number];
+export const rankine_crack_depth: (a: number, b: number, c: number, d: number) => [number, number, number];
 export const ray_to_ground: (a: any, b: number, c: number, d: number, e: number) => [number, number, number];
 export const reliability_steps_free: (a: number) => number;
 export const reliability_steps_new: (a: any, b: any, c: any, d: any) => [number, number, number];

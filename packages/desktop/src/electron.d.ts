@@ -351,6 +351,7 @@ declare global {
       ) => () => void;
       sendResultsPlotState: (state: ResultsPlotStatePayload) => void;
       sendResultsPlotChanged: (state: ResultsPlotStatePayload) => void;
+      onResultsPlotClosed: (listener: (event: unknown) => void) => () => void;
       onResultsPlotRequestState: (listener: (event: unknown) => void) => () => void;
       onResultsPlotState: (
         listener: (event: unknown, state: ResultsPlotStatePayload) => void,

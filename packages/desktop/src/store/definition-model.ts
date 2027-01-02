@@ -12,6 +12,7 @@ import type { ModelEntry, PileRow, ReinforcementRow, UdlExcessPorePressure } fro
 import { APP_DEFAULT_ANALYSIS_OPTIONS, DEFAULT_PIEZO_LINE, MATERIAL_COLORS, PIEZO_COLORS, createDefaultProjectInfo } from "./defaults";
 import { createExampleResultViewSettings } from "./benchmarks";
 import { cloneData } from "./helpers";
+import { DEFAULT_MIN_EMBEDMENT, DEFAULT_SCALE_FACTOR } from "../utils/reinforcement";
 import { paperContentOf } from "../features/view/extents";
 
 export interface DefinitionModelInfo {
@@ -54,6 +55,8 @@ function reinforcementRow(r: Reinforcement, id: string): ReinforcementRow {
     ...(r.prestress ? { prestress: r.prestress } : {}),
     adhesion: p?.kind === "interface" ? p.adhesion : 0,
     interfaceFriction: p?.kind === "interface" ? p.frictionAngle : 0,
+    scaleFactor: (p?.kind === "interface" ? p.scaleFactor : undefined) ?? DEFAULT_SCALE_FACTOR,
+    minEmbedment: (p?.kind === "interface" ? p.minEmbedment : undefined) ?? DEFAULT_MIN_EMBEDMENT,
     ...(p?.kind === "development" ? { developmentLength1: p.length1, developmentLength2: p.length2 } : {}),
     end1Capacity: r.end1Capacity ?? 0,
     end2Capacity: r.end2Capacity ?? 0,

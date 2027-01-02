@@ -225,8 +225,9 @@ describe(".sli import", () => {
     expect(d.reinforcements).toEqual([
       { x1: 22, y1: 12, x2: 32, y2: 10, tensileCapacity: 100, spacing: 2, direction: "axial", application: "active", pullout: { kind: "bond", strength: 15, bondedLength: Math.hypot(10, 2) / 2 }, end1Capacity: 80 },
       // a geosynthetic with half coverage: its strengths per metre, the coverage on the pullout's adhesion and tan δ
-      { x1: 24, y1: 13, x2: 34, y2: 13, tensileCapacity: 25, spacing: 1, direction: "tangent", application: "passive", pullout: { kind: "interface", adhesion: 2, frictionAngle: expect.closeTo((Math.atan(0.5) * 180) / Math.PI, 9) }, end1Capacity: 20 },
+      { x1: 24, y1: 13, x2: 34, y2: 13, tensileCapacity: 25, spacing: 1, direction: "tangent", application: "passive", pullout: { kind: "interface", adhesion: 2, frictionAngle: expect.closeTo((Math.atan(0.5) * 180) / Math.PI, 9), scaleFactor: 1, minEmbedment: 0 }, end1Capacity: 20 },
     ]);
+    expect(imp.notes.join(" ")).toMatch(/scale factor α = 1 and no minimum embedment/);
     expect(F({ ...d, customPlanesOnly: true, customSearchPlanes: [{ cx: 13, cy: 26, radius: 20 }] }, imp.options)).toBeGreaterThan(0.3);
   });
 
@@ -287,7 +288,7 @@ const dike: SlopeDefinition = {
   lineLoads: [{ magnitude: 10, x: 18 }],
   reinforcements: [
     { x1: 25, y1: 7, x2: 15, y2: 5, tensileCapacity: 40, spacing: 1.5, direction: "axial", application: "passive", pullout: { kind: "bond", strength: 8, bondedLength: 5 }, end1Capacity: 30 },
-    { x1: 26, y1: 6.8, x2: 15, y2: 6.8, tensileCapacity: 30, spacing: 1, direction: "tangent", application: "passive", pullout: { kind: "interface", adhesion: 0, frictionAngle: 30 }, end1Capacity: 20 },
+    { x1: 26, y1: 6.8, x2: 15, y2: 6.8, tensileCapacity: 30, spacing: 1, direction: "tangent", application: "passive", pullout: { kind: "interface", adhesion: 0, frictionAngle: 30, scaleFactor: 1, minEmbedment: 0 }, end1Capacity: 20 },
   ],
   customSearchPlanes: [{ cx: 26, cy: 16, radius: 12 }],
   customPlanesOnly: true,
@@ -378,11 +379,18 @@ describe(".sli export and import", () => {
     const [tieback, sheet] = dike.reinforcements!;
     expect(imp.definition.reinforcements).toEqual([
       { ...tieback, pullout: { ...tieback.pullout!, bondedLength: expect.closeTo(5, 9) } },
-      { ...sheet, pullout: { kind: "interface", adhesion: 0, frictionAngle: expect.closeTo(30, 9) } },
+      { ...sheet, pullout: { kind: "interface", adhesion: 0, frictionAngle: expect.closeTo(30, 9), scaleFactor: 1, minEmbedment: 0 } },
     ]);
     expect(imp.definition.lineLoads).toEqual([{ magnitude: 10, x: 18 }]);
     expect(F(imp.definition, imp.options)).toBeCloseTo(f0, 6);
     expect(notes.join(" ")).toMatch(/Line loads are written as type 1/);
+    expect(notes.join(" ")).not.toMatch(/scale factor|minimum embedment/);
+    // the format has no α: it goes on tan δ, and the minimum embedment is named
+    const geogrid = modelToSli(model({ ...dike, reinforcements: [tieback, { ...sheet, pullout: { kind: "interface", adhesion: 0, frictionAngle: 30 } }] }, opts));
+    const read = sliToDefinition(parseSli(geogrid.text), 0, "Dike.sli").definition.reinforcements![1].pullout;
+    expect(read).toEqual({ kind: "interface", adhesion: 0, frictionAngle: expect.closeTo((Math.atan(0.8 * Math.tan(Math.PI / 6)) * 180) / Math.PI, 4), scaleFactor: 1, minEmbedment: 0 });
+    expect(geogrid.notes.join(" ")).toMatch(/scale factor α = 0\.8 is written as a lower interface friction angle/);
+    expect(geogrid.notes.join(" ")).toMatch(/minimum embedment is not written/);
     // the same through a .slim archive
     const slim = await readSli(modelToSlim(model(dike, opts), "Dike").bytes);
     expect(slim.kind).toBe("slim");

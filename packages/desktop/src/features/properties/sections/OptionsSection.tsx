@@ -508,6 +508,33 @@ export function OptionsSection({ plain = false }: OptionsSectionProps) {
             />
           </label>
           <label className="flex flex-col gap-0.5">
+            <Label>Max. entry angle (°)</Label>
+            <DraftNumberInput
+              value={options.maxEntryAngle ?? 0}
+              min={0}
+              max={89.9}
+              step={5}
+              // no limit is the default and is not stored
+              onValueChange={(v) => v >= 0 && v < 90 && setOptions({ maxEntryAngle: v || undefined })}
+              onClear={() => setOptions({ maxEntryAngle: undefined })}
+              aria-label="Maximum entry angle"
+              title="Surfaces steeper than this where they enter the soil at the crest are not analyzed. Failure angle in drained soil below level ground: 45° + φ′/2 (USACE EM 1110-2-1902). 0 = no limit."
+            />
+          </label>
+          <label className="flex flex-col gap-0.5">
+            <Label>Max. exit angle (°)</Label>
+            <DraftNumberInput
+              value={options.maxExitAngle ?? 0}
+              min={0}
+              max={89.9}
+              step={5}
+              onValueChange={(v) => v >= 0 && v < 90 && setOptions({ maxExitAngle: v || undefined })}
+              onClear={() => setOptions({ maxExitAngle: undefined })}
+              aria-label="Maximum exit angle"
+              title="Surfaces rising more steeply than this where they leave the soil at the toe are not analyzed. Failure angle in drained soil below level ground: 45° − φ′/2 (USACE EM 1110-2-1902). 0 = no limit."
+            />
+          </label>
+          <label className="flex flex-col gap-0.5">
             <Label>Min. entry–exit distance (m)</Label>
             <DraftNumberInput
               value={options.minFailureDist ?? 0}
@@ -571,6 +598,21 @@ export function OptionsSection({ plain = false }: OptionsSectionProps) {
             />
             <Label>Tension crack depth from the soil (Rankine)</Label>
           </label>
+          {options.tensionCrackAuto === true && (
+            <label className="col-span-2 flex flex-col gap-0.5">
+              <Label>Strength in the crack depth</Label>
+              <select
+                value={options.tensionCrackStrength ?? "full"}
+                // the default is not stored: a model without the setting has full strength
+                onChange={(e) => setOptions({ tensionCrackStrength: e.target.value === "developed" ? "developed" : undefined })}
+                aria-label="Strength in the crack depth"
+                title="Full: the depth where the Rankine active pressure of the soil is zero. Developed: the same with c/F and tan φ/F, F of each surface (USACE EM 1110-2-1902, eq. 2-4 to 2-6); shallower for F > 1, slower."
+              >
+                <option value="full">Full strength (c, tan φ)</option>
+                <option value="developed">Developed strength (c/F, tan φ/F)</option>
+              </select>
+            </label>
+          )}
           <label className="flex flex-col gap-0.5">
             <Label>Tension crack depth (m)</Label>
             <DraftNumberInput
@@ -824,13 +866,14 @@ function PartialFactorsFields({
   );
 }
 
-/** 3D effects off; a stage of 15 m, infinitely overstrong adjacent stability when switched on. */
+/** 3D effects off; a stage of 15 m, infinitely overstrong adjacent stability and F3D limited to 1.25 × F2D when switched on. */
 const SGI3D_DEFAULT: Sgi3dSettings = { enabled: false, length: 15, overstrongF2D: null, excludeMaterials: [] };
 
 /**
  * 3D effects of a temporary slope after SGI's guidance: the stage length L,
- * the adjacent stretches' F2D (blank: infinitely overstrong) and the
- * materials left out of the end faces.
+ * the adjacent stretches' F2D (blank: infinitely overstrong), the limit of
+ * F3D to 1.25 × F2D (on unless turned off) and the materials left out of the
+ * end faces.
  */
 function Sgi3dFields({
   settings,
@@ -861,7 +904,7 @@ function Sgi3dFields({
             </label>
             <label
               className="flex flex-col gap-0.5"
-              title="F2D,överstark,min of the adjacent stretches (eq. 2-4). Blank: infinitely overstrong adjacent stability (eq. 2-3)."
+              title="F2D,överstark,min of the adjacent stretches (eq. 2-4). Blank: infinitely overstrong adjacent stability (eq. 2-1)."
             >
               <Label>Adjacent F (2D, empty = no limit)</Label>
               <DraftNumberInput
@@ -874,6 +917,13 @@ function Sgi3dFields({
               />
             </label>
           </div>
+          <label
+            className="flex items-center gap-1.5"
+            title="F3D is at most 1.25 × the critical F2D. SGI's guidance asks for care above about 25 %; making it a limit is cSlope's choice. On by default."
+          >
+            <input type="checkbox" checked={s.capF3D ?? true} onChange={(e) => set({ capF3D: e.target.checked })} aria-label="Limit F3D to 1.25 × F2D" />
+            <Label>Limit F3D to 1.25 × F2D</Label>
+          </label>
           {materialNames.length > 0 && (
             <fieldset className="flex flex-col gap-0.5" title="Materials left out of the end faces, for example a fissured dry crust. Friction soil never counts.">
               <Label>Materials excluded from the end faces</Label>
